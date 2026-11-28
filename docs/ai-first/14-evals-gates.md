@@ -70,9 +70,9 @@ diagnosis.
   `beacon_node_status` reads 5 upstream sources).
 - Whole corpus: total upstream calls < 6×106, total upstream bytes < 10 MB,
   wall < 120 s — asserted every run.
-- Catalog reduction: 55 public REST operations (frozen registry, 100%
+- Catalog reduction: 53 public REST operations (frozen registry, 100%
   exercised by `rest_operation_coverage_is_complete`) served through 14 MCP
-  tools (16.7% of the operation count as tools; 100% operation reach intact).
+  tools (plus 2 composite helpers); operation reach intact.
 
 ## Model-dependent eval (separate from offline CI)
 
