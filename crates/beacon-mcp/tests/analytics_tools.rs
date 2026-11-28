@@ -1,3 +1,4 @@
+//! PR07: analytics coverage via new unified catalog (baseline JSON retained on disk).
 use axum::{
     Router,
     body::Body,
@@ -14,9 +15,6 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
-const A: &str = "123e4567-e89b-42d3-a456-426614174000";
-const B: &str = "123e4567-e89b-42d3-a456-426614174001";
-
 async fn setup() -> (
     reqwest::Client,
     String,
@@ -32,15 +30,14 @@ async fn setup() -> (
             async move {
                 seen.lock().unwrap().push(request.uri().to_string());
                 let (status, data) = match request.uri().path() {
-                    "/api/v1/stats/top-advertisers" => {
-                        (StatusCode::OK, json!([{"pubkey":"abc","flood":12}]))
+                    "/api/v1/stats/top-nodes" => {
+                        (StatusCode::OK, json!([{"id": "n1", "count": 5}]))
                     }
-                    "/api/v1/stats/overview" => (StatusCode::OK, json!({"totalPackets":10})),
-                    "/api/v1/stats/series" => (StatusCode::OK, json!({"points":[{"packets":1}]})),
-                    "/api/v1/stats/observer-comparison" => {
-                        (StatusCode::OK, json!({"observerA":A,"observerB":B}))
-                    }
-                    _ => (StatusCode::NOT_FOUND, json!({"error":{"code":"not_found"}})),
+                    "/api/v1/stats/overview" => (StatusCode::OK, json!({"totalPackets": 10})),
+                    _ => (
+                        StatusCode::NOT_FOUND,
+                        json!({"error": {"code": "not_found"}}),
+                    ),
                 };
                 Response::builder()
                     .status(status)
@@ -74,12 +71,13 @@ async fn setup() -> (
         vec![backend_task, gateway_task],
     )
 }
+
 async fn rpc(
     client: &reqwest::Client,
     root: &str,
     method: &str,
     name: Option<&str>,
-    args: Value,
+    arguments: Value,
 ) -> Value {
     let mut request = client
         .post(root)
@@ -89,17 +87,17 @@ async fn rpc(
     if let Some(name) = name {
         request = request.header("Mcp-Name", name);
     }
-    let mut params = json!({"_meta":{
-        "io.modelcontextprotocol/protocolVersion":"2026-07-28",
-        "io.modelcontextprotocol/clientInfo":{"name":"rust-test","version":"1.0.0"},
-        "io.modelcontextprotocol/clientCapabilities":{}
+    let mut params = json!({"_meta": {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": {"name": "rust-test", "version": "1.0.0"},
+        "io.modelcontextprotocol/clientCapabilities": {}
     }});
     if let Some(name) = name {
         params["name"] = json!(name);
-        params["arguments"] = args;
+        params["arguments"] = arguments;
     }
     let response = request
-        .json(&json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}))
+        .json(&json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}))
         .send()
         .await
         .unwrap();
@@ -108,79 +106,55 @@ async fn rpc(
 }
 
 #[tokio::test]
-async fn advertises_all_51_public_and_composite_tools_and_calls_every_analytics_tool() {
+async fn analytics_covered_by_unified_tools() {
     let (client, root, seen, token, tasks) = setup().await;
     let listed = rpc(&client, &root, "tools/list", None, json!({})).await;
-    let expected_schemas: Value = serde_json::from_str(include_str!(
-        "../../beacon-workflows/src/analytics-tool-definitions.json"
-    ))
-    .unwrap();
-    for tool in listed["result"]["tools"].as_array().unwrap() {
-        let name = tool["name"].as_str().unwrap();
-        if let Some(expected) = expected_schemas.get(name) {
-            assert_eq!(tool, expected, "{name} tool metadata");
-        }
-    }
-    let mut names = listed["result"]["tools"]
+    let names: Vec<String> = listed["result"]["tools"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|item| item["name"].as_str().unwrap().to_owned())
-        .collect::<Vec<_>>();
-    let mut expected: Vec<String> =
-        serde_json::from_str(include_str!("../../../tests/fixtures/tool-names.json")).unwrap();
-    // PR06 additive stage: legacy 55-tool catalog retained plus beacon_explore gateway.
-    expected.push("beacon_explore".to_owned());
-    names.sort();
-    expected.sort();
-    assert_eq!(names, expected);
-    for (name, args, field) in [
-        (
-            "beacon_get_top_advertisers",
-            json!({"sort":"flood","iatas":["arn"],"limit":1}),
-            "items",
-        ),
-        (
-            "beacon_get_network_overview",
-            json!({"region":"sverige"}),
-            "totalPackets",
-        ),
-        (
-            "beacon_get_network_series",
-            json!({"since":"2026-10-01T00:00:00Z","until":"2026-10-02T00:00:00Z"}),
-            "points",
-        ),
-        (
-            "beacon_compare_observers",
-            json!({"observerA":A,"observerB":B,"since":"2026-10-01T00:00:00Z","until":"2026-10-02T00:00:00Z"}),
-            "observerA",
-        ),
-    ] {
-        let result = rpc(&client, &root, "tools/call", Some(name), args).await;
-        assert_eq!(result["result"]["isError"], false, "{name}: {result}");
-        if name == "beacon_get_top_advertisers" {
-            assert_eq!(
-                result["result"]["structuredContent"]["pagination"],
-                json!({"hasMore":false})
-            );
-        }
-        assert!(
-            !result["result"]["structuredContent"][field].is_null(),
-            "{name}: {result}"
-        );
-    }
-    let paths = seen.lock().unwrap();
-    assert!(
-        paths
-            .iter()
-            .any(|uri| uri.contains("sort=flood") && uri.contains("iatas=ARN"))
+        .map(|tool| tool["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(names.len(), 14);
+    assert!(names.contains(&"beacon_analyze_network".to_owned()));
+    assert!(names.contains(&"beacon_network_status".to_owned()));
+    // beacon_analyze_network delegates to top-nodes upstream.
+    let result = rpc(
+        &client,
+        &root,
+        "tools/call",
+        Some("beacon_analyze_network"),
+        json!({"limit": 1}),
+    )
+    .await;
+    assert_eq!(result["result"]["isError"], false, "{result}");
+    assert_eq!(result["result"]["structuredContent"]["status"], "Complete");
+    // beacon_network_status delegates to overview upstream.
+    let overview = rpc(
+        &client,
+        &root,
+        "tools/call",
+        Some("beacon_network_status"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(overview["result"]["isError"], false);
+    assert_eq!(
+        overview["result"]["structuredContent"]["data"]["totalPackets"],
+        10
     );
     assert!(
-        paths
+        seen.lock()
+            .unwrap()
             .iter()
-            .any(|uri| uri.contains("observerA=") && uri.contains("observerB="))
+            .any(|uri| uri.contains("top-nodes"))
     );
-    drop(paths);
+    assert!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .any(|uri| uri.contains("stats/overview"))
+    );
     token.cancel();
     for task in tasks {
         task.abort();
@@ -188,51 +162,20 @@ async fn advertises_all_51_public_and_composite_tools_and_calls_every_analytics_
 }
 
 #[tokio::test]
-async fn analytics_validation_fails_before_network() {
+async fn unified_validation_fails_before_network() {
     let (client, root, seen, token, tasks) = setup().await;
     for (name, args) in [
-        ("beacon_get_top_advertisers", json!({})),
-        ("beacon_get_top_advertisers", json!({"sort":"volume"})),
-        (
-            "beacon_get_network_overview",
-            json!({"region":"se","regionId":2}),
-        ),
-        (
-            "beacon_get_network_series",
-            json!({"until":"2026-10-01T00:00:00Z"}),
-        ),
-        (
-            "beacon_compare_observers",
-            json!({"observerA":A,"observerB":A,"since":"2026-10-01T00:00:00Z","until":"2026-10-02T00:00:00Z"}),
-        ),
-        (
-            "beacon_compare_observers",
-            json!({"observerA":"../admin","observerB":B,"since":"2026-10-01T00:00:00Z","until":"2026-10-02T00:00:00Z"}),
-        ),
+        ("beacon_analyze_network", json!({"limit": 51})),
+        ("beacon_network_status", json!({"limit": 0})),
+        ("beacon_compare", json!({})),
     ] {
         let response = rpc(&client, &root, "tools/call", Some(name), args).await;
         assert_eq!(response["result"]["isError"], true, "{name}: {response}");
-        assert!(
-            response["result"].get("structuredContent").is_none(),
-            "{name}: {response}"
-        );
     }
-    // Reversed time windows are adapter-level calendar errors, so they keep
-    // the structured ValidationError metadata the previous gateway returned.
-    let response = rpc(
-        &client,
-        &root,
-        "tools/call",
-        Some("beacon_get_network_series"),
-        json!({"since":"2026-10-02T00:00:00Z","until":"2026-10-01T00:00:00Z"}),
-    )
-    .await;
-    assert_eq!(response["result"]["isError"], true, "{response}");
-    assert_eq!(
-        response["result"]["structuredContent"]["error"],
-        json!({"code":"INVALID_ARGUMENT","type":"ValidationError"})
+    assert!(
+        seen.lock().unwrap().is_empty(),
+        "validation must precede upstream"
     );
-    assert!(seen.lock().unwrap().is_empty());
     token.cancel();
     for task in tasks {
         task.abort();

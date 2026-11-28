@@ -60,15 +60,9 @@ mod tests {
     fn accepts_protocol_metadata_but_not_free_form_header_content() {
         let mut headers = HeaderMap::new();
         headers.insert("mcp-method", HeaderValue::from_static("tools/call"));
-        headers.insert(
-            "mcp-name",
-            HeaderValue::from_static("beacon_search_packets"),
-        );
+        headers.insert("mcp-name", HeaderValue::from_static("beacon_search"));
         assert_eq!(safe_header(&headers, "mcp-method"), Some("tools/call"));
-        assert_eq!(
-            safe_header(&headers, "mcp-name"),
-            Some("beacon_search_packets")
-        );
+        assert_eq!(safe_header(&headers, "mcp-name"), Some("beacon_search"));
 
         headers.insert("mcp-name", HeaderValue::from_static("token=secret"));
         assert_eq!(safe_header(&headers, "mcp-name"), None);

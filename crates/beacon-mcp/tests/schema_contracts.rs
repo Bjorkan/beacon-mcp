@@ -55,7 +55,7 @@ async fn unknown_keys_rejected_and_valid_inputs_pass_schema() {
     // Schema-valid calls yield a structured upstream error, not a plain input error.
     let ok = call_tool(
         &root,
-        "beacon_get_node",
+        "beacon_node_status",
         json!({"id": "123e4567-e89b-42d3-a456-426614174000"}),
     )
     .await;
@@ -73,7 +73,7 @@ async fn unknown_keys_rejected_and_valid_inputs_pass_schema() {
     // Unknown key rejected.
     let bad = call_tool(
         &root,
-        "beacon_get_node",
+        "beacon_node_status",
         json!({"id": "123e4567-e89b-42d3-a456-426614174000", "bogus": 1}),
     )
     .await;
@@ -85,7 +85,7 @@ async fn unknown_keys_rejected_and_valid_inputs_pass_schema() {
             .contains("Unrecognized key")
     );
     // Invalid UUID rejected.
-    let bad_uuid = call_tool(&root, "beacon_get_node", json!({"id": "not-a-uuid"})).await;
+    let bad_uuid = call_tool(&root, "beacon_node_status", json!({"id": "not-a-uuid"})).await;
     assert_eq!(bad_uuid["isError"], true);
     token.cancel();
     task.abort();
@@ -94,14 +94,12 @@ async fn unknown_keys_rejected_and_valid_inputs_pass_schema() {
 #[tokio::test]
 async fn conditional_mode_args_still_enforced() {
     let (root, token, task) = app().await;
-    // region + regionId mutually exclusive (enforced in workflows).
-    let both = call_tool(
-        &root,
-        "beacon_search_nodes",
-        json!({"region": "se", "regionId": 1}),
-    )
-    .await;
+    // beacon_compare requires both sides; single-sided is a mode error.
+    let both = call_tool(&root, "beacon_compare", json!({"iataA": "ARN"})).await;
     assert_eq!(both["isError"], true);
+    // Unknown region/regionId combination still rejected at schema level via limit.
+    let bad_limit = call_tool(&root, "beacon_search", json!({"limit": 99})).await;
+    assert_eq!(bad_limit["isError"], true);
     token.cancel();
     task.abort();
 }

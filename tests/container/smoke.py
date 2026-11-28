@@ -22,7 +22,7 @@ payload = {
     "id": 1,
     "method": "tools/call",
     "params": {
-        "name": "beacon_search_nodes",
+        "name": "beacon_search",
         "arguments": {"limit": 20},
         "_meta": meta,
     },
@@ -32,11 +32,11 @@ headers = {
     "Accept": "application/json, text/event-stream",
     "MCP-Protocol-Version": "2026-07-28",
     "Mcp-Method": "tools/call",
-    "Mcp-Name": "beacon_search_nodes",
+    "Mcp-Name": "beacon_search",
 }
 with urlopen(
     Request(base + "/", json.dumps(payload).encode(), headers), timeout=10
 ) as response:
     result = json.load(response)["result"]
     assert result.get("isError") is False
-    assert result["structuredContent"]["items"][0]["id"] == "container-node"
+    assert result["structuredContent"]["data"]["items"][0]["id"] == "container-node"

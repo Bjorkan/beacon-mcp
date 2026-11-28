@@ -74,7 +74,7 @@ pub fn get(request: &GetPromptRequestParams) -> Result<GetPromptResponse, McpErr
                 return Err(McpError::invalid_params("Invalid node UUID", None));
             }
             format!(
-                "Inspect public MeshCore node {uuid} using beacon_diagnose_node. Explain originated packet activity, neighbor observations, uncertainty and coverage. Do not infer that an unseen node is offline. No writes or persistence."
+                "Inspect public MeshCore node {uuid} using beacon_node_status. Explain originated packet activity, neighbor observations, uncertainty and coverage. Do not infer that an unseen node is offline. No writes or persistence."
             )
         }
         "beacon_region_comparison" => {
@@ -84,7 +84,7 @@ pub fn get(request: &GetPromptRequestParams) -> Result<GetPromptResponse, McpErr
                 return Err(McpError::invalid_params("IATAs must be different", None));
             }
             format!(
-                "Use beacon_compare_regions with iataA={a} and iataB={b}. Compare only actual fields, distinguish coverage from performance, and do not imply synchronized snapshots or causality. No writes or persistence."
+                "Use beacon_compare with iataA={a} and iataB={b}. Compare only actual fields, distinguish coverage from performance, and do not imply synchronized snapshots or causality. No writes or persistence."
             )
         }
         "beacon_route_review" => {
@@ -94,7 +94,7 @@ pub fn get(request: &GetPromptRequestParams) -> Result<GetPromptResponse, McpErr
                 return Err(McpError::invalid_params("Invalid pathKey", None));
             }
             format!(
-                "Review saved MeshCore route in IATA {code}, pathKey {}. Use beacon_get_route_observations for retained evidence and beacon_get_path_stats for context. Explain evidence gaps. Do not claim present reachability without recent evidence. Read-only requests.",
+                "Review saved MeshCore route in IATA {code}, pathKey {}. Use beacon_routes for retained evidence and context. Explain evidence gaps. Do not claim present reachability without recent evidence. Read-only requests.",
                 key.to_ascii_lowercase()
             )
         }

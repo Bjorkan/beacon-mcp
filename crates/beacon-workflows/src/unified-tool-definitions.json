@@ -1,0 +1,2362 @@
+{
+  "beacon_capabilities": {
+    "name": "beacon_capabilities",
+    "description": "Server features, compatibility and limitations.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "pubkey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "range": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "metric": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "hash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "pathKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "afterId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "channel": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "channelHash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iataA": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iataB": {
+          "type": "string",
+          "maxLength": 3
+        }
+      },
+      "required": []
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object"
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status"
+      ]
+    }
+  },
+  "beacon_search": {
+    "name": "beacon_search",
+    "description": "Search and resolve entities.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "pubkey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "range": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "metric": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "hash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "pathKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "afterId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "channel": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "channelHash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iataA": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iataB": {
+          "type": "string",
+          "maxLength": 3
+        }
+      },
+      "required": []
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object"
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status"
+      ]
+    }
+  },
+  "beacon_node_status": {
+    "name": "beacon_node_status",
+    "description": "Role-aware node/repeater health evidence.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "pubkey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "range": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "metric": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "hash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "pathKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "afterId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "channel": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "channelHash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iataA": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iataB": {
+          "type": "string",
+          "maxLength": 3
+        }
+      },
+      "required": []
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object"
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status"
+      ]
+    }
+  },
+  "beacon_observer_status": {
+    "name": "beacon_observer_status",
+    "description": "Observer/gateway/poller diagnostics.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "pubkey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "range": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "metric": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "hash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "pathKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "afterId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "channel": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "channelHash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iataA": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iataB": {
+          "type": "string",
+          "maxLength": 3
+        }
+      },
+      "required": []
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object"
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status"
+      ]
+    }
+  },
+  "beacon_network_status": {
+    "name": "beacon_network_status",
+    "description": "Regional/network snapshot and coverage.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "pubkey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "range": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "metric": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "hash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "pathKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "afterId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "channel": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "channelHash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iataA": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iataB": {
+          "type": "string",
+          "maxLength": 3
+        }
+      },
+      "required": []
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object"
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status"
+      ]
+    }
+  },
+  "beacon_polling": {
+    "name": "beacon_polling",
+    "description": "Assignments, claims, targets, standbys and slots.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "pubkey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "range": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "metric": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "hash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "pathKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "afterId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "channel": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "channelHash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iataA": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iataB": {
+          "type": "string",
+          "maxLength": 3
+        }
+      },
+      "required": []
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object"
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status"
+      ]
+    }
+  },
+  "beacon_history": {
+    "name": "beacon_history",
+    "description": "Historical telemetry and activity.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "pubkey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "range": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "metric": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "hash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "pathKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "afterId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "channel": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "channelHash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iataA": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iataB": {
+          "type": "string",
+          "maxLength": 3
+        }
+      },
+      "required": []
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object"
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status"
+      ]
+    }
+  },
+  "beacon_analyze_network": {
+    "name": "beacon_analyze_network",
+    "description": "Trends, rankings, signals, traffic and coverage.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "pubkey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "range": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "metric": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "hash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "pathKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "afterId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "channel": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "channelHash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iataA": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iataB": {
+          "type": "string",
+          "maxLength": 3
+        }
+      },
+      "required": []
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object"
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status"
+      ]
+    }
+  },
+  "beacon_analyze_link": {
+    "name": "beacon_analyze_link",
+    "description": "Directional link evidence and collision handling.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "pubkey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "range": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "metric": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "hash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "pathKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "afterId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "channel": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "channelHash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iataA": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iataB": {
+          "type": "string",
+          "maxLength": 3
+        }
+      },
+      "required": []
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object"
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status"
+      ]
+    }
+  },
+  "beacon_routes": {
+    "name": "beacon_routes",
+    "description": "Routes, traces and retained evidence.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "pubkey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "range": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "metric": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "hash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "pathKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "afterId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "channel": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "channelHash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iataA": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iataB": {
+          "type": "string",
+          "maxLength": 3
+        }
+      },
+      "required": []
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object"
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status"
+      ]
+    }
+  },
+  "beacon_compare": {
+    "name": "beacon_compare",
+    "description": "Comparable node/observer/region results.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "pubkey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "range": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "metric": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "iataA": {
+          "type": "string"
+        },
+        "iataB": {
+          "type": "string"
+        },
+        "hash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "pathKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "afterId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "channel": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "channelHash": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": []
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object"
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status"
+      ]
+    }
+  },
+  "beacon_packets": {
+    "name": "beacon_packets",
+    "description": "Packet search, detail, observations and backfill.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "pubkey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "range": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "metric": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "hash": {
+          "type": "string"
+        },
+        "afterId": {
+          "type": "integer"
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "pathKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "channel": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "channelHash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iataA": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iataB": {
+          "type": "string",
+          "maxLength": 3
+        }
+      },
+      "required": []
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object"
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status"
+      ]
+    }
+  },
+  "beacon_messages": {
+    "name": "beacon_messages",
+    "description": "Public channels, messages and backfill.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "pubkey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "range": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "metric": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "channel": {
+          "type": "integer"
+        },
+        "channelHash": {
+          "type": "string"
+        },
+        "hash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "pathKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "afterId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "iataA": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iataB": {
+          "type": "string",
+          "maxLength": 3
+        }
+      },
+      "required": []
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object"
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status"
+      ]
+    }
+  }
+}

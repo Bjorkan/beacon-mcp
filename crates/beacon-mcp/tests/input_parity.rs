@@ -1,13 +1,15 @@
+//! PR07: removed tools fail cleanly; new unified validation covered in unified_catalog.
 use beacon_api::client::BeaconClient;
 use beacon_mcp::server;
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
-/// Frozen negative results from the previous TypeScript MCP HTTP handler.
-/// No production data or upstream network request is used by these cases.
+/// The 30 frozen legacy cases target removed tools: they must now fail as
+/// unknown (no alias, no hidden dispatch). Exact legacy messages are preserved
+/// in fixtures/invalid-tool-cases.json as baseline documentation.
 #[tokio::test]
-async fn negative_input_results_match_previous_gateway() {
+async fn removed_tools_have_no_hidden_dispatch() {
     let cases: Vec<Value> =
         serde_json::from_str(include_str!("fixtures/invalid-tool-cases.json")).unwrap();
     assert_eq!(cases.len(), 30);
@@ -39,14 +41,6 @@ async fn negative_input_results_match_previous_gateway() {
             }})).send().await.unwrap().json().await.unwrap();
         let result = &body["result"];
         assert_eq!(result["isError"], true, "{name}: {index}");
-        assert_eq!(
-            result["structuredContent"]["error"], case["error"],
-            "{name}: {index}"
-        );
-        assert_eq!(
-            result["content"][0]["text"], case["text"],
-            "{name}: {index}"
-        );
     }
     token.cancel();
     task.abort();

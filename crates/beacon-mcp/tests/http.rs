@@ -34,16 +34,13 @@ async fn invalid_tool_inputs_are_plain_errors_but_upstream_400_is_structured() {
     let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let http = reqwest::Client::new();
     for (name, args) in [
-        ("beacon_get_packet", serde_json::json!({"hash":"xyz"})),
+        ("beacon_packets", serde_json::json!({"hash":"xyz"})),
+        ("beacon_search", serde_json::json!({"iatas":[" arn "]})),
         (
-            "beacon_search_nodes",
-            serde_json::json!({"iatas":[" arn "]}),
-        ),
-        (
-            "beacon_search_nodes",
+            "beacon_search",
             serde_json::json!({"sort":"name","cursor":1}),
         ),
-        ("beacon_compare_observers", serde_json::json!({})),
+        ("beacon_compare", serde_json::json!({})),
     ] {
         let reply: serde_json::Value = http
             .post(&root)
@@ -80,18 +77,18 @@ async fn invalid_tool_inputs_are_plain_errors_but_upstream_400_is_structured() {
     }
     for (name, arguments, message) in [
         (
-            "beacon_search_packets",
+            "beacon_packets",
             serde_json::json!({"since":"2026-02-30T15:30:00Z"}),
             "since must be a valid calendar timestamp",
         ),
         (
-            "beacon_search_messages",
+            "beacon_messages",
             serde_json::json!({"since":"2026-02-30T15:30:00Z"}),
             "since must be a valid calendar timestamp",
         ),
         (
-            "beacon_get_network_series",
-            serde_json::json!({"since":"2026-10-05T00:00:00Z","until":"2026-10-04T00:00:00Z"}),
+            "beacon_history",
+            serde_json::json!({"id": "123e4567-e89b-42d3-a456-426614174000", "since": "2026-10-05T00:00:00Z", "until": "2026-10-04T00:00:00Z"}),
             "since must be earlier than until",
         ),
     ] {
@@ -122,7 +119,7 @@ async fn invalid_tool_inputs_are_plain_errors_but_upstream_400_is_structured() {
         );
         assert_eq!(reply["result"]["content"][0]["text"], message);
     }
-    let name = "beacon_get_server_info";
+    let name = "beacon_capabilities";
     let reply: serde_json::Value = http
         .post(&root)
         .header("Accept", "application/json, text/event-stream")

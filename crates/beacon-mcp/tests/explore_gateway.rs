@@ -163,9 +163,11 @@ async fn gateway_serves_through_mcp_with_legacy_catalog_retained() {
     )
     .await;
     assert_eq!(direct["isError"], json!(false));
-    // Legacy tool still present alongside gateway.
+    // PR07: legacy 55 removed; new unified tool serves the same upstream.
     let legacy = call("beacon_get_server_info", json!({})).await;
-    assert_eq!(legacy["isError"], json!(false));
+    assert_eq!(legacy["isError"], true);
+    let unified = call("beacon_capabilities", json!({})).await;
+    assert_eq!(unified["isError"], json!(false));
     token.cancel();
     task.abort();
     backend_task.abort();

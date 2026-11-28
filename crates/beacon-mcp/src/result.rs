@@ -4,11 +4,49 @@ use serde_json::{Value, json};
 
 /// MCP structured results contain the data; the text block is only a short
 /// confirmation, never a second copy of packet or message bodies.
+/// For unified envelopes, text carries the essential facts (status, subject,
+/// coverage, limitations, next actions) for text-only clients.
 pub fn success(value: Value) -> CallToolResult {
-    let count = value.get("items").and_then(Value::as_array).map(Vec::len);
-    let text = match count {
-        Some(count) => format!("Beacon returned {count} item(s)."),
-        None => "Beacon request succeeded.".into(),
+    let text = if value.get("schemaVersion").is_some() {
+        let status = value
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or("Done");
+        let coverage = value.get("coverage").and_then(Value::as_str).unwrap_or("");
+        let limitations = value
+            .get("limitations")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .take(2)
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            })
+            .unwrap_or_default();
+        let next = value
+            .get("nextActions")
+            .and_then(Value::as_array)
+            .and_then(|items| items.first().and_then(Value::as_str))
+            .unwrap_or("");
+        let mut parts = vec![format!("{status}.")];
+        if !coverage.is_empty() {
+            parts.push(coverage.to_owned());
+        }
+        if !limitations.is_empty() {
+            parts.push(format!("Limitations: {limitations}."));
+        }
+        if !next.is_empty() {
+            parts.push(format!("Next: {next}."));
+        }
+        parts.join(" ").chars().take(500).collect()
+    } else {
+        let count = value.get("items").and_then(Value::as_array).map(Vec::len);
+        match count {
+            Some(count) => format!("Beacon returned {count} item(s)."),
+            None => "Beacon request succeeded.".into(),
+        }
     };
     let mut result = CallToolResult::structured(value);
     result.content = vec![ContentBlock::text(text)];

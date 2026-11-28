@@ -84,14 +84,14 @@ async fn info_logging_summarizes_each_mcp_request_without_sdk_noise_or_payloads(
         .post(&root)
         .header("Accept", "application/json, text/event-stream")
         .header("Mcp-Method", "tools/call")
-        .header("Mcp-Name", "beacon_search_nodes")
+        .header("Mcp-Name", "beacon_search")
         .header("MCP-Protocol-Version", "2026-07-28")
         .json(&json!({
             "jsonrpc": "2.0",
             "id": 3,
             "method": "tools/call",
             "params": {
-                "name": "beacon_search_nodes",
+                "name": "beacon_search",
                 "arguments": {
                     "limit": "invalid",
                     "name": "SENSITIVE_REQUEST_BODY_73681"
@@ -145,7 +145,7 @@ async fn info_logging_summarizes_each_mcp_request_without_sdk_noise_or_payloads(
     assert!(
         summaries.iter().any(|line| {
             line.contains("mcp_method=tools/call")
-                && line.contains("tool=beacon_search_nodes")
+                && line.contains("tool=beacon_search")
                 && line.contains("duration_ms=")
         }),
         "{logs}"

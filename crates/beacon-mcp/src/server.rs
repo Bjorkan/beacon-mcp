@@ -3,13 +3,9 @@ use axum::{Router, middleware, routing::get};
 use beacon_api::client::BeaconClient;
 use beacon_domain::resources;
 use beacon_workflows::{
-    analytics_tools::AnalyticsTools,
-    composite_tools::CompositeTools,
     explore::ExploreTools,
-    extra_tools::ExtraTools,
-    packet_tools::{self, PacketTools},
-    routing_tools::RoutingTools,
-    tools::CoreTools,
+    packet_tools,
+    unified::{UNIFIED_ORDER, UnifiedTools},
 };
 use rmcp::{
     ErrorData as McpError, ServerHandler,
@@ -326,12 +322,8 @@ fn validate_tool_input(tool: &Tool, args: &rmcp::model::JsonObject) -> Result<()
 
 #[derive(Clone)]
 pub struct BeaconServer {
-    pub tools: CoreTools,
-    pub packet_tools: PacketTools,
-    pub routing_tools: RoutingTools,
-    pub analytics_tools: AnalyticsTools,
-    pub extra_tools: ExtraTools,
-    pub composite_tools: CompositeTools,
+    pub client: BeaconClient,
+    pub unified_tools: UnifiedTools,
     pub explore_tools: ExploreTools,
     pub live: Option<Arc<Live>>,
 }
@@ -377,30 +369,29 @@ impl ServerHandler for BeaconServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
+        // Fixed 14-tool AI-first catalog in required order.
+        let mut ordered = Vec::new();
+        for tool in self.unified_tools.list() {
+            ordered.push(tool);
+        }
+        for tool in self.explore_tools.list() {
+            ordered.push(tool);
+        }
+        ordered.sort_by_key(|tool| {
+            UNIFIED_ORDER
+                .iter()
+                .position(|name| *name == tool.name.as_ref())
+                .unwrap_or(usize::MAX)
+        });
         Ok(ListToolsResult {
-            tools: self
-                .tools
-                .list()
-                .into_iter()
-                .chain(self.packet_tools.list())
-                .chain(self.routing_tools.list())
-                .chain(self.analytics_tools.list())
-                .chain(self.extra_tools.list())
-                .chain(self.composite_tools.list())
-                .chain(self.explore_tools.list())
-                .collect(),
+            tools: ordered,
             ..Default::default()
         })
     }
 
     fn get_tool(&self, name: &str) -> Option<Tool> {
-        self.tools
+        self.unified_tools
             .definition(name)
-            .or_else(|| self.packet_tools.definition(name))
-            .or_else(|| self.routing_tools.definition(name))
-            .or_else(|| self.analytics_tools.definition(name))
-            .or_else(|| self.extra_tools.definition(name))
-            .or_else(|| self.composite_tools.definition(name))
             .or_else(|| self.explore_tools.definition(name))
     }
 
@@ -465,8 +456,7 @@ impl ServerHandler for BeaconServer {
             _ => return Err(McpError::invalid_params("Unknown resource kind", None)),
         };
         let data = self
-            .tools
-            .client()
+            .client
             .request(op, Some(&id), &[])
             .await
             .map_err(|error| {
@@ -586,44 +576,8 @@ impl ServerHandler for BeaconServer {
             self.explore_tools
                 .execute(request.name.as_ref(), request.arguments)
                 .await
-        } else if self
-            .composite_tools
-            .definition(request.name.as_ref())
-            .is_some()
-        {
-            self.composite_tools
-                .execute(request.name.as_ref(), request.arguments)
-                .await
-        } else if self.extra_tools.definition(request.name.as_ref()).is_some() {
-            self.extra_tools
-                .execute(request.name.as_ref(), request.arguments)
-                .await
-        } else if self
-            .analytics_tools
-            .definition(request.name.as_ref())
-            .is_some()
-        {
-            self.analytics_tools
-                .execute(request.name.as_ref(), request.arguments)
-                .await
-        } else if self
-            .routing_tools
-            .definition(request.name.as_ref())
-            .is_some()
-        {
-            self.routing_tools
-                .execute(request.name.as_ref(), request.arguments)
-                .await
-        } else if self
-            .packet_tools
-            .definition(request.name.as_ref())
-            .is_some()
-        {
-            self.packet_tools
-                .execute(request.name.as_ref(), request.arguments)
-                .await
         } else {
-            self.tools
+            self.unified_tools
                 .execute(request.name.as_ref(), request.arguments)
                 .await
         } {
@@ -668,12 +622,8 @@ pub fn router_with_live(
     let mcp: StreamableHttpService<BeaconServer, LocalSessionManager> = StreamableHttpService::new(
         move || {
             Ok(BeaconServer {
-                tools: CoreTools::new(client.clone()),
-                packet_tools: PacketTools::new(client.clone()),
-                routing_tools: RoutingTools::new(client.clone()),
-                analytics_tools: AnalyticsTools::new(client.clone()),
-                extra_tools: ExtraTools::new(client.clone()),
-                composite_tools: CompositeTools::new(client.clone()),
+                client: client.clone(),
+                unified_tools: UnifiedTools::new(client.clone()),
                 explore_tools: ExploreTools::new(client.clone()),
                 live: live.clone(),
             })

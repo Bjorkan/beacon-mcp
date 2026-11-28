@@ -111,3 +111,5 @@ Newlines/control chars and overlong args rejected.
   node/observer default, packet/channel traffic opt-in, max 20 URIs per filter,
   debounce/stream-limit env config, ticket via internal `WsTicket` with 404
   ticketless fallback. Legacy `resources/subscribe` is nulled; clients re-read.
+
+> PR07 note: the 55-tool baseline above is superseded at runtime by the 14-tool catalog (`docs/ai-first/07-unified-catalog.md`). The checked-in 55 JSON/files remain as mapping baseline only; `WsTicket` stays internal.

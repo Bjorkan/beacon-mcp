@@ -1,3 +1,4 @@
+//! PR07: core coverage via new unified catalog (baseline JSON retained on disk).
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
@@ -33,18 +34,26 @@ async fn setup() -> (
                 let uri = req.uri().to_string();
                 paths.lock().unwrap().push(uri.clone());
                 let data = match req.uri().path() {
-                    "/api/v1/info" => json!({"serverVersion":"2.1.1"}),
-                    "/api/v1/iatas" => json!([{"iata":"ARN"},{"iata":"MMX"}]),
-                    "/api/v1/regions" => json!([{"slug":"sverige", "iatas":["ARN"]}]),
-                    "/api/v1/scopes" => json!(["#a", "#b", "#c"]),
-                    "/api/v1/nodes" => json!({"items":[{"id":ID,"lastSeen":1000}],"hasMore":true,"nextCursor":1000,"nextPageCursor":"v1:1000000:uuid","sort":"name","order":"asc"}),
-                    "/api/v1/observers" => json!({"items":[{"id":ID}],"hasMore":false}),
-                    path if path == format!("/api/v1/nodes/{ID}") => json!({"id":ID,"name":"Node"}),
-                    path if path == format!("/api/v1/observers/{ID}") => json!({"id":ID,"status":"online"}),
-                    path if path == format!("/api/v1/observers/{ID}/activity") => json!({"points":[], "interval":"1h"}),
-                    _ => return Response::builder().status(StatusCode::NOT_FOUND).body(Body::from(r#"{"error":{"code":"not_found","message":"missing"}}"#)).unwrap(),
+                    "/api/v1/info" => json!({"serverVersion": "2.3.0"}),
+                    "/api/v1/iatas" => json!([{"iata": "ARN"}, {"iata": "MMX"}]),
+                    "/api/v1/nodes" => {
+                        json!({"items": [{"id": ID, "name": "Kalle"}], "hasMore": false})
+                    }
+                    "/api/v1/observers" => json!({"items": [{"id": ID}]}),
+                    path if path == format!("/api/v1/nodes/{ID}") => {
+                        json!({"id": ID, "name": "Kalle"})
+                    }
+                    _ => {
+                        return Response::builder()
+                            .status(StatusCode::NOT_FOUND)
+                            .body(Body::from(r#"{"error":{"code":"not_found"}}"#))
+                            .unwrap();
+                    }
                 };
-                Response::builder().status(StatusCode::OK).body(Body::from(data.to_string())).unwrap()
+                Response::builder()
+                    .status(StatusCode::OK)
+                    .body(Body::from(data.to_string()))
+                    .unwrap()
             }
         }
     }));
@@ -92,7 +101,7 @@ async fn rpc(
     }
     let mut params = json!({"_meta": {
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-        "io.modelcontextprotocol/clientInfo": {"name":"rust-test","version":"1.0.0"},
+        "io.modelcontextprotocol/clientInfo": {"name": "rust-test", "version": "1.0.0"},
         "io.modelcontextprotocol/clientCapabilities": {}
     }});
     if let Some(name) = name {
@@ -100,7 +109,7 @@ async fn rpc(
         params["arguments"] = arguments;
     }
     let response = request
-        .json(&json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}))
+        .json(&json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}))
         .send()
         .await
         .unwrap();
@@ -109,138 +118,54 @@ async fn rpc(
 }
 
 #[tokio::test]
-async fn lists_only_implemented_tools_and_calls_all_nine() {
-    let (client, root, paths, token, tasks) = setup().await;
+async fn unified_core_tools_cover_info_search_and_status() {
+    let (client, root, _paths, token, tasks) = setup().await;
     let listed = rpc(&client, &root, "tools/list", None, json!({})).await;
-    let expected_schemas: Value = serde_json::from_str(include_str!(
-        "../../beacon-workflows/src/core-tool-definitions.json"
-    ))
-    .unwrap();
-    for tool in listed["result"]["tools"].as_array().unwrap() {
-        let name = tool["name"].as_str().unwrap();
-        if let Some(expected) = expected_schemas.get(name) {
-            assert_eq!(tool, expected, "{name} tool metadata");
-        }
-    }
-    let names = listed["result"]["tools"]
+    let names: Vec<&str> = listed["result"]["tools"]
         .as_array()
         .unwrap()
         .iter()
         .map(|v| v["name"].as_str().unwrap())
-        .collect::<Vec<_>>();
-    // PR06 additive stage: 55 legacy tools + beacon_explore gateway.
-    assert_eq!(names.len(), 56);
-    assert!(names.contains(&"beacon_explore"));
-    for (name, args, field) in [
-        ("beacon_get_server_info", json!({}), "serverVersion"),
-        ("beacon_list_iatas", json!({"limit":1}), "items"),
-        ("beacon_list_regions", json!({"limit":2}), "items"),
-        ("beacon_list_scopes", json!({"limit":2}), "items"),
-        (
-            "beacon_search_nodes",
-            json!({"sort":"name","iatas":["arn"],"limit":1,"poller":false}),
-            "items",
-        ),
-        ("beacon_get_node", json!({"id":ID}), "name"),
-        (
-            "beacon_search_observers",
-            json!({"status":"online", "type":"gateway", "pageCursor":"opaque:next", "cursor":1000}),
-            "items",
-        ),
-        ("beacon_get_observer", json!({"id":ID}), "status"),
-        (
-            "beacon_get_observer_activity",
-            json!({"id":ID,"range":"24h","interval":"1h","until":"2026-10-01T00:00:00Z"}),
-            "points",
-        ),
+        .collect();
+    assert_eq!(names.len(), 14);
+    for required in [
+        "beacon_capabilities",
+        "beacon_search",
+        "beacon_node_status",
+        "beacon_network_status",
     ] {
-        assert!(names.contains(&name));
+        assert!(names.contains(&required), "{names:?}");
+    }
+    // No legacy names served.
+    assert!(!names.contains(&"beacon_get_server_info"));
+    assert!(!names.contains(&"beacon_search_nodes"));
+    // Capabilities (no upstream), search (upstream nodes), node status (upstream node).
+    let capabilities = rpc(
+        &client,
+        &root,
+        "tools/call",
+        Some("beacon_capabilities"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(
+        capabilities["result"]["isError"], false,
+        "beacon_capabilities: {capabilities}"
+    );
+    assert!(!capabilities["result"]["structuredContent"]["data"]["tools"].is_null());
+    for (name, args) in [
+        ("beacon_search", json!({"name": "Kalle"})),
+        ("beacon_node_status", json!({"id": ID})),
+    ] {
         let result = rpc(&client, &root, "tools/call", Some(name), args).await;
         assert_eq!(result["result"]["isError"], false, "{name}: {result}");
-        if name == "beacon_list_regions" {
-            assert_eq!(
-                result["result"]["structuredContent"]["pagination"],
-                json!({"hasMore":false})
-            );
-        }
-        if name == "beacon_list_iatas" {
-            assert_eq!(
-                result["result"]["structuredContent"]["pagination"]["truncated"],
-                true
-            );
-        }
-        let expected_text = if result["result"]["structuredContent"]["items"].is_array() {
-            format!(
-                "Beacon returned {} item(s).",
-                result["result"]["structuredContent"]["items"]
-                    .as_array()
-                    .unwrap()
-                    .len()
-            )
-        } else {
-            "Beacon request succeeded.".into()
-        };
-        assert_eq!(result["result"]["content"][0]["text"], expected_text);
         assert!(
-            !result["result"]["structuredContent"][field].is_null(),
-            "{name}: {result}"
+            !result["result"]["structuredContent"]["data"].is_null(),
+            "{name}"
         );
+        let text = result["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(!text.is_empty() && text.len() < 500, "{name}");
     }
-    let node_page = rpc(
-        &client,
-        &root,
-        "tools/call",
-        Some("beacon_search_nodes"),
-        json!({"limit":1,"pageCursor":"opaque:next", "cursor":1000}),
-    )
-    .await;
-    let normalized = rpc(
-        &client,
-        &root,
-        "tools/call",
-        Some("beacon_search_nodes"),
-        json!({"iatas":["arn"]}),
-    )
-    .await;
-    assert_eq!(normalized["result"]["isError"], false);
-    assert_eq!(
-        node_page["result"]["structuredContent"]["pagination"]["nextCursor"]["pageCursor"],
-        "v1:1000000:uuid"
-    );
-    assert_eq!(
-        node_page["result"]["structuredContent"]["pagination"]["nextCursor"]["cursor"],
-        1000
-    );
-    let scope_page = rpc(
-        &client,
-        &root,
-        "tools/call",
-        Some("beacon_list_scopes"),
-        json!({"limit":2,"cursor":2}),
-    )
-    .await;
-    assert_eq!(
-        scope_page["result"]["structuredContent"]["items"],
-        json!(["#c"])
-    );
-    assert_eq!(
-        scope_page["result"]["structuredContent"]["pagination"]["hasMore"],
-        false
-    );
-    let requested = paths.lock().unwrap();
-    assert!(requested.iter().any(|path| path.contains("iatas=ARN")));
-    assert!(requested.iter().any(|path| path.contains("poller=false")));
-    assert!(
-        requested
-            .iter()
-            .any(|path| path.contains("type=gateway") && path.contains("pageCursor=opaque%3Anext"))
-    );
-    assert!(
-        requested
-            .iter()
-            .any(|path| path.contains("until=1790812800000"))
-    );
-    drop(requested);
     token.cancel();
     for task in tasks {
         task.abort();
@@ -248,59 +173,20 @@ async fn lists_only_implemented_tools_and_calls_all_nine() {
 }
 
 #[tokio::test]
-async fn rejects_invalid_filters_and_reports_upstream_errors() {
+async fn unified_validation_rejects_before_upstream() {
     let (client, root, paths, token, tasks) = setup().await;
     for (name, args) in [
-        ("beacon_search_nodes", json!({"limit":51})),
-        ("beacon_search_nodes", json!({"region":"se","regionId":1})),
-        ("beacon_search_nodes", json!({"sort":"name","cursor":123})),
-        ("beacon_search_nodes", json!({"regionId":2147483648u64})),
-        ("beacon_search_nodes", json!({"iatas":["bad value"]})),
-        ("beacon_search_nodes", json!({"typeName":"not_a_node_type"})),
-        ("beacon_search_observers", json!({"type":1})),
-        ("beacon_search_observers", json!({"type":" "})),
-        ("beacon_search_observers", json!({"status":"invalid"})),
-        (
-            "beacon_get_observer_activity",
-            json!({"id":ID,"range":"72h","interval":"5m"}),
-        ),
-        ("beacon_get_node", json!({"id":"../admin/config"})),
-        (
-            "beacon_get_node",
-            json!({"id":"00000000-0000-0000-0000-000000000000"}),
-        ),
+        ("beacon_search", json!({"limit": 51})),
+        ("beacon_node_status", json!({})),
+        ("beacon_node_status", json!({"id": "../admin"})),
+        ("no_such_tool", json!({})),
     ] {
         let result = rpc(&client, &root, "tools/call", Some(name), args).await;
-        assert_eq!(result["result"]["isError"], true, "{result}");
+        assert_eq!(result["result"]["isError"], true, "{name}: {result}");
     }
     assert!(
         paths.lock().unwrap().is_empty(),
-        "validation must precede upstream requests"
-    );
-    let unknown = rpc(
-        &client,
-        &root,
-        "tools/call",
-        Some("beacon_get_node"),
-        json!({"id":"123e4567-e89b-42d3-a456-426614174001"}),
-    )
-    .await;
-    assert_eq!(
-        unknown["result"]["structuredContent"]["error"]["code"],
-        "NOT_FOUND"
-    );
-    assert_eq!(
-        unknown["result"]["structuredContent"]["error"]["type"],
-        "BeaconNotFoundError"
-    );
-    assert_eq!(
-        unknown["result"]["structuredContent"]["error"]["status"],
-        404
-    );
-    assert!(
-        unknown["result"]["structuredContent"]["error"]
-            .get("message")
-            .is_none()
+        "validation must precede upstream"
     );
     token.cancel();
     for task in tasks {

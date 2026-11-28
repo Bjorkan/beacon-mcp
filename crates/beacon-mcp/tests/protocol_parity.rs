@@ -35,7 +35,7 @@ async fn legacy_protocol_negotiates_without_session_and_does_not_filter_public_h
         .await
         .unwrap();
     assert_eq!(legacy.status(), 200);
-    assert!(legacy.text().await.unwrap().contains("beacon_list_iatas"));
+    assert!(legacy.text().await.unwrap().contains("beacon_search"));
     for revision in [
         "2025-11-25",
         "2025-06-18",
