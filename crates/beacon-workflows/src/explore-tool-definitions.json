@@ -1,7 +1,7 @@
 {
   "beacon_explore": {
     "name": "beacon_explore",
-    "description": "Expert gateway over the 53 allowlisted Beacon REST reads. Modes: list (bounded category-filtered discovery), describe (exact schemas, example, capabilities, limitations), execute (validated operation with args). Internal WS ticket never exposed.",
+    "description": "Allowlisted expert gateway over all 53 public Beacon reads. Modes: list (bounded category discovery), describe (exact schemas plus runnable example), execute (validated call preserving raw upstream fields). Internal WS ticket never exposed.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -15,7 +15,11 @@
       "properties": {
         "mode": {
           "type": "string",
-          "enum": ["list", "describe", "execute"]
+          "enum": [
+            "list",
+            "describe",
+            "execute"
+          ]
         },
         "category": {
           "type": "string",
@@ -35,15 +39,40 @@
           "additionalProperties": true
         }
       },
-      "required": ["mode"],
+      "required": [
+        "mode"
+      ],
       "allOf": [
         {
-          "if": {"properties": {"mode": {"const": "describe"}}},
-          "then": {"required": ["mode", "operation"]}
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "describe"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "mode",
+              "operation"
+            ]
+          }
         },
         {
-          "if": {"properties": {"mode": {"const": "execute"}}},
-          "then": {"required": ["mode", "operation", "args"]}
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "execute"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "mode",
+              "operation",
+              "args"
+            ]
+          }
         }
       ]
     },
@@ -52,11 +81,22 @@
       "type": "object",
       "additionalProperties": true,
       "properties": {
-        "key": {"type": "string"},
+        "key": {
+          "type": "string"
+        },
         "data": {},
-        "items": {"type": "array"},
-        "count": {"type": "integer"}
+        "items": {
+          "type": "array"
+        },
+        "count": {
+          "type": "integer"
+        }
       }
+    },
+    "title": "Explore",
+    "_meta": {
+      "category": "expert",
+      "intent": "Allowlisted expert gateway over all 53 public reads."
     }
   }
 }

@@ -1,7 +1,7 @@
 {
   "beacon_capabilities": {
     "name": "beacon_capabilities",
-    "description": "Server features, compatibility and limitations.",
+    "description": "Server features, compatibility, and limits. Reports the fixed 14-tool catalog, protocol revisions, default/max limits, retention windows, and read-only allowlist. No upstream writes; stateless.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -179,11 +179,16 @@
         "schemaVersion",
         "status"
       ]
+    },
+    "title": "Capabilities",
+    "_meta": {
+      "category": "discover",
+      "intent": "Show server features, compatibility, and limits."
     }
   },
   "beacon_search": {
     "name": "beacon_search",
-    "description": "Search and resolve entities.",
+    "description": "Search and resolve MeshCore entities. Accepts name, UUID, full public key, or supported prefix plus optional IATA area. Exact matches resolve deterministically; ambiguous or colliding inputs return bounded candidates, never a guess. Missing means not found, never zero.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -361,11 +366,16 @@
         "schemaVersion",
         "status"
       ]
+    },
+    "title": "Search",
+    "_meta": {
+      "category": "resolve",
+      "intent": "Resolve nodes/observers by name, UUID, key, or prefix."
     }
   },
   "beacon_node_status": {
     "name": "beacon_node_status",
-    "description": "Role-aware node/repeater health evidence.",
+    "description": "Role-aware node health in one MCP call: identity, advert, originated activity, neighbor evidence, polling assignment vs live claim, trusted telemetry (missing is null), and poller targets where applicable. Battery and uptime without unrelated packet bodies. Sparse means missing; no live-reachability inference.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -543,11 +553,16 @@
         "schemaVersion",
         "status"
       ]
+    },
+    "title": "Node status",
+    "_meta": {
+      "category": "diagnose",
+      "intent": "Role-aware MeshCore node health evidence in one call."
     }
   },
   "beacon_observer_status": {
     "name": "beacon_observer_status",
-    "description": "Observer/gateway/poller diagnostics.",
+    "description": "Observer, gateway, and poller diagnostics: identity, activity, trusted telemetry, claim/targets, and directory context. Online status is as-reported, not a liveness proof.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -725,11 +740,16 @@
         "schemaVersion",
         "status"
       ]
+    },
+    "title": "Observer status",
+    "_meta": {
+      "category": "diagnose",
+      "intent": "Observer, gateway, and poller diagnostics."
     }
   },
   "beacon_network_status": {
     "name": "beacon_network_status",
-    "description": "Regional/network snapshot and coverage.",
+    "description": "Regional network snapshot and coverage from the most recent rolled 24h. Not synchronized across regions; sparse buckets are missing, not zero.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -907,11 +927,16 @@
         "schemaVersion",
         "status"
       ]
+    },
+    "title": "Network status",
+    "_meta": {
+      "category": "overview",
+      "intent": "Regional network snapshot and coverage."
     }
   },
   "beacon_polling": {
     "name": "beacon_polling",
-    "description": "Assignments, claims, targets, standbys and slots.",
+    "description": "Polling assignments, live claims, targets, standbys, and slot capacity. Assigned poller differs from live claim; polled means a stored reading exists; latestReadingAt is the newest trusted reading.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -1089,11 +1114,16 @@
         "schemaVersion",
         "status"
       ]
+    },
+    "title": "Polling",
+    "_meta": {
+      "category": "polling",
+      "intent": "Assignments, claims, targets, standbys, and slots."
     }
   },
   "beacon_history": {
     "name": "beacon_history",
-    "description": "Historical telemetry and activity.",
+    "description": "Historical telemetry and activity with explicit time windows. Bucket starts labeled; sparse buckets are missing; rates use counterSpanSecs, never wall-clock width. Out-of-range windows are rejected, never widened.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -1271,11 +1301,16 @@
         "schemaVersion",
         "status"
       ]
+    },
+    "title": "History",
+    "_meta": {
+      "category": "telemetry",
+      "intent": "Historical telemetry and activity with gaps marked."
     }
   },
   "beacon_analyze_network": {
     "name": "beacon_analyze_network",
-    "description": "Trends, rankings, signals, traffic and coverage.",
+    "description": "Trends, rankings, signal distributions, traffic, and coverage. Packet counts and observation counts kept distinct; short hashes collide; no fabricated link quality or health scores.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -1453,11 +1488,16 @@
         "schemaVersion",
         "status"
       ]
+    },
+    "title": "Analyze network",
+    "_meta": {
+      "category": "analyze",
+      "intent": "Trends, rankings, signal, traffic, and coverage."
     }
   },
   "beacon_analyze_link": {
     "name": "beacon_analyze_link",
-    "description": "Directional link evidence and collision handling.",
+    "description": "Directional link evidence with collision handling. Route search returns segments trimmed to span, never full routes; hash matches may be ambiguous; advert data never proves bidirectional links.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -1635,11 +1675,16 @@
         "schemaVersion",
         "status"
       ]
+    },
+    "title": "Analyze link",
+    "_meta": {
+      "category": "analyze",
+      "intent": "Directional link evidence with collision handling."
     }
   },
   "beacon_routes": {
     "name": "beacon_routes",
-    "description": "Routes, traces and retained evidence.",
+    "description": "Saved routes, traces, and retained evidence. Route keys are IATA-scoped; TRACE widths excluded; no present-reachability claims from retained data.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -1817,11 +1862,16 @@
         "schemaVersion",
         "status"
       ]
+    },
+    "title": "Routes",
+    "_meta": {
+      "category": "routing",
+      "intent": "Saved routes, traces, and retained evidence."
     }
   },
   "beacon_compare": {
     "name": "beacon_compare",
-    "description": "Comparable node/observer/region results.",
+    "description": "Side-by-side comparison of nodes, observers, or IATA regions over comparable windows. Independent snapshots, not synchronized; coverage separated from performance.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -1997,11 +2047,16 @@
         "schemaVersion",
         "status"
       ]
+    },
+    "title": "Compare",
+    "_meta": {
+      "category": "compare",
+      "intent": "Side-by-side node, observer, and region comparison."
     }
   },
   "beacon_packets": {
     "name": "beacon_packets",
-    "description": "Packet search, detail, observations and backfill.",
+    "description": "Packet search, full details, node observations, and ID-ordered backfill. Server timestamps differ from observer-reported heardAt; prefer opaque pageCursor across millisecond ties.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -2177,11 +2232,16 @@
         "schemaVersion",
         "status"
       ]
+    },
+    "title": "Packets",
+    "_meta": {
+      "category": "packets",
+      "intent": "Packet search, details, observations, and backfill."
     }
   },
   "beacon_messages": {
     "name": "beacon_messages",
-    "description": "Public channels, messages and backfill.",
+    "description": "Public channels, channel details, message search, and backfill. Messages carry channelHash only; hash collisions exist; region filters are mutually exclusive.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -2357,6 +2417,11 @@
         "schemaVersion",
         "status"
       ]
+    },
+    "title": "Messages",
+    "_meta": {
+      "category": "messages",
+      "intent": "Public channels, messages, and backfill."
     }
   }
 }
