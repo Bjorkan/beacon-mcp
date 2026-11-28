@@ -806,10 +806,15 @@ impl ServerHandler for BeaconServer {
         request: CallToolRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
+        // Aggregate-only observability: tool name + latency + canonical code.
+        // Arguments and bodies are never passed to metrics (see metrics.rs).
+        let started = std::time::Instant::now();
+        let tool_name = request.name.to_string();
         if let Some(tool) = self.get_tool(request.name.as_ref())
             && let Err(reason) =
                 validate_tool_input(&tool, &request.arguments.clone().unwrap_or_default())
         {
+            crate::metrics::record(&tool_name, started.elapsed(), Some("INVALID_ARGUMENT"));
             return Ok(crate::result::invalid_input(request.name.as_ref(), &reason).into());
         }
         let invalid_calendar_field = ["since", "until"].into_iter().find(|field| {
@@ -820,7 +825,7 @@ impl ServerHandler for BeaconServer {
                 .and_then(Value::as_str)
                 .is_some_and(|text| packet_tools::timestamp(text).is_err())
         });
-        let result = match if self
+        let (result, code) = match if self
             .explore_tools
             .definition(request.name.as_ref())
             .is_some()
@@ -833,7 +838,7 @@ impl ServerHandler for BeaconServer {
                 .execute(request.name.as_ref(), request.arguments)
                 .await
         } {
-            Ok(value) => crate::result::success(value),
+            Ok(value) => (crate::result::success(value), None),
             Err(error)
                 if error.code == beacon_api::client::ErrorCode::InvalidArgument
                     && error.status.is_none() =>
@@ -847,13 +852,23 @@ impl ServerHandler for BeaconServer {
                     _ => None,
                 };
                 if let Some(message) = adapter_message {
-                    crate::result::adapter_input_error(&message)
+                    (
+                        crate::result::adapter_input_error(&message),
+                        Some("INVALID_ARGUMENT"),
+                    )
                 } else {
-                    crate::result::invalid_input(request.name.as_ref(), &error.message)
+                    (
+                        crate::result::invalid_input(request.name.as_ref(), &error.message),
+                        Some("INVALID_ARGUMENT"),
+                    )
                 }
             }
-            Err(error) => crate::result::error(error),
+            Err(error) => {
+                let code = error.code.as_str();
+                (crate::result::error(error), Some(code))
+            }
         };
+        crate::metrics::record(&tool_name, started.elapsed(), code);
         Ok(result.into())
     }
 }

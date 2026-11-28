@@ -8,6 +8,7 @@ pub mod apps;
 pub mod completion;
 pub mod config;
 pub mod docs;
+pub mod metrics;
 pub mod mrtr;
 pub mod prompts;
 pub mod request_logging;
