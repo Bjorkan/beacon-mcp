@@ -66,16 +66,28 @@ Want to run the service, contribute, or understand the implementation? See
 [AGENTS.md](AGENTS.md) for setup, deployment, architecture, security, and test
 details.
 
-The gateway currently exposes **55 read-only MCP tools** (53 public REST
-reads and two composites) covering the Beacon Server **2.3.0** tagged public
-REST GET API, including node activity, polling assignments, poller claims,
-and node telemetry,
+The gateway currently exposes **14 read-only MCP tools** (`beacon_capabilities`,
+`beacon_search`, `beacon_node_status`, `beacon_observer_status`,
+`beacon_network_status`, `beacon_polling`, `beacon_history`,
+`beacon_analyze_network`, `beacon_analyze_link`, `beacon_routes`,
+`beacon_compare`, `beacon_packets`, `beacon_messages`, `beacon_explore`)
+covering the Beacon Server **2.3.0** tagged public REST GET API (53 public
+operations, all still reachable), including node activity, polling
+assignments, poller claims, and node telemetry,
 node-originated observations, neighbors, observer telemetry and adverts,
 broker status, regional metadata, route evidence and additional statistics.
+This is gateway release **3.0.0**; the upstream Beacon pin stays **2.3.0**.
+The previous 55 tool names were removed in this major version — see
+[migration notes](docs/ai-first/15-release-migration.md) for the old→new
+mapping and client refresh steps.
 The WebSocket ticket is fetched internally for resource subscriptions and
 is not exposed as a user tool. Admin and write operations remain unavailable.
 Large unpaged arrays may be truncated to 50 results; narrow the filters
 for more precise answers.
+
+Ten embedded Agent Skills and five embedded App views (`ui://beacon/v1/*`)
+ship in the binary and name only the 14 tools; assistants without Skills or
+Apps support complete the same tasks through plain tool calls.
 
 The gateway is built in Rust. For a local build, use
 `cargo test --workspace --locked` and
