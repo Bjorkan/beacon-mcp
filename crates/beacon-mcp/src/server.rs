@@ -355,7 +355,21 @@ impl ServerHandler for BeaconServer {
     }
 
     fn get_info(&self) -> ServerConfig {
+        // MCP Apps extension (server side): static ui:// views in this binary.
+        // Extension must be declared before the feature toggles (typestate).
+        let extensions = {
+            let mut map = rmcp::model::ExtensionCapabilities::new();
+            map.insert(
+                crate::apps::APPS_EXTENSION_ID.to_owned(),
+                serde_json::json!({})
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+            );
+            map
+        };
         let mut capabilities = ServerCapabilities::builder()
+            .enable_extensions_with(extensions)
             .enable_tools()
             .enable_resources()
             .enable_prompts()
@@ -489,8 +503,8 @@ impl ServerHandler for BeaconServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<rmcp::model::ListResourcesResult, McpError> {
-        // Static versioned docs: deterministic, immutable URIs.
-        let resources = crate::docs::doc_names()
+        // Static versioned docs + five embedded ui:// views: deterministic URIs.
+        let mut resources: Vec<rmcp::model::Resource> = crate::docs::doc_names()
             .into_iter()
             .map(|name| {
                 rmcp::model::Resource::new(
@@ -502,6 +516,19 @@ impl ServerHandler for BeaconServer {
                 .with_mime_type("text/markdown")
             })
             .collect();
+        for (id, uri, title, tool) in crate::apps::views() {
+            let meta_value = crate::apps::resource_meta(tool);
+            let meta: rmcp::model::MetaObject = serde_json::from_value(meta_value)
+                .unwrap_or_else(|_| rmcp::model::MetaObject::default());
+            let _ = id;
+            resources.push(
+                rmcp::model::Resource::new(uri, format!("beacon-app-{id}"))
+                    .with_title(title)
+                    .with_description("Embedded Beacon MCP App view (static, read-only)")
+                    .with_mime_type(crate::apps::APPS_MIME)
+                    .with_meta(meta),
+            );
+        }
         Ok(rmcp::model::ListResourcesResult {
             resources,
             ..Default::default()
@@ -566,12 +593,27 @@ impl ServerHandler for BeaconServer {
                 "beacon-server-capabilities",
                 "Server capabilities",
             ),
+            (
+                "ui://beacon/v1/{view}",
+                "beacon-apps-view",
+                "Beacon App view",
+            ),
         ] {
+            let mime = if template.starts_with("ui://") {
+                crate::apps::APPS_MIME
+            } else {
+                "application/json"
+            };
+            let description = if template.starts_with("ui://") {
+                "Embedded Beacon MCP App view (static, read-only)"
+            } else {
+                "Read the latest public information from Beacon REST"
+            };
             templates.push(
                 ResourceTemplate::new(template, name)
                     .with_title(title)
-                    .with_description("Read the latest public information from Beacon REST")
-                    .with_mime_type("application/json"),
+                    .with_description(description)
+                    .with_mime_type(mime),
             );
         }
         Ok(ListResourceTemplatesResult {
@@ -608,6 +650,14 @@ impl ServerHandler for BeaconServer {
         request: ReadResourceRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, McpError> {
+        // Embedded MCP App views served immutably; never touch upstream.
+        if let Some((content, mime)) = crate::apps::file_bytes(&request.uri) {
+            return Ok(ReadResourceResult::new(vec![
+                ResourceContents::text(content.to_owned(), request.uri.clone())
+                    .with_mime_type(mime),
+            ])
+            .into());
+        }
         // Skill files served immutably from the binary; never touch upstream.
         if let Some((content, mime)) = crate::skills::file_bytes(&request.uri) {
             return Ok(ReadResourceResult::new(vec![

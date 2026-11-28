@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none';">
+<title>BEACON — Route Inspector</title>
+<style>
+:root{
+--palette-bg-base:#09090B;--palette-bg-surface:#111114;--palette-bg-raised:#1A1A1F;
+--palette-border:#27272A;--palette-border-subtle:#1E1E22;--palette-primary:#3B82F6;
+--palette-secondary:#A78BFA;--palette-green:#22C55E;--palette-danger:#EF4444;--palette-warn:#EAB308;
+--palette-text-bright:#FAFAFA;--palette-text-normal:#A1A1AA;--palette-text-muted:#73737B;--palette-text-dim:#5F5F65;
+--font-sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+--font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--palette-bg-base);color:var(--palette-text-normal);font-family:var(--font-sans);font-size:13px;line-height:1.5}
+:focus-visible{outline:2px solid var(--palette-primary);outline-offset:-1px}
+header{display:flex;align-items:center;gap:12px;padding:6px 16px;min-height:42px;background:var(--palette-bg-surface);border-bottom:1px solid var(--palette-border)}
+.wordmark{display:flex;align-items:center;gap:8px;color:var(--palette-text-bright);font-weight:700;letter-spacing:.12em;font-size:13px}
+.mark{width:18px;height:18px}
+.iata{font-family:var(--font-mono);font-size:11px;font-weight:600;padding:2px 8px;border-radius:2px;border:1px solid var(--palette-border);color:var(--palette-primary);background:rgba(59,130,246,.08)}
+.live{display:flex;align-items:center;gap:6px;font-family:var(--font-mono);font-size:11px;color:var(--palette-green);border:1px solid rgba(34,197,94,.25);padding:2px 8px;border-radius:2px;margin-left:auto}
+.dot{width:6px;height:6px;border-radius:9999px;background:var(--palette-green)}
+nav.tabs{display:flex;background:var(--palette-bg-surface);border-bottom:1px solid var(--palette-border);padding:0 16px}
+nav.tabs span{padding:10px 18px;font-size:12px;font-weight:500;letter-spacing:.06em;color:var(--palette-text-muted)}
+nav.tabs span.on{color:var(--palette-primary);border-bottom:2px solid var(--palette-primary)}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 16px;border-bottom:1px solid var(--palette-border-subtle);background:var(--palette-bg-base)}
+.toolbar input{background:var(--palette-bg-surface);border:1px solid var(--palette-border);border-radius:4px;color:var(--palette-text-bright);font-family:var(--font-mono);font-size:12px;padding:4px 8px}
+.toolbar button{background:var(--palette-bg-raised);border:1px solid var(--palette-border);border-radius:4px;color:var(--palette-text-bright);font-family:var(--font-mono);font-size:12px;font-weight:600;padding:4px 12px;cursor:pointer}
+main{display:flex;flex:1;min-height:0}
+.tablewrap{flex:1;overflow:auto}
+table{width:100%;border-collapse:collapse;font-family:var(--font-mono);font-size:12px}
+thead th{position:sticky;top:0;background:var(--palette-bg-surface);z-index:1;text-align:left;padding:8px 16px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--palette-text-muted);font-weight:500;border-bottom:1px solid var(--palette-border)}
+tbody td{padding:8px 16px;border-bottom:1px solid rgba(39,39,42,.4);border-left:2px solid transparent}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:rgba(59,130,246,.05)}
+tbody tr[aria-selected="true"]{background:rgba(59,130,246,.1);border-left-color:var(--palette-primary)}
+.muted{color:var(--palette-text-muted)}.dim{color:var(--palette-text-dim)}.bright{color:var(--palette-text-bright)}
+.bad{color:var(--palette-danger)}
+.detail{width:340px;flex-shrink:0;background:var(--palette-bg-surface);border-left:1px solid var(--palette-border);padding:16px;overflow:auto}
+.detail h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--palette-text-muted);margin:0 0 8px}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:4px 8px;font-family:var(--font-mono);font-size:12px;margin-bottom:12px}
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;flex:1;min-height:12rem;padding:48px 16px;text-align:center}
+.skel{padding:16px;display:flex;flex-direction:column;gap:8px}
+.skel div{height:14px;border-radius:4px;background:var(--palette-bg-raised)}
+.note{font-size:12px;color:var(--palette-text-muted);padding:8px 16px;border-top:1px solid var(--palette-border-subtle)}
+footer{display:flex;align-items:center;padding:6px 16px;background:var(--palette-bg-surface);border-top:1px solid var(--palette-border);font-family:var(--font-mono);font-size:11px;color:var(--palette-text-dim)}
+@keyframes beacon-core-ping{0%,100%{transform:scale(1);opacity:1}16%{transform:scale(1.25);opacity:1}45%{transform:scale(.95);opacity:.85}}
+@keyframes beacon-ring-ping{0%,100%{opacity:var(--ring-base);transform:scale(1)}30%{opacity:1;transform:scale(1.06)}60%{opacity:var(--ring-base);transform:scale(1)}}
+.core-pulse{transform-box:fill-box;transform-origin:center;animation:beacon-core-ping 1.8s ease-in-out infinite both}
+.ring{transform-box:fill-box;transform-origin:center;animation:beacon-ring-ping 1.8s ease-in-out infinite both}
+.ring-1{--ring-base:.95;animation-delay:.08s}.ring-2{--ring-base:.6;animation-delay:.3s}.ring-3{--ring-base:.3;animation-delay:.52s}
+@media (prefers-reduced-motion:reduce){.core-pulse,.ring{animation:none}}
+</style>
+</head>
+<body>
+<header>
+<span class="wordmark" aria-label="BEACON home">
+<svg class="mark" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="2.4" fill="#3B82F6" class="core-pulse"/><circle cx="10" cy="10" r="5" stroke="#3B82F6" stroke-width="1.2" class="ring ring-1"/><circle cx="10" cy="10" r="7.4" stroke="#3B82F6" stroke-width="1" class="ring ring-2"/><circle cx="10" cy="10" r="9.2" stroke="#3B82F6" stroke-width=".8" class="ring ring-3"/></svg>
+BEACON
+</span>
+<span class="iata">ARN</span>
+<span class="live" role="status" aria-label="Live"><span class="dot" aria-hidden="true"></span>LIVE</span>
+</header>
+<nav class="tabs" aria-label="Views"><span>Node Dashboard</span><span>Telemetry</span><span>Topology</span><span class="on">Routes</span><span>Polling</span></nav>
+<div class="toolbar" role="toolbar" aria-label="Route filters">
+<label class="dim" for="q">Path</label>
+<input id="q" type="text" value="" placeholder="IATA + pathKey" aria-label="Search by IATA and path key">
+<button type="button" id="apply">Apply</button>
+<button type="button" id="clear">Clear</button>
+</div>
+<main>
+<div class="tablewrap">
+<div class="skel" id="loading" role="status" aria-label="Loading"><div></div><div></div><div></div></div>
+<div class="empty" id="empty" hidden><span class="bright">No routes retained</span><span class="dim">Try another area. Missing rows mean missing, never zero.</span></div>
+<table id="grid" aria-label="Routes" hidden>
+<thead><tr><th scope="col">IATA</th><th scope="col">Path</th><th scope="col">Hops</th><th scope="col">Retained</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+<div class="empty" id="errbox" hidden><span class="bad">Upstream unavailable</span><span class="dim">Retry with bounded filters. Partial data is labeled partial.</span></div>
+</div>
+<aside class="detail" aria-label="Route detail"><h2>Route</h2><div class="kv" id="kv"></div><p class="muted">Route search returns segments, not full routes. Short hashes collide; collisions need disambiguation. Direction matters; advert data never proves bidirectional links.</p></aside>
+</main>
+<p class="note">Coverage: retained evidence with inclusive until. Gaps explained; present reachability never claimed.</p>
+<footer><span>BEACON v2.3.0 · read-only</span></footer>
+<script>
+"use strict";
+var PRIMARY_TOOL = "beacon_routes";
+var ALLOWED_TOOLS = ["beacon_routes","beacon_search","beacon_capabilities"];
+function hostCallTool(name, args){
+if(ALLOWED_TOOLS.indexOf(name) < 0){ throw new Error("tool not allowed"); }
+var msg = { type: "mcp/callTool", tool: name, arguments: args || {} };
+if(typeof window !== "undefined" && window.parent && window.parent !== window){ window.parent.postMessage(msg, "*"); }
+return msg;
+}
+function setText(el, v){ el.textContent = (v === null || v === undefined || v === "") ? "—" : String(v); }
+function showState(which){
+document.getElementById("loading").hidden = which !== "loading";
+document.getElementById("empty").hidden = which !== "empty";
+document.getElementById("grid").hidden = which !== "data";
+document.getElementById("errbox").hidden = which !== "error";
+}
+var FIXTURE = [
+{id:"aabbccddeeff00112233445566778899",iata:"ARN",hops:3,retained:"2026-11-20 14:00"}
+];
+function renderRows(items){
+var tb = document.getElementById("rows"); while(tb.firstChild){ tb.removeChild(tb.firstChild); }
+(items || []).forEach(function(n, i){
+var tr = document.createElement("tr"); tr.setAttribute("aria-selected", i === 0 ? "true" : "false");
+var c0 = document.createElement("td"); setText(c0, n.iata); tr.appendChild(c0);
+var c1 = document.createElement("td"); setText(c1, String(n.id).slice(0,8).toUpperCase()); tr.appendChild(c1);
+var c2 = document.createElement("td"); setText(c2, n.hops); tr.appendChild(c2);
+var c3 = document.createElement("td"); setText(c3, n.retained); tr.appendChild(c3);
+tr.addEventListener("click", function(){ hostCallTool(PRIMARY_TOOL, { iata: n.iata, pathKey: n.id }); });
+tb.appendChild(tr);
+});
+}
+function renderDetail(n){
+var kv = document.getElementById("kv"); while(kv.firstChild){ kv.removeChild(kv.firstChild); }
+[["IATA", n.iata],["Path key", n.id],["Hops", n.hops],["Retained (inclusive until)", n.retained]].forEach(function(pair){
+var k = document.createElement("span"); k.className = "dim"; setText(k, pair[0]); kv.appendChild(k);
+var v = document.createElement("span"); v.className = "bright"; setText(v, pair[1]); kv.appendChild(v);
+});
+}
+document.getElementById("apply").addEventListener("click", function(){
+var q = document.getElementById("q").value || "";
+hostCallTool(PRIMARY_TOOL, { iata: q });
+renderRows(FIXTURE); renderDetail(FIXTURE[0]); showState("data");
+});
+document.getElementById("clear").addEventListener("click", function(){
+document.getElementById("q").value = "";
+hostCallTool(PRIMARY_TOOL, {});
+renderRows(FIXTURE); renderDetail(FIXTURE[0]); showState("data");
+});
+renderRows(FIXTURE); renderDetail(FIXTURE[0]); showState("data");
+</script>
+</body>
+</html>

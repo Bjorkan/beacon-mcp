@@ -102,7 +102,7 @@ async fn templates_read_both_resources_and_reject_injected_uris() {
             .as_array()
             .unwrap()
             .len(),
-        14,
+        15,
         "{templates}"
     );
     for kind in ["nodes", "observers"] {
