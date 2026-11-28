@@ -10,4 +10,5 @@ pub mod prompts;
 pub mod request_logging;
 pub mod result;
 pub mod server;
+pub mod skills;
 pub mod subscriptions;

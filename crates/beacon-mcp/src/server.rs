@@ -11,8 +11,9 @@ use rmcp::{
     ErrorData as McpError, ServerHandler,
     model::{
         CallToolRequestParams, CallToolResponse, GetPromptRequestParams, GetPromptResponse,
-        InitializeRequestParams, InitializeResult, ListPromptsResult, ListResourceTemplatesResult,
-        ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse,
+        GetSkillRequestParams, GetSkillResult, InitializeRequestParams, InitializeResult,
+        ListPromptsResult, ListResourceTemplatesResult, ListSkillsResult, ListToolsResult,
+        PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse,
         ReadResourceResult, ResourceContents, ResourceTemplate, ServerCapabilities, ServerConfig,
         SubscriptionFilter, Tool,
     },
@@ -357,7 +358,8 @@ impl ServerHandler for BeaconServer {
         let mut capabilities = ServerCapabilities::builder()
             .enable_tools()
             .enable_resources()
-            .enable_prompts();
+            .enable_prompts()
+            .enable_skills();
         if self.live.is_some() {
             capabilities = capabilities.enable_resources_subscribe();
         }
@@ -535,11 +537,42 @@ impl ServerHandler for BeaconServer {
         })
     }
 
+    async fn list_skills(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListSkillsResult, McpError> {
+        Ok(ListSkillsResult {
+            skills: crate::skills::skills(),
+            ..Default::default()
+        })
+    }
+
+    async fn get_skill(
+        &self,
+        request: GetSkillRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetSkillResult, McpError> {
+        crate::skills::skills()
+            .into_iter()
+            .find(|skill| skill.uri == request.uri)
+            .map(GetSkillResult::new)
+            .ok_or_else(|| McpError::invalid_params("Unknown skill", None))
+    }
+
     async fn read_resource(
         &self,
         request: ReadResourceRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, McpError> {
+        // Skill files served immutably from the binary; never touch upstream.
+        if let Some((content, mime)) = crate::skills::file_bytes(&request.uri) {
+            return Ok(ReadResourceResult::new(vec![
+                ResourceContents::text(content.to_owned(), request.uri.clone())
+                    .with_mime_type(mime),
+            ])
+            .into());
+        }
         let (kind, id) = resources::parse_uri(&request.uri)
             .ok_or_else(|| McpError::invalid_params("Invalid Beacon resource URI", None))?;
         // Static versioned docs served locally and deterministically.

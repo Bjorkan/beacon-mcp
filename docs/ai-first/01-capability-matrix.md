@@ -27,7 +27,7 @@ because only modern `subscriptions/listen` is supported.
 | Cache hints / versioned discovery | **absent** | planned PR 08; no server-side cache today |
 | Resource links / embedded content | **absent** (plain text + structured content only) | planned PR 09 |
 | Prompts (3) | **wire-verified** | `prompts.rs`, `resources/prompts` tests |
-| Skills extension (beta) | **absent** | planned PR 10; do not advertise |
+| Skills extension (SEP-2640 beta, `io.modelcontextprotocol/skills`) | **wire-verified** (skills/list, skills/get, resources/read; NO directory read) | rmcp 3.10.0 `enable_skills()`; see `10-agent-skills.md`; tool-only fallback tested |
 | MCP Apps | **absent** | planned PR 12; do not advertise |
 | Completion (`completion/complete`) | **absent** | planned PR 11; do not advertise |
 | MRTR / elicitation (`input_required`) | **absent** | planned PR 11; plain `ambiguous_entity`-style results only |

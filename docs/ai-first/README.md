@@ -26,3 +26,5 @@ Frozen, behavior-preserving baseline. No catalog change.
 - [08-discovery-metadata.md](08-discovery-metadata.md) — instructions, identity/metadata, cache TTL/scope, determinism.
 
 - [09-resources-prompts.md](09-resources-prompts.md) — sub-resources, static docs, links, 8+3 prompts.
+
+- [10-agent-skills.md](10-agent-skills.md) — 10 embedded skills, manifest/digest rules, capability/fallback.
