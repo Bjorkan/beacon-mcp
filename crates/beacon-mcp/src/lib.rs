@@ -4,8 +4,10 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+pub mod completion;
 pub mod config;
 pub mod docs;
+pub mod mrtr;
 pub mod prompts;
 pub mod request_logging;
 pub mod result;

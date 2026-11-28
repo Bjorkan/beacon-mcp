@@ -29,8 +29,8 @@ because only modern `subscriptions/listen` is supported.
 | Prompts (3) | **wire-verified** | `prompts.rs`, `resources/prompts` tests |
 | Skills extension (SEP-2640 beta, `io.modelcontextprotocol/skills`) | **wire-verified** (skills/list, skills/get, resources/read; NO directory read) | rmcp 3.10.0 `enable_skills()`; see `10-agent-skills.md`; tool-only fallback tested |
 | MCP Apps | **absent** | planned PR 12; do not advertise |
-| Completion (`completion/complete`) | **absent** | planned PR 11; do not advertise |
-| MRTR / elicitation (`input_required`) | **absent** | planned PR 11; plain `ambiguous_entity`-style results only |
+| Completion (`completion/complete`) | **wire-verified** (prompt + template args only, ≤10, honest hasMore) | rmcp 3.10.0 `CompleteResult`; see `11-completion-mrtr.md`; tool args never completed |
+| MRTR / elicitation (`input_required`) | **wire-verified** (prompts only, 2026-07-28+ + form elicitation; legacy fallback) | stateless retry with revalidation; see `11-completion-mrtr.md` |
 | Sampling, Roots | **absent** | never advertised |
 | Tasks, Events (incl. webhooks/replay) | **absent by policy** | `docs/mcp-events-migration.md` non-implementation; do not advertise |
 | Progress notifications | **absent** (bounded fan-out exists internally in composites, no wire progress) | planned PR 05/07 |

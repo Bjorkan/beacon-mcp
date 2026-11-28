@@ -10,12 +10,12 @@ use beacon_workflows::{
 use rmcp::{
     ErrorData as McpError, ServerHandler,
     model::{
-        CallToolRequestParams, CallToolResponse, GetPromptRequestParams, GetPromptResponse,
-        GetSkillRequestParams, GetSkillResult, InitializeRequestParams, InitializeResult,
-        ListPromptsResult, ListResourceTemplatesResult, ListSkillsResult, ListToolsResult,
-        PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse,
-        ReadResourceResult, ResourceContents, ResourceTemplate, ServerCapabilities, ServerConfig,
-        SubscriptionFilter, Tool,
+        CallToolRequestParams, CallToolResponse, CompleteRequestParams, CompleteResult,
+        GetPromptRequestParams, GetPromptResponse, GetSkillRequestParams, GetSkillResult,
+        InitializeRequestParams, InitializeResult, ListPromptsResult, ListResourceTemplatesResult,
+        ListSkillsResult, ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams,
+        ReadResourceResponse, ReadResourceResult, ResourceContents, ResourceTemplate,
+        ServerCapabilities, ServerConfig, SubscriptionFilter, Tool,
     },
     service::{RequestContext, RoleServer, SubscriptionContext},
     transport::streamable_http_server::{
@@ -436,9 +436,52 @@ impl ServerHandler for BeaconServer {
     async fn get_prompt(
         &self,
         request: GetPromptRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<GetPromptResponse, McpError> {
+        // Stateless MRTR retry: client echoes inputResponses + request_state.
+        // Revalidate everything; never trust client state.
+        if request.input_responses.is_some() || request.request_state.is_some() {
+            return self.get_prompt_retry(&request);
+        }
+        // First contact: ambiguous human names on supported peers yield
+        // input_required with a form elicitation; legacy peers get an
+        // ordinary Complete carrying ambiguity text + retry instructions.
+        if let Some(selector) = mrtr_selector(&request)
+            && crate::mrtr::is_ambiguous_selector(selector)
+            && crate::mrtr::MRTR_PROMPTS
+                .iter()
+                .any(|(name, _)| *name == request.name.as_str())
+        {
+            if mrtr_supported(request.meta.as_ref(), &context) {
+                let args = request
+                    .arguments
+                    .clone()
+                    .map(|map| Value::Object(map.into_iter().collect()))
+                    .unwrap_or(Value::Object(Default::default()));
+                return Ok(GetPromptResponse::InputRequired(
+                    crate::mrtr::input_required(&request.name, &args),
+                ));
+            }
+            let message = crate::mrtr::fallback_message(&request.name, selector);
+            return Ok(GetPromptResponse::Complete(
+                rmcp::model::GetPromptResult::new(vec![rmcp::model::PromptMessage::new_text(
+                    rmcp::model::Role::User,
+                    message,
+                )])
+                .with_description("Ambiguous entity; retry with canonical UUID"),
+            ));
+        }
         crate::prompts::get(&request)
+    }
+
+    async fn complete(
+        &self,
+        request: CompleteRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<CompleteResult, McpError> {
+        // Prompt + resource-template args only; tool args are never completed.
+        let completion = crate::completion::complete(&self.client, &request).await?;
+        Ok(CompleteResult::new(completion))
     }
 
     async fn list_resources(
@@ -758,6 +801,90 @@ impl ServerHandler for BeaconServer {
             Err(error) => crate::result::error(error),
         };
         Ok(result.into())
+    }
+}
+
+/// Selector arg value for MRTR-eligible prompts, if present.
+fn mrtr_selector(request: &rmcp::model::GetPromptRequestParams) -> Option<&str> {
+    let arg = crate::mrtr::MRTR_PROMPTS
+        .iter()
+        .find(|(name, _)| *name == request.name.as_str())
+        .map(|(_, arg)| *arg)?;
+    request
+        .arguments
+        .as_ref()
+        .and_then(|args| args.get(arg))
+        .and_then(Value::as_str)
+}
+
+/// MRTR requires negotiated 2026-07-28+ plus a client form-elicitation
+/// capability. Missing/legacy peers get the ordinary fallback.
+fn mrtr_supported(
+    request_meta: Option<&rmcp::model::RequestMetaObject>,
+    context: &RequestContext<RoleServer>,
+) -> bool {
+    let version = request_meta
+        .and_then(|meta| meta.protocol_version())
+        .or_else(|| context.protocol_version());
+    let version_ok = version.is_some_and(|version| version.as_str() >= "2026-07-28");
+    let capabilities = request_meta
+        .and_then(|meta| meta.client_capabilities())
+        .or_else(|| context.client_capabilities());
+    let elicitation_ok = capabilities
+        .and_then(|capabilities| capabilities.elicitation)
+        .and_then(|elicitation| elicitation.form)
+        .is_some();
+    version_ok && elicitation_ok
+}
+
+impl BeaconServer {
+    /// Stateless MRTR retry for `prompts/get`. Verifies the echoed
+    /// `request_state` checksum, extracts `selectedId` from
+    /// `input_responses`, revalidates it as a canonical UUID, and completes
+    /// with the resolved identifier. Tampered state or non-canonical
+    /// selections are rejected with `INVALID_ARGUMENT`.
+    fn get_prompt_retry(
+        &self,
+        request: &rmcp::model::GetPromptRequestParams,
+    ) -> Result<GetPromptResponse, McpError> {
+        let state = request
+            .request_state
+            .as_deref()
+            .ok_or_else(|| McpError::invalid_params("Missing request state", None))?;
+        let (prompt, _args) = crate::mrtr::decode_request_state(state)
+            .ok_or_else(|| McpError::invalid_params("Invalid or tampered request state", None))?;
+        if prompt != request.name.as_str() {
+            return Err(McpError::invalid_params(
+                "Request state does not match prompt",
+                None,
+            ));
+        }
+        let responses = request
+            .input_responses
+            .clone()
+            .map(|map| Value::Object(map.into_iter().collect()))
+            .unwrap_or(Value::Null);
+        let selected = crate::mrtr::extract_selection(&responses)
+            .ok_or_else(|| McpError::invalid_params("Missing selected identifier", None))?;
+        if !crate::mrtr::validate_selection(&selected) {
+            return Err(McpError::invalid_params(
+                "Invalid selected identifier; provide a canonical UUID",
+                None,
+            ));
+        }
+        // Re-resolve with the independently validated canonical ID.
+        let mut retry = request.clone();
+        let mut args = retry.arguments.unwrap_or_default();
+        if let Some((_, selector_arg)) = crate::mrtr::MRTR_PROMPTS
+            .iter()
+            .find(|(name, _)| *name == retry.name.as_str())
+        {
+            args.insert((*selector_arg).to_owned(), Value::String(selected));
+        }
+        retry.arguments = Some(args);
+        retry.input_responses = None;
+        retry.request_state = None;
+        crate::prompts::get(&retry)
     }
 }
 
