@@ -178,6 +178,43 @@ impl UnifiedTools {
         result.map_err(|error| (Self::section_status(&error), error.message))
     }
 
+    /// Canonical resource links for tool results. Only validated canonical
+    /// URIs are emitted; tool-only clients ignore them safely.
+    fn links_for(args: &Map<String, Value>) -> Vec<String> {
+        use beacon_domain::resources::parse_uri;
+        let mut candidates = Vec::new();
+        if let Some(id) = args.get("id").and_then(Value::as_str) {
+            for suffix in ["status", "polling", "telemetry", "neighbors"] {
+                candidates.push(format!("beacon://nodes/{id}/{suffix}"));
+            }
+            candidates.push(format!("beacon://observers/{id}/status"));
+        }
+        if let Some(iata) = args.get("iata").and_then(Value::as_str) {
+            candidates.push(format!("beacon://iatas/{iata}/network"));
+        }
+        if let Some(hash) = args.get("hash").and_then(Value::as_str) {
+            candidates.push(format!("beacon://packets/{hash}"));
+        }
+        if let Some(tag) = args.get("tag").and_then(Value::as_str) {
+            candidates.push(format!("beacon://traces/{tag}"));
+        }
+        candidates.push("beacon://server/capabilities".to_owned());
+        candidates.push("beacon://docs/v1/overview".to_owned());
+        candidates
+            .into_iter()
+            .filter(|uri| parse_uri(uri).is_some())
+            .take(8)
+            .collect()
+    }
+
+    fn with_links(mut envelope: Value, args: &Map<String, Value>) -> Value {
+        let links = Self::links_for(args);
+        if let Some(data) = envelope.get_mut("data").and_then(Value::as_object_mut) {
+            data.insert("links".to_owned(), json!(links));
+        }
+        envelope
+    }
+
     pub async fn execute(
         &self,
         name: &str,
@@ -185,7 +222,7 @@ impl UnifiedTools {
     ) -> Result<Value, GatewayError> {
         let args = arguments.unwrap_or_default();
         let map = args.clone();
-        match name {
+        let result = match name {
             "beacon_capabilities" => self.capabilities(&map).await,
             "beacon_search" => self.search(&map).await,
             "beacon_node_status" => self.node_status(&map).await,
@@ -200,7 +237,8 @@ impl UnifiedTools {
             "beacon_packets" => self.packets(&map).await,
             "beacon_messages" => self.messages(&map).await,
             _ => Err(invalid("unknown Beacon tool")),
-        }
+        };
+        result.map(|envelope| Self::with_links(envelope, &map))
     }
 
     async fn capabilities(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {

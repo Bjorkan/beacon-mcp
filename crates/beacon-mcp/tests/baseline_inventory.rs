@@ -145,8 +145,10 @@ fn resource_and_prompt_baseline_counts() {
         assert!(beacon_domain::resources::parse_uri(uri).is_some(), "{uri}");
     }
     assert!(beacon_domain::resources::parse_uri("beacon://nodes/../admin").is_none());
+    // PR09 intentionally supersedes the 3-prompt baseline with 8 task prompts
+    // plus 3 legacy-compatible aliases (all referencing the current 14-tool catalog).
     let prompts = beacon_mcp::prompts::list().prompts.len();
-    assert_eq!(prompts, 3, "three prompts");
+    assert_eq!(prompts, 11, "eight prompts plus three legacy aliases");
 }
 
 #[test]

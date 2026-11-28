@@ -439,29 +439,98 @@ impl ServerHandler for BeaconServer {
         crate::prompts::get(&request)
     }
 
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<rmcp::model::ListResourcesResult, McpError> {
+        // Static versioned docs: deterministic, immutable URIs.
+        let resources = crate::docs::doc_names()
+            .into_iter()
+            .map(|name| {
+                rmcp::model::Resource::new(
+                    format!("beacon://docs/v1/{name}"),
+                    format!("beacon-docs-{name}"),
+                )
+                .with_title(crate::docs::doc_title(name))
+                .with_description("Versioned static Beacon MCP documentation")
+                .with_mime_type("text/markdown")
+            })
+            .collect();
+        Ok(rmcp::model::ListResourcesResult {
+            resources,
+            ..Default::default()
+        })
+    }
+
     async fn list_resource_templates(
         &self,
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListResourceTemplatesResult, McpError> {
-        Ok(ListResourceTemplatesResult {
-            resource_templates: [
-                "nodes",
-                "observers",
-                "packets",
-                "channels",
-                "traces",
-                "iatas",
-                "regions",
-            ]
-            .into_iter()
-            .map(|kind| {
-                ResourceTemplate::new(format!("beacon://{kind}/{{id}}"), format!("beacon-{kind}"))
-                    .with_title(format!("Beacon {} details", kind.trim_end_matches('s')))
+        let mut templates: Vec<rmcp::model::ResourceTemplate> = [
+            "nodes",
+            "observers",
+            "packets",
+            "channels",
+            "traces",
+            "iatas",
+            "regions",
+        ]
+        .into_iter()
+        .map(|kind| {
+            ResourceTemplate::new(format!("beacon://{kind}/{{id}}"), format!("beacon-{kind}"))
+                .with_title(format!("Beacon {} details", kind.trim_end_matches('s')))
+                .with_description("Read the latest public information from Beacon REST")
+                .with_mime_type("application/json")
+        })
+        .collect();
+        for (template, name, title) in [
+            (
+                "beacon://nodes/{id}/status",
+                "beacon-nodes-status",
+                "Node status",
+            ),
+            (
+                "beacon://nodes/{id}/polling",
+                "beacon-nodes-polling",
+                "Node polling",
+            ),
+            (
+                "beacon://nodes/{id}/telemetry",
+                "beacon-nodes-telemetry",
+                "Node telemetry",
+            ),
+            (
+                "beacon://nodes/{id}/neighbors",
+                "beacon-nodes-neighbors",
+                "Node neighbors",
+            ),
+            (
+                "beacon://observers/{id}/status",
+                "beacon-observers-status",
+                "Observer status",
+            ),
+            (
+                "beacon://iatas/{id}/network",
+                "beacon-iatas-network",
+                "IATA network",
+            ),
+            (
+                "beacon://server/capabilities",
+                "beacon-server-capabilities",
+                "Server capabilities",
+            ),
+        ] {
+            templates.push(
+                ResourceTemplate::new(template, name)
+                    .with_title(title)
                     .with_description("Read the latest public information from Beacon REST")
-                    .with_mime_type("application/json")
-            })
-            .collect(),
+                    .with_mime_type("application/json"),
+            );
+        }
+        Ok(ListResourceTemplatesResult {
+            resource_templates: templates,
             ..Default::default()
         })
     }
@@ -473,19 +542,39 @@ impl ServerHandler for BeaconServer {
     ) -> Result<ReadResourceResponse, McpError> {
         let (kind, id) = resources::parse_uri(&request.uri)
             .ok_or_else(|| McpError::invalid_params("Invalid Beacon resource URI", None))?;
+        // Static versioned docs served locally and deterministically.
+        if kind == "docs" {
+            let content = crate::docs::doc_content(&id)
+                .ok_or_else(|| McpError::invalid_params("Unknown Beacon resource", None))?;
+            return Ok(ReadResourceResult::new(vec![
+                ResourceContents::text(content.to_owned(), format!("beacon://docs/v1/{id}"))
+                    .with_mime_type("text/markdown"),
+            ])
+            .into());
+        }
         let op = match kind {
-            "nodes" => beacon_api::client::Operation::Node,
-            "observers" => beacon_api::client::Operation::Observer,
+            "nodes" | "nodes/status" => beacon_api::client::Operation::Node,
+            "nodes/polling" => beacon_api::client::Operation::NodePolling,
+            "nodes/telemetry" => beacon_api::client::Operation::NodeTelemetry,
+            "nodes/neighbors" => beacon_api::client::Operation::NodeNeighbors,
+            "observers" | "observers/status" => beacon_api::client::Operation::Observer,
             "packets" => beacon_api::client::Operation::Packet,
             "channels" => beacon_api::client::Operation::ChannelDetail,
             "traces" => beacon_api::client::Operation::Trace,
-            "iatas" => beacon_api::client::Operation::IataDetail,
+            "iatas" | "iatas/network" => beacon_api::client::Operation::IataDetail,
             "regions" => beacon_api::client::Operation::RegionDetail,
+            "server/capabilities" => beacon_api::client::Operation::ServerInfo,
             _ => return Err(McpError::invalid_params("Unknown resource kind", None)),
+        };
+        // ServerInfo takes no identifier; all others take the validated id.
+        let id_param = if kind == "server/capabilities" {
+            None
+        } else {
+            Some(id.as_str())
         };
         let data = self
             .client
-            .request(op, Some(&id), &[])
+            .request(op, id_param, &[])
             .await
             .map_err(|error| {
                 if error.code == beacon_api::client::ErrorCode::NotFound {
@@ -512,7 +601,12 @@ impl ServerHandler for BeaconServer {
             .map(|uris| {
                 uris.iter()
                     .filter(|uri| match resources::parse_uri(uri) {
-                        Some(("nodes" | "observers", _)) => true,
+                        Some((kind, _)) if kind == "nodes" || kind.starts_with("nodes/") => true,
+                        Some((kind, _))
+                            if kind == "observers" || kind.starts_with("observers/") =>
+                        {
+                            true
+                        }
                         Some(("packets" | "channels", _)) => live.traffic_enabled(),
                         _ => false,
                     })

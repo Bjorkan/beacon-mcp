@@ -173,10 +173,16 @@ async fn prompts_are_discoverable_and_render_without_upstream_calls() {
         .unwrap();
     assert_eq!(
         list["result"]["prompts"].as_array().unwrap().len(),
-        3,
+        11,
         "{list}"
     );
     for (name, arguments) in [
+        ("diagnose_node", json!({"id": NODE})),
+        ("compare_regions", json!({"iataA": "arn", "iataB": "mmx"})),
+        (
+            "review_route",
+            json!({"iata": "arn", "pathKey": "0123456789abcdef0123456789abcdef"}),
+        ),
         ("beacon_node_diagnostics", json!({"id":NODE})),
         (
             "beacon_region_comparison",

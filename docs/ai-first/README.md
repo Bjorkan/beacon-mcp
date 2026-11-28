@@ -24,3 +24,5 @@ Frozen, behavior-preserving baseline. No catalog change.
 - [07-unified-catalog.md](07-unified-catalog.md) — breaking 14-tool cutover, old→new mapping, envelope/text parity, no fabrication.
 
 - [08-discovery-metadata.md](08-discovery-metadata.md) — instructions, identity/metadata, cache TTL/scope, determinism.
+
+- [09-resources-prompts.md](09-resources-prompts.md) — sub-resources, static docs, links, 8+3 prompts.
