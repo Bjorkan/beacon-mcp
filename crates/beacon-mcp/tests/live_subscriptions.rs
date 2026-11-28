@@ -116,21 +116,26 @@ async fn websocket_uses_fresh_ticket_and_dispatches_only_valid_events() {
     )
     .expect("HTTP client configuration");
     let bridge_task = tokio::spawn(bridge(client, ws.parse().unwrap(), live));
-    let first = tokio::time::timeout(Duration::from_secs(3), events.recv())
-        .await
-        .unwrap()
-        .unwrap();
-    let second = tokio::time::timeout(Duration::from_secs(3), events.recv())
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        [first, second],
-        [
-            format!("beacon://nodes/{NODE}"),
-            format!("beacon://observers/{OBSERVER}")
-        ]
-    );
+    let mut got = Vec::new();
+    for _ in 0..4 {
+        got.push(
+            tokio::time::timeout(Duration::from_secs(3), events.recv())
+                .await
+                .unwrap()
+                .unwrap(),
+        );
+    }
+    got.sort();
+    // PR13 fan-out: nodeUpdate covers nodes/{id} + nodes/{id}/status,
+    // observerStatus covers observers/{id} + observers/{id}/status.
+    let mut expected = [
+        format!("beacon://nodes/{NODE}"),
+        format!("beacon://nodes/{NODE}/status"),
+        format!("beacon://observers/{OBSERVER}"),
+        format!("beacon://observers/{OBSERVER}/status"),
+    ];
+    expected.sort();
+    assert_eq!(got, expected);
     assert_eq!(header.lock().unwrap().as_deref(), Some("secret"));
     assert!(
         tokio::time::timeout(Duration::from_millis(25), events.recv())
@@ -234,13 +239,23 @@ async fn reconnect_fetches_new_ticket_and_legacy_404_connects_without_one() {
         .expect("HTTP client configuration");
         let task = tokio::spawn(bridge(client, ws.parse().unwrap(), live));
         for _ in 0..2 {
-            assert_eq!(
-                tokio::time::timeout(Duration::from_secs(5), events.recv())
-                    .await
-                    .unwrap()
-                    .unwrap(),
-                format!("beacon://nodes/{NODE}")
-            );
+            // Each nodeUpdate fans out to nodes/{id} + nodes/{id}/status.
+            let mut got = Vec::new();
+            for _ in 0..2 {
+                got.push(
+                    tokio::time::timeout(Duration::from_secs(5), events.recv())
+                        .await
+                        .unwrap()
+                        .unwrap(),
+                );
+            }
+            got.sort();
+            let mut expected = [
+                format!("beacon://nodes/{NODE}"),
+                format!("beacon://nodes/{NODE}/status"),
+            ];
+            expected.sort();
+            assert_eq!(got, expected);
         }
         assert_eq!(count.load(Ordering::SeqCst), 2);
         shutdown.cancel();

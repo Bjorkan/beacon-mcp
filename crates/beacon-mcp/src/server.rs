@@ -721,18 +721,22 @@ impl ServerHandler for BeaconServer {
         requested: &SubscriptionFilter,
     ) -> Option<SubscriptionFilter> {
         let live = self.live.as_ref()?;
+        // Honest filter (audited PR13 against pinned upstream WS events):
+        // nodeUpdate demonstrably covers nodes/{id} + nodes/{id}/status;
+        // observerStatus covers observers/{id} + observers/{id}/status;
+        // packetObservation/channelMessage cover packets/channels iff the
+        // traffic opt-in is enabled. Polling, telemetry, neighbors, traces,
+        // iatas, regions, server capabilities, docs and ui views have no live
+        // upstream support: they stay readable via resources/read but are
+        // rejected here rather than silently subscribed-but-never-notified.
         let accepted = requested
             .resource_subscriptions
             .as_ref()
             .map(|uris| {
                 uris.iter()
                     .filter(|uri| match resources::parse_uri(uri) {
-                        Some((kind, _)) if kind == "nodes" || kind.starts_with("nodes/") => true,
-                        Some((kind, _))
-                            if kind == "observers" || kind.starts_with("observers/") =>
-                        {
-                            true
-                        }
+                        Some(("nodes", _)) | Some(("nodes/status", _)) => true,
+                        Some(("observers", _)) | Some(("observers/status", _)) => true,
                         Some(("packets" | "channels", _)) => live.traffic_enabled(),
                         _ => false,
                     })

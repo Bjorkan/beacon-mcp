@@ -81,37 +81,70 @@ impl Live {
     pub fn received(&self, event: &str, data: &Value) {
         // Emit only canonical resource identifiers. Never retain WebSocket
         // message contents or packet payloads in the process-local bus.
-        let uri = match event {
+        //
+        // Derived invalidations (audited against pinned upstream
+        // beacon-server@4c391b84, hub.Event* + ingest broadcast call sites):
+        // - nodeUpdate carries the node summary/detail fields (NodeID, name,
+        //   type, radio, IATAs/lastHeard, location) from advert ingest
+        //   (internal/ingest/side_effects.go), which is exactly what
+        //   `nodes/{id}` and `nodes/{id}/status` serve. It carries no
+        //   polling assignment and no telemetry history, so
+        //   `nodes/{id}/polling` and `nodes/{id}/telemetry` are NOT
+        //   invalidated (readable, but no live support).
+        // - observerStatus carries the observer status fields (ObserverID,
+        //   displayName, type, IATA, online, radio, scopes, battery, uptime)
+        //   from status ingest (internal/ingest/status.go), which is what
+        //   `observers/{id}` and `observers/{id}/status` serve.
+        // - packetObservation / channelMessage are traffic-gated as before.
+        let uris: Vec<String> = match event {
             "nodeUpdate" => {
                 let Some(id) = data.get("nodeId").and_then(Value::as_str) else {
                     return;
                 };
-                format!("beacon://nodes/{id}")
+                vec![
+                    format!("beacon://nodes/{id}"),
+                    format!("beacon://nodes/{id}/status"),
+                ]
             }
             "observerStatus" => {
                 let Some(id) = data.get("observerId").and_then(Value::as_str) else {
                     return;
                 };
-                format!("beacon://observers/{id}")
+                vec![
+                    format!("beacon://observers/{id}"),
+                    format!("beacon://observers/{id}/status"),
+                ]
             }
             "packetObservation" if self.traffic_enabled => {
                 let Some(hash) = data.get("packetHash").and_then(Value::as_str) else {
                     return;
                 };
-                format!("beacon://packets/{hash}")
+                vec![format!("beacon://packets/{hash}")]
             }
             "channelMessage" if self.traffic_enabled => {
                 let Some(id) = data.get("channelId").and_then(Value::as_i64) else {
                     return;
                 };
-                format!("beacon://channels/{id}")
+                vec![format!("beacon://channels/{id}")]
             }
             _ => return,
         };
-        let Some((kind, id)) = parse_uri(&uri) else {
+        for uri in uris {
+            self.emit_uri(&uri);
+        }
+    }
+
+    /// Validate, canonicalize, and debounce a single resource URI.
+    fn emit_uri(&self, uri: &str) {
+        let Some((kind, id)) = parse_uri(uri) else {
             return;
         };
-        let uri = format!("beacon://{kind}/{id}");
+        // Rebuild the canonical URI: sub-resources read
+        // `beacon://{base}/{id}/{sub}`, not `beacon://{base/sub}/{id}`.
+        let uri = match kind.split_once('/') {
+            Some((base, sub)) => format!("beacon://{base}/{id}/{sub}"),
+            None => format!("beacon://{kind}/{id}"),
+        };
         let Ok(mut pending) = self.pending.lock() else {
             tracing::error!("WebSocket notification queue lock poisoned");
             return;
@@ -275,12 +308,24 @@ mod tests {
             &json!({"nodeId":"123e4567-e89b-42d3-a456-426614174000"}),
         );
         live.received("observerStatus", &json!({"observerId":"../admin"}));
+        // PR13 fan-out: one nodeUpdate emits nodes/{id} + nodes/{id}/status;
+        // the duplicate is debounced and the invalid observerId dropped.
+        let mut got = Vec::new();
+        for _ in 0..2 {
+            got.push(
+                tokio::time::timeout(Duration::from_millis(300), events.recv())
+                    .await
+                    .unwrap()
+                    .unwrap(),
+            );
+        }
+        got.sort();
         assert_eq!(
-            tokio::time::timeout(Duration::from_millis(300), events.recv())
-                .await
-                .unwrap()
-                .unwrap(),
-            "beacon://nodes/123e4567-e89b-42d3-a456-426614174000"
+            got,
+            [
+                "beacon://nodes/123e4567-e89b-42d3-a456-426614174000".to_owned(),
+                "beacon://nodes/123e4567-e89b-42d3-a456-426614174000/status".to_owned()
+            ]
         );
         assert!(
             tokio::time::timeout(Duration::from_millis(40), events.recv())

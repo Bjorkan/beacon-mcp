@@ -103,7 +103,12 @@ with no local cache. Clients can read them with
 `resources/read`, and open a long-lived `subscriptions/listen` POST with
 `notifications.resourceSubscriptions` containing those URIs. Every matching
 upstream `nodeUpdate` / `observerStatus` causes a
-`notifications/resources/updated` on the corresponding listening stream. The
+`notifications/resources/updated` on the corresponding listening stream: each
+`nodeUpdate` invalidates `beacon://nodes/{id}` and `beacon://nodes/{id}/status`,
+each `observerStatus` invalidates `beacon://observers/{id}` and
+`beacon://observers/{id}/status`. Polling, telemetry and neighbor resources
+have no live upstream event and are therefore readable but not subscribable
+(see `docs/ai-first/13-subscriptions.md` for the audited matrix). The
 client should re-read the resource after a notification. For legacy clients
 resource reads still work but legacy `resources/subscribe` is **not** available.
 
@@ -113,7 +118,8 @@ may carry high observation volumes. Set `BEACON_SUBSCRIPTIONS_TRAFFIC_ENABLED=tr
 `packetObservation` and `channelMessage` WebSocket events. These emit only
 canonical packet/channel resource-URI updates; message contents and packet
 payloads are not retained by the process-local bus. By default the gateway
-subscribes only to node and observer changes. Traces, regions and IATAs are
+subscribes only to node and observer changes. Traces, regions, IATAs,
+polling, telemetry, neighbor lists, server capabilities, docs and UI views are
 readable resources without live subscriptions. No authentication, persistent
 storage, callbacks, webhooks, MCP Events or replay are added. Enabling full
 traffic may increase upstream bandwidth and load; leave it off on busy

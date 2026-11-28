@@ -32,3 +32,5 @@ Frozen, behavior-preserving baseline. No catalog change.
 - [11-completion-mrtr.md](11-completion-mrtr.md) — completion allowlist (≤10, honest hasMore) + stateless MRTR elicitation with fallback.
 
 - [12-mcp-apps.md](12-mcp-apps.md) — five embedded ui:// views (beacon-web-inspired), official Apps metadata, strict CSP, host allowlist, fallback.
+
+- [13-subscriptions.md](13-subscriptions.md) — audited WS event→URI coverage, status fan-out, honest filter, no replay.
