@@ -215,12 +215,20 @@ pub fn extract_selection_with_action(input_responses: &Value) -> (Option<String>
                 candidates.push(inner);
             }
         }
-        if obj.get("action").and_then(Value::as_str).is_some_and(|a| a == "decline" || a == "cancel") {
+        if obj
+            .get("action")
+            .and_then(Value::as_str)
+            .is_some_and(|a| a == "decline" || a == "cancel")
+        {
             action = SelectionAction::Declined;
         }
     }
     for candidate in candidates {
-        if candidate.get("action").and_then(Value::as_str).is_some_and(|a| a == "decline" || a == "cancel") {
+        if candidate
+            .get("action")
+            .and_then(Value::as_str)
+            .is_some_and(|a| a == "decline" || a == "cancel")
+        {
             return (None, SelectionAction::Declined);
         }
         // ElicitResult envelope.
