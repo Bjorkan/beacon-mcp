@@ -70,8 +70,7 @@ baseline asserted by `baseline_inventory`. Headline moves:
 
 Host support beyond the wire advertisement is unverified and never claimed;
 tool-only clients complete every task (119-scenario strict-mock corpus proves
-integration; model selection only via the opt-in A/B harness, BLOCKED
-without provider).
+integration; real model evaluation is WAIVED by maintainer decision).
 
 ## Guarantees, deployment, troubleshooting
 
@@ -112,7 +111,7 @@ without provider).
 --locked` (119/119 evals on a strict production-shaped mock, 12/12
 conformance, 53/53 operation coverage via public-wire `beacon_explore.execute`
 with filters/negatives, boundary/subs/skills/completion/MRTR suites;
-offline integration checks only; real model evidence BLOCKED, publication prohibited), `cargo build
+offline integration checks only; real model evaluation WAIVED, no provider gate), `cargo build
 --workspace --release --locked`, `tests/container/run.sh`, discovery
 assertion (14 tools fixed order, modern + legacy), old-55 rejection,
 skills fallback — see `tests/release_gates.rs`. Corrected contracts are

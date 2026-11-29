@@ -4,8 +4,8 @@
 //! path/method/query -> 404, never a 200 fallback) and serves only
 //! production-shaped payloads per the vendored v2.3.0 OpenAPI document.
 //! Non-default filters, limits, cursors and error cases ride the public
-//! wire; model selection itself is measured by `eval_model_ab` (BLOCKED
-//! without provider access), never by this deterministic runner.
+//! wire. Real-model evaluation is WAIVED by maintainer decision (no provider,
+//! no judge, out of scope); this deterministic corpus is the release gate.
 
 use axum::{
     Router,
@@ -192,9 +192,10 @@ async fn eval_corpus_passes_with_bounded_cost() {
                 total_calls += calls;
                 let text = serde_json::to_string(&body["result"]).unwrap();
                 check(
-                    "ui extension advertised",
-                    body["result"]["capabilities"]["extensions"]["io.modelcontextprotocol/ui"]
-                        .is_object(),
+                    "no ui extension (Apps removed by maintainer decision)",
+                    !body["result"]["capabilities"]["extensions"]
+                        .get("io.modelcontextprotocol/ui")
+                        .is_some_and(|v| v.is_object()),
                     &body,
                 );
                 check(
@@ -265,11 +266,32 @@ async fn eval_corpus_passes_with_bounded_cost() {
                         &body,
                     );
                 }
+                for ban in expect
+                    .get("absent")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default()
+                {
+                    check(
+                        &format!("absent {}", ban),
+                        !text.contains(ban.as_str().unwrap()),
+                        &body,
+                    );
+                }
                 check(
                     "ui meta, no legacy tool key",
                     !text.contains("io.modelcontextprotocol/apps"),
                     &body,
                 );
+                // MCP Apps are removed: no ui extension, no ui:// resources,
+                // no mcp-app mime.
+                for banned in [
+                    "io.modelcontextprotocol/ui",
+                    "ui://beacon",
+                    "text/html;profile=mcp-app",
+                ] {
+                    check(&format!("no {banned}"), !text.contains(banned), &body);
+                }
                 check("zero upstream", calls == 0, &json!(calls));
             }
             "completion" => {

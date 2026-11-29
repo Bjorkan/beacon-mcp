@@ -30,9 +30,9 @@ in fixed order; there are no aliases and no compatibility shim layer.
   support. No replay, no persistence, no MCP Events.
 - Aggregate-only observability (per-tool calls/errors/latency; no arguments
   or bodies). 119-scenario bilingual eval corpus (strict production-shaped
-  mock, public-wire parity) plus conformance gates are part of CI; model
-  selection is measured only by the opt-in A/B harness (BLOCKED without
-  provider access, never fabricated).
+  mock, public-wire parity) plus conformance gates are part of CI; real
+  model evaluation is WAIVED by maintainer decision (no provider or judge
+  required, never fabricated).
 - Upstream pin unchanged: Beacon Server `v2.3.0`
   (`4c391b849ade3e35884315126d61a468d51b24a6`), docs `6660c56b…`.
 

@@ -262,13 +262,30 @@ pub async fn run_with_budget_and_progress<F: Future>(
         .map_err(|_| failure(BudgetCode::Concurrency, "workflow admission closed"))?;
     // Individual HTTP futures also observe this deadline, allowing joins
     // to return completed sections rather than hanging on a slow read.
+    // Heap-pin the scoped workflow: callers pass already-boxed dispatch
+    // futures, and this extra box guarantees the select! state never holds
+    // a large tool future on the stack (unoptimized test builds overflow
+    // otherwise).
     let remaining = state.deadline.saturating_duration_since(Instant::now());
-    let scoped = CURRENT.scope(state, fut);
+    let mut scoped = std::boxed::Box::pin(CURRENT.scope(state, fut));
     tokio::select! {
         biased;
-        output = scoped => Ok(output),
+        output = &mut scoped => Ok(output),
         _ = cancel.cancelled() => Err(failure(BudgetCode::Cancelled, "request cancelled")),
         _ = tokio::time::sleep(remaining) => Err(failure(BudgetCode::Deadline, "request deadline exceeded")),
+    }
+}
+
+/// Request-local `/info` sharing: at most one upstream `/info` per MCP
+/// call. Success is cached; failures are not (a failed capability read must
+/// never be mistaken for "polling disabled").
+pub fn cached_info() -> Option<serde_json::Value> {
+    current()?.info_cache.get().and_then(|v| v.clone())
+}
+
+pub fn store_info(value: &serde_json::Value) {
+    if let Some(state) = current() {
+        let _ = state.info_cache.set(Some(value.clone()));
     }
 }
 

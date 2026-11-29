@@ -39,4 +39,4 @@ Frozen, behavior-preserving baseline. No catalog change.
 
 - [15-release-migration.md](15-release-migration.md) — 3.0.0 release: fixed catalog, old→new mapping, client refresh, canary/smoke/rollback.
 
-- [R13: real model gate and release hold](28-real-model-gate.md)
+- Real model evaluation: WAIVED by maintainer decision (see `release-evidence.json`; historical `28-real-model-gate.md` removed).

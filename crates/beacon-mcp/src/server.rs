@@ -892,29 +892,38 @@ impl ServerHandler for BeaconServer {
         let arguments = request.arguments.clone();
         // Keep progress within the request lifetime. A watch channel carries
         // ended attempts from the HTTP boundary; no detached task or guessed total.
+        // Box the workflow onto the heap: the unified/explore dispatch future
+        // is large (13 tool branches) and must never live on the test/runtime
+        // stack via `tokio::pin!`. Heap-pinning keeps `tools/call` within the
+        // default stack even in unoptimized builds.
         let (completed_tx, mut completed_rx) = tokio::sync::watch::channel(0usize);
+        let inner: std::pin::Pin<
+            std::boxed::Box<
+                dyn std::future::Future<Output = Result<Value, beacon_api::client::GatewayError>>
+                    + Send,
+            >,
+        > = std::boxed::Box::pin(async move {
+            let result = if explore.definition(name.as_str()).is_some() {
+                // Each dispatch branch is heap-pinned inside `execute` as well;
+                // awaiting the small boxed handle keeps this frame small.
+                explore.execute(name.as_str(), arguments).await
+            } else {
+                unified.execute(name.as_str(), arguments).await
+            };
+            result.map(|value| {
+                crate::result::attach_read_evidence(value, beacon_api::budget::completed_reads())
+            })
+        });
         let workflow = beacon_api::budget::run_with_budget_and_progress(
             max_attempts,
             deadline,
             cancel,
             max_concurrent,
             progress_token.as_ref().map(|_| completed_tx),
-            async move {
-                let result = if explore.definition(name.as_str()).is_some() {
-                    explore.execute(name.as_str(), arguments).await
-                } else {
-                    unified.execute(name.as_str(), arguments).await
-                };
-                result.map(|value| {
-                    crate::result::attach_read_evidence(
-                        value,
-                        beacon_api::budget::completed_reads(),
-                    )
-                })
-            },
+            inner,
         );
         let outcome = if let Some(token) = progress_token {
-            tokio::pin!(workflow);
+            let mut workflow = std::boxed::Box::pin(workflow);
             loop {
                 tokio::select! {
                     biased;

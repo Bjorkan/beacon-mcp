@@ -72,7 +72,7 @@ wording was wrong.
 | F08 fake Apps | `remediation_r01::r01_apps_render_fixture_as_live` — read 5× `ui://beacon/v1/*` | HTML contains `FIXTURE` + `LIVE` on load | R10: no fixtures, real `tools/call` render only |
 | F11 metrics | `remediation_r01::r01_metrics_cardinality_documents_growth` — 2000 distinct unknown names | one key per name in `BTreeMap` (`server.rs:810-872`, `metrics.rs:18-42`) | R02: fixed `unknown_tool` bucket |
 | F04/F07 expert | `explore_gateway.rs:25-98` generic `ok:true`; `rest_operation_coverage` direct-client only | raw `{data,key}`, no unified envelope | R03: single canonical adapter, 53/53 via public MCP |
-| F12 eval | runner ignores `prompt`, `batteryMv` top-level, `assigned.poller` shape, fallback 200 | 106/106 pinned incl. known defects | R11: real model A/B BLOCKED until then |
+| F12 eval | runner ignores `prompt`, `batteryMv` top-level, `assigned.poller` shape, fallback 200 | 106/106 pinned incl. known defects | R11: real real-model WAIVED until then |
 
 Negative controls (must fail on unfixed tree, pass after fix) are encoded in
 `remediation_r01.rs` as documenting assertions today; R02–R11 flip each into

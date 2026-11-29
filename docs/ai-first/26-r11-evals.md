@@ -1,7 +1,6 @@
 # AI-first R11 — Historical implementation record
 
-**Superseded:** The original model harness described below had invalid baseline
-mapping and did not score final answers. See [R13 model gate](28-real-model-gate.md).
+**Maintainer decision:** Real model evaluation is WAIVED / OUT OF SCOPE. No provider, judge, or model-performance report is required. The removed harness below is historical context only; do not reintroduce a blocking provider gate.
 MCP Apps have been withdrawn from scope.
 
 Refs #121, #133, #134, epic #120. Base: `ai-first-fix/10-real-mcp-apps` @ `56a8e39`.
@@ -36,11 +35,7 @@ Upstream pin unchanged: `v2.3.0`; no delta adopted.
   tampered continuation) with zero-upstream rejection.
 - `result.rs` honesty fix: unpolled nodes read "polling unassigned" (was
   "polling assigned" whenever the section existed); R-001 pins the wording.
-- Model A/B (`tests/eval_model_ab.rs`, new): prompt-only pack (no oracle
-  leakage, SV/EN balanced, ≥10 oracle tools), 14-vs-55 descriptors, blind
-  scoring math with exact denominators, 95% bars, synthetic self-tests only.
-  Executes solely via `BEACON_EVAL_MODEL_CMD`; without it records BLOCKED.
-  Status: **BLOCKED — no provider access.**
+- Real model A/B: WAIVED by maintainer decision (historical harness removed; no provider/judge required, nothing fabricated).
 - Conformance (`tests/eval_conformance.rs`, 7 → 12): budgets incl.
   retries/resolution/completion, abort-vs-timeout distinction, 2000-name
   fixed bucket, cross-replica stateless MRTR retry + garbage-state rejection,
@@ -52,7 +47,7 @@ Upstream pin unchanged: `v2.3.0`; no delta adopted.
 
 ## Acceptance
 
-- AC1: harness complete and honest; gate BLOCKED without provider (nothing fabricated).
+- AC1: deterministic corpus honest (real model evaluation WAIVED, nothing fabricated).
 - AC2: all 106 original scenarios re-pinned to post-R02–R10 behavior; defect pins corrected.
 - AC3: 53/53 on the public wire with filters + negatives.
 - AC4: load/security/conformance offline; cross-replica statelessness proven.
@@ -63,7 +58,7 @@ Upstream pin unchanged: `v2.3.0`; no delta adopted.
 Single binary/endpoint, 14 tools order, 53 GETs, read-only, no DB/auth,
 budgets (R02), redacted 5xx. Product behavior changes limited to the
 `result.rs` assignment-wording fix. Proprietary-host behavior UNVERIFIED.
-R12 release untouched. Release NO-GO (model evidence missing).
+R12 release untouched. Release readiness uses deterministic technical gates only.
 
 ## Gates
 

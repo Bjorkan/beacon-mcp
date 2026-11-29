@@ -1896,12 +1896,11 @@
     "args": {},
     "expect": {
       "contains": [
-        "io.modelcontextprotocol/ui",
         "io.modelcontextprotocol/skills"
       ]
     },
     "maxUpstreamCalls": 0,
-    "prompt": "What protocol extensions and tool catalog does this gateway advertise?"
+    "prompt": "What protocol extensions and tool catalog does this gateway advertise? (Apps removed)"
   },
   {
     "id": "R-108",
@@ -1934,19 +1933,23 @@
   {
     "id": "R-109",
     "lang": "EN",
-    "phenomenon": "apps-meta",
+    "phenomenon": "resources",
     "kind": "resources",
     "tool": "resources/list",
     "args": {},
     "expect": {
       "contains": [
-        "ui://beacon/v1/node-dashboard",
+        "beacon://docs/v1/overview",
+        "beacon-docs-overview"
+      ],
+      "absent": [
+        "ui://beacon",
         "text/html;profile=mcp-app",
         "io.modelcontextprotocol/ui"
       ]
     },
     "maxUpstreamCalls": 0,
-    "prompt": "Which embedded app views are available and what renders them?"
+    "prompt": "Which static documentation resources are available? (Apps removed, no embedded views)"
   },
   {
     "id": "R-110",

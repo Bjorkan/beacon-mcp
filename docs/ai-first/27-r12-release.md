@@ -1,7 +1,7 @@
 # AI-first R12 — Historical release audit (NO-GO)
 
 **Superseded by PR #163:** Apps are withdrawn, additional execution and semantic
-repairs are under verification, and the actual model gate is BLOCKED. The PASS
+repairs are under verification, and real model evaluation is WAIVED by maintainer decision. The PASS
 records below describe prior agents' reports, not a new independent validation.
 
 Refs #135, #120, epic #120 (original PR #150). Base: `ai-first-fix/11-evals`
@@ -31,25 +31,25 @@ contract reproduced) and green on the full gates. No finding left hidden.
 | R08 discovery/skills | #158 | `b27540b` | honest protocol, no spoof, skills truthfulness (F10) | PASS |
 | R09 completion/MRTR | #159 | `36cb301` | genuine disambiguation, stateless retry (F09) | PASS |
 | R10 real MCP Apps | #160 | `56a8e39` | superseded by maintainer decision to remove Apps | WITHDRAWN |
-| R11 evals honesty | #161 | `44003d3` | strict corpus 119, public-wire parity, A/B BLOCKED (F12) | PASS |
+| R11 evals honesty | #161 | `44003d3` | strict corpus 119, public-wire parity, real-model WAIVED (F12) | PASS |
 
 Contract hashes: R09 `132ff22…`, R10 `0ed0819…`, R11 `d7c7f11…` (full hashes in
 each PR body); R01–R08 hashes recorded in their PR bodies. Original PRs
 #136–#150 are superseded by this stack for every finding above; in
-particular **#150 (`closes epic #120`) must not merge while the model gate
-is BLOCKED** — its acceptance criteria predate the repaired contracts.
+particular **#150 (`closes epic #120`) must not merge while deterministic technical gates
+are red** — its acceptance criteria predate the repaired contracts.
 
 ## AC2 metadata coherence (this PR)
 
 - `CHANGELOG.md` [3.0.0]: limitations rewritten to corrected truth
   (single-hash mode removed → explore from/to workaround; unknown packet →
   `NotFound`; 500 → `Unavailable`; lax IATA documented with strict path;
-  unpolled wording fix; 119-scenario corpus; model A/B BLOCKED).
+  unpolled wording fix; 119-scenario corpus; real-model WAIVED).
 - `15-release-migration.md`: verification section re-pinned (119 evals,
-  12/12 conformance, public-wire 53/53, BLOCKED model gate); corpus claim
+  12/12 conformance, public-wire 53/53, real-model WAIVED); corpus claim
   corrected.
 - `AGENTS.md`: gate/pinning notes re-pinned (119, public-wire parity,
-  BLOCKED gate, workaround-proven R-011/012/049/050).
+  WAIVED gate, workaround-proven R-011/012/049/050).
 - `14-evals-gates.md`: rewritten in R11; §results already post-R11 truth.
 - Version strings untouched and coherent at `3.0.0` (Cargo, Dockerfile OCI
   label, User-Agent ×2, `serverInfo.version`, gate
@@ -73,7 +73,7 @@ only on `push` to `main`/`v*` — feature branches cannot publish.
 
 Full gates green on the candidate (fmt, clippy `-D warnings`, workspace
 tests, release build, container, diff-check, upstream re-resolve). Release
-verdict stays **NO-GO**: model A/B evidence is BLOCKED (no provider) per the
+verdict stays **NO-GO until deterministic gates pass**: real-model evidence is WAIVED per maintainer decision; see
 R11 contract, and proprietary-host behavior is UNVERIFIED. This PR stays
 Draft; no tag, no deploy, no auto-merge. The maintainer chooses bottom-up
 or restack integration of #151–#162.

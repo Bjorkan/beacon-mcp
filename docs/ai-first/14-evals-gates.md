@@ -1,7 +1,7 @@
 # AI-first 14 — Evals, conformance, and regression gates (R11)
 
 Refs #121, #133, #134, epic #120. Base: `ai-first-fix/10-real-mcp-apps` @ `56a8e39`.
-Status: corpus re-pinned to post-R02–R10 behavior; model A/B harness added (BLOCKED).
+Status: corpus re-pinned to post-R02–R10 behavior; real model evaluation WAIVED by maintainer decision (no provider/judge, out of scope).
 
 Upstream re-verified 2026-11-29: latest published release still `v2.3.0`
 (tag `7370576c…` → `4c391b84…`, docs `6660c56b…`); no delta adopted.
@@ -85,19 +85,9 @@ diagnosis.
   plus error/negative cases with zero-upstream rejection) served through 14
   MCP tools (plus 2 composite helpers); operation reach intact.
 
-## Model-dependent eval (BLOCKED release gate)
+## Real model evaluation (WAIVED — maintainer decision, out of scope)
 
-`tests/eval_model_ab.rs` owns the prompt-only A/B harness: pack builder
-(tool/args never leak into prompts), 14-tool vs 55-tool descriptors, trial
-loop (≥3), blind scoring (primary choice exact-or-equivalent, complete-correct
-on measured contains/absent), report schema with exact denominators and trial
-spread, 95% choice AND 95% complete bars over ≥100 items. It executes ONLY
-with `BEACON_EVAL_MODEL_CMD` set (provider protocol: JSON on stdin,
-`{"tool","arguments"}` on stdout, validated pre-network and replayed on the
-deterministic strict mock); without it the test records BLOCKED and passes as
-skip. Scores are never fabricated, provider output never committed, no live
-egress in replay. Status: **BLOCKED — no provider access; gate stays red.**
-See `docs/ai-first/26-r11-evals.md`.
+Real model A/B evaluation is **WAIVED / OUT OF SCOPE** by explicit maintainer decision. No provider, judge, model-performance report, or 95% bar is required for release. Nothing is fabricated and no PASS is claimed. The deterministic 119-scenario corpus, 53/53 public-wire parity, and 12-test conformance are the release gates. Historical harness files (`scripts/eval-model-ab.py`, `tests/eval_model_ab.rs`, `28-real-model-gate.md`) have been removed; do not reintroduce a blocking provider gate. See `docs/ai-first/release-evidence.json`.
 
 ## Known failures and uncertainties (calibrated, not hidden)
 
@@ -118,18 +108,17 @@ See `docs/ai-first/26-r11-evals.md`.
    reads "polling unassigned").
 6. Sparse-activity windows, non-monotonic observation IDs, and reconnect
    loss remain inherent upstream uncertainties.
-7. Model A/B: BLOCKED (no provider); proprietary-host behavior UNVERIFIED.
+7. Real model evaluation: WAIVED by maintainer decision (out of scope); proprietary-host behavior UNVERIFIED.
 
 ## Results
 
 `eval_regression`: 119/119 deterministic scenarios pass (integration only —
 tool kinds drive stored `tool`/`args`, never model selection; see R01 honest
-baseline `16-r01-honest-gates.md` and the `eval_model_ab` BLOCKED gate). This
+baseline `16-r01-honest-gates.md`). This
 is **not** a model tool-choice or answer-completeness score and must not be
 reported as one. `public_wire_parity_53_with_filters_and_negatives` exercises
 53/53 operations via public MCP `beacon_explore.execute` with non-default
-filters plus negatives. `eval_conformance`: 12/12. `eval_model_ab`: mechanics
-green, provider gate BLOCKED. Full workspace suite green. Seed baseline
+filters plus negatives. `eval_conformance`: 12/12. Full workspace suite green. Seed baseline
 `01-eval-baseline.md` EVAL-01..06 unchanged and referenced, not rewritten.
-Release: **NO-GO** — F12 model evidence missing (R11 ledger); intermediate
-merges must not be read as stable 3.0.0 approval.
+Release readiness is determined by deterministic technical gates only (real model evaluation WAIVED); intermediate
+merges must not be read as stable 3.0.0 approval until those gates pass.

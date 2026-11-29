@@ -168,6 +168,25 @@ impl UnifiedTools {
         call.await
     }
 
+    /// Request-local `/info` with sharing: at most one upstream fetch per
+    /// MCP call. Cached success is reused for capability gating; failures
+    /// are never cached and never imply "disabled".
+    async fn server_info_cached(
+        context: &RequestContext,
+        core: &CoreTools,
+    ) -> Result<Value, GatewayError> {
+        if let Some(cached) = beacon_api::budget::cached_info() {
+            return Ok(cached);
+        }
+        let info = Self::call_counted(
+            context,
+            core.execute("beacon_get_server_info", Some(Map::new())),
+        )
+        .await?;
+        beacon_api::budget::store_info(&info);
+        Ok(info)
+    }
+
     fn is_validation(error: &GatewayError) -> bool {
         error.code == ErrorCode::InvalidArgument && error.status.is_none()
     }
@@ -255,20 +274,25 @@ impl UnifiedTools {
     ) -> Result<Value, GatewayError> {
         let args = arguments.unwrap_or_default();
         let map = args.clone();
+        // Box each dispatch branch onto the heap: the 13 tool futures differ
+        // greatly in size (status/history joins hold several buffered reads)
+        // and the combined `match` future otherwise exceeds the default test
+        // stack in unoptimized builds. Awaiting only the small boxed handle
+        // keeps `tools/call` stack-safe.
         let result = match name {
-            "beacon_capabilities" => self.capabilities(&map).await,
-            "beacon_search" => self.search(&map).await,
-            "beacon_node_status" => self.node_status(&map).await,
-            "beacon_observer_status" => self.observer_status(&map).await,
-            "beacon_network_status" => self.network_status(&map).await,
-            "beacon_polling" => self.polling(&map).await,
-            "beacon_history" => self.history(&map).await,
-            "beacon_analyze_network" => self.analyze_network(&map).await,
-            "beacon_analyze_link" => self.analyze_link(&map).await,
-            "beacon_routes" => self.routes(&map).await,
-            "beacon_compare" => self.compare(&map).await,
-            "beacon_packets" => self.packets(&map).await,
-            "beacon_messages" => self.messages(&map).await,
+            "beacon_capabilities" => Box::pin(self.capabilities(&map)).await,
+            "beacon_search" => Box::pin(self.search(&map)).await,
+            "beacon_node_status" => Box::pin(self.node_status(&map)).await,
+            "beacon_observer_status" => Box::pin(self.observer_status(&map)).await,
+            "beacon_network_status" => Box::pin(self.network_status(&map)).await,
+            "beacon_polling" => Box::pin(self.polling(&map)).await,
+            "beacon_history" => Box::pin(self.history(&map)).await,
+            "beacon_analyze_network" => Box::pin(self.analyze_network(&map)).await,
+            "beacon_analyze_link" => Box::pin(self.analyze_link(&map)).await,
+            "beacon_routes" => Box::pin(self.routes(&map)).await,
+            "beacon_compare" => Box::pin(self.compare(&map)).await,
+            "beacon_packets" => Box::pin(self.packets(&map)).await,
+            "beacon_messages" => Box::pin(self.messages(&map)).await,
             _ => Err(invalid("unknown Beacon tool")),
         };
         result.map(|envelope| Self::with_links(envelope, &map))
@@ -276,12 +300,7 @@ impl UnifiedTools {
 
     async fn capabilities(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         let context = self.context_for(args);
-        let info = Self::call_counted(
-            &context,
-            self.core
-                .execute("beacon_get_server_info", Some(Map::new())),
-        )
-        .await?;
+        let info = Self::server_info_cached(&context, &self.core).await?;
         Ok(envelope_json(
             Completion::Complete,
             json!({"server": "beacon-mcp"}),
@@ -431,7 +450,14 @@ impl UnifiedTools {
                            out: &mut Vec<crate::resolver::Candidate>|
          -> Result<(), GatewayError> {
             if let Some(result) = result {
-                let data = result?;
+                // A missing search endpoint (404) means no candidates of that
+                // entity type, not a failed resolution. Validation, deadline,
+                // exhaustion and transport errors still propagate.
+                let data = match result {
+                    Ok(data) => data,
+                    Err(e) if e.code == ErrorCode::NotFound => return Ok(()),
+                    Err(e) => return Err(e),
+                };
                 let items = data
                     .get("items")
                     .and_then(Value::as_array)
@@ -995,12 +1021,8 @@ impl UnifiedTools {
         };
         // The advertised feature flag is authoritative when present. An
         // unknown/unavailable info endpoint does not prove that polling is disabled.
-        let info = Self::call_counted(
-            &context,
-            self.core
-                .execute("beacon_get_server_info", Some(Map::new())),
-        )
-        .await;
+        // Shared request-local: at most one upstream /info per MCP call.
+        let info = Self::server_info_cached(&context, &self.core).await;
         let polling_skip = match &info {
             Ok(value)
                 if value.pointer("/features/polling").and_then(Value::as_bool) == Some(false) =>
@@ -1493,12 +1515,7 @@ impl UnifiedTools {
         // like every other upstream fetch) and shared only within this request.
         // Pre-2.3 servers do not expose node polling v23: report Unsupported
         // with zero further upstream hits instead of guessing.
-        let info = Self::call_counted(
-            &context,
-            self.core
-                .execute("beacon_get_server_info", Some(Map::new())),
-        )
-        .await;
+        let info = Self::server_info_cached(&context, &self.core).await;
         let info_value = info?;
         {
             let caps = crate::context::capabilities_from_info(&info_value);

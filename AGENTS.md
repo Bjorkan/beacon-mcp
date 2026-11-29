@@ -196,8 +196,8 @@ and `serverInfo.version` on the same version. Record releases in
 `docs/ai-first/15-release-migration.md`. Publish a new immutable image only
 after the full gates pass (`fmt`, `clippy -D warnings`, workspace tests
 including the 119-scenario eval corpus (strict mock, public-wire parity),
-12-test conformance and the real model A/B gate (see
-`docs/ai-first/28-real-model-gate.md`; publication fails closed while BLOCKED),
+12-test conformance (real model evaluation WAIVED by maintainer decision,
+see `docs/ai-first/release-evidence.json`),
 release build, `tests/container/run.sh`); production pulls a published
 SHA/digest via `BEACON_MCP_IMAGE`, never builds on the host. Keep release
 PRs Draft until green; never merge automatically and never release from a

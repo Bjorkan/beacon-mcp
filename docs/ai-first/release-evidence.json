@@ -1,4 +1,6 @@
 {
-  "status": "BLOCKED",
-  "reason": "No real model/judge run or independent review available; publication prohibited."
+  "status": "WAIVED",
+  "scope": "real model A/B evaluation",
+  "decision": "Maintainer decision: skip real model evaluation. No provider, judge, or model-performance report is required for release. Not a PASS and no results fabricated.",
+  "releaseGate": "Deterministic technical gates only: fmt, clippy, workspace tests (119-scenario eval corpus, public-wire parity, 12-test conformance), release build, container verification."
 }
