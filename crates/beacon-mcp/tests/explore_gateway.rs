@@ -31,10 +31,50 @@ async fn mock_backend() -> (BeaconClient, Arc<AtomicUsize>, tokio::task::JoinHan
             async move {
                 calls.fetch_add(1, Ordering::SeqCst);
                 let path = request.uri().path().to_owned();
+                // Realistic minimal shapes so legacy typed handlers succeed:
+                // array_page endpoints need top-level arrays, page() accepts
+                // arrays, object endpoints accept objects.
                 let data = if path.contains("/ws-ticket") {
                     json!({"ticket": "x"})
+                } else if path.contains("telemetry/latest") {
+                    json!({"items": [], "generatedAt": "2026-01-01T00:00:00Z"})
+                } else if path.contains("neighbors")
+                    || path.contains("observations")
+                    || path.contains("directory")
+                    || path.contains("adverts")
+                    || path.contains("backfill")
+                    || path.contains("/messages")
+                    || path.contains("routes/search")
+                    || path.contains("routes/cross")
+                    || path == "/api/v1/traces"
+                    || path == "/api/v1/iatas"
+                    || path == "/api/v1/regions"
+                    || path == "/api/v1/brokers"
+                    || path == "/api/v1/scopes"
+                    || path == "/api/v1/nodes"
+                    || path == "/api/v1/observers"
+                    || path == "/api/v1/packets"
+                    || path == "/api/v1/messages"
+                    || path == "/api/v1/channels"
+                    || path == "/api/v1/routes"
+                    || path == "/api/v1/traces"
+                    || path.contains("top-")
+                    || path.contains("clock-drift")
+                    || path.contains("node-types")
+                    || path.contains("radio-presets")
+                    || path.contains("payload-breakdown")
+                    || path.contains("observation-stats")
+                    || path.contains("scope-stats")
+                    || (path.contains("/stats/")
+                        && !(path.contains("overview")
+                            || path.contains("series")
+                            || path.contains("comparison")
+                            || path.contains("signal")
+                            || path.contains("path")))
+                {
+                    json!([])
                 } else {
-                    json!({"raw": 123, "path": path})
+                    json!({"ok": true, "path": path})
                 };
                 Response::builder()
                     .status(StatusCode::OK)
@@ -62,22 +102,42 @@ fn args_for(key: &str) -> Value {
     match key {
         "server.info" | "broker.list" => json!({}),
         "iata.get" | "iata.border" => json!({"iata": "ARN"}),
-        "region.get" => json!({"id": 3}),
+        "region.get" => json!({"regionId": 3}),
         "scope.get" => json!({"scope": "public"}),
-        "node.get" | "node.activity" | "node.neighbors" | "node.observations" | "node.poller"
-        | "node.polling" | "node.telemetry" => {
-            json!({"id": UUID, "range": "24h"})
-        }
-        "observer.get" | "observer.activity" | "observer.adverts" | "observer.telemetry" => {
-            json!({"id": UUID})
-        }
+        "node.get" => json!({"id": UUID}),
+        "node.activity" => json!({"id": UUID, "range": "24h"}),
+        "node.neighbors" => json!({"id": UUID}),
+        "node.observations" => json!({"id": UUID}),
+        "node.poller" => json!({"id": UUID}),
+        "node.polling" => json!({"id": UUID}),
+        "node.telemetry" => json!({"id": UUID}),
+        "node.telemetry_latest" => json!({}),
+        "observer.get" => json!({"id": UUID}),
+        "observer.activity" => json!({"id": UUID}),
+        "observer.adverts" => json!({"id": UUID}),
+        "observer.telemetry" => json!({"id": UUID}),
+        "observer.directory" => json!({"limit": 2}),
         "packet.get" => json!({"hash": "aabbccddeeff0011"}),
+        "packet.backfill" => json!({"afterObservationId": 1, "limit": 2}),
+        "message.backfill" => json!({"afterId": 1, "limit": 2}),
         "trace.get" => json!({"tag": "abcdef01"}),
         "channel.get" => json!({"id": 25}),
         "channel.messages" => json!({"id": 25}),
         "route.observations" => {
             json!({"iata": "ARN", "pathKey": "0123456789abcdef0123456789abcdef"})
         }
+        "route.search" => json!({"from": "aabb", "to": "ccdd"}),
+        "route.cross" => json!({"fromHash": "aabb", "toHash": "ccdd"}),
+        "stats.overview" => json!({}),
+        "stats.top_advertisers" => json!({"sort": "flood", "limit": 2}),
+        "stats.series" => json!({"since": "2026-10-01T00:00:00Z", "until": "2026-10-02T00:00:00Z"}),
+        "stats.observer_comparison" => {
+            json!({"observerA": UUID, "observerB": "623e4567-e89b-42d3-a456-426614174005", "since": "2026-10-01T00:00:00Z", "until": "2026-10-02T00:00:00Z"})
+        }
+        "stats.path_stats" => {
+            json!({"since": "2026-10-01T00:00:00Z", "until": "2026-10-02T00:00:00Z"})
+        }
+        "stats.signal" => json!({"since": "2026-10-01T00:00:00Z", "until": "2026-10-02T00:00:00Z"}),
         _ => json!({"limit": 2}),
     }
 }
@@ -91,7 +151,7 @@ async fn all_53_reads_reachable_through_execute() {
         assert!(result.is_ok(), "{}: {:?}", entry.key, result.err());
         let value = result.unwrap();
         assert_eq!(value["key"], entry.key);
-        assert_eq!(value["data"]["raw"], 123);
+        assert!(value.get("data").is_some(), "{} missing data", entry.key);
         reached += 1;
     }
     assert_eq!(reached, 53);
@@ -116,7 +176,7 @@ async fn rejections_happen_before_network() {
     // Prohibited: WsTicket never listable/describable/executable (not in registry).
     assert!(beacon_api::registry::find_by_key("ws.ticket").is_none());
     assert!(explore::describe("ws.ticket").is_err());
-    assert!(explore::list(None, 51).is_err());
+    assert!(explore::list(None, 51, None).is_err());
     assert_eq!(calls.load(Ordering::SeqCst), before);
     task.abort();
 }
