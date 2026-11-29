@@ -686,6 +686,14 @@ impl UnifiedTools {
         }
         let has_identifier = selector_count == 1;
         if !has_identifier {
+            // R15: broad listing pagination uses cursor/pageCursor directly;
+            // opaque continuation is not supported for node search (use
+            // cursor/pageCursor). Rejected pre-upstream, never silently dropped.
+            if args.get("continuation").is_some() {
+                return Err(invalid(
+                    "beacon_search does not support continuation; use cursor/pageCursor for broad listing",
+                ));
+            }
             let mut query = Map::new();
             for key in [
                 "limit",
@@ -730,6 +738,17 @@ impl UnifiedTools {
                     Err(error)
                 }
             };
+        }
+        // R15: identifier search returns a single verified entity; pagination
+        // args are meaningless here. Rejected pre-upstream, never ignored.
+        if has_identifier {
+            for key in ["cursor", "pageCursor", "continuation", "sort", "order"] {
+                if args.get(key).is_some() {
+                    return Err(invalid(format!(
+                        "beacon_search with an identifier does not take {key}"
+                    )));
+                }
+            }
         }
         // R05: verify UUID existence + type upstream; syntax alone proves nothing.
         if let Some(id) = input.id.clone() {
@@ -1630,6 +1649,11 @@ impl UnifiedTools {
 
     async fn polling(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         let context = self.context_for(args);
+        // R15: polling has no opaque continuation (directory uses limit;
+        // id reads are single-entity). Rejected pre-upstream, never ignored.
+        if args.get("continuation").is_some() {
+            return Err(invalid("beacon_polling does not support continuation"));
+        }
         // R02: honest capability gating. `/info` is read in-budget (counted
         // like every other upstream fetch) and shared only within this request.
         // Pre-2.3 servers do not expose node polling v23: report Unsupported
@@ -1833,6 +1857,10 @@ impl UnifiedTools {
         // R05: dispatch to node/observer telemetry, node/observer activity or
         // network series as appropriate. Units, aggregation, retention and
         // ranges are explicit; unsupported explicit ranges rejected, never widened.
+        // R15: every advertised arg is applied/normalized/rejected (matrix
+        // docs/ai-first/param-matrix.md). `detail` is consumed as budget tier
+        // via context_for; area filters on id-based reads, and id/metric/limit/
+        // scope on series, are rejected pre-upstream (never silently dropped).
         let source = args
             .get("source")
             .and_then(Value::as_str)
@@ -1846,6 +1874,13 @@ impl UnifiedTools {
                 return Err(invalid(
                     "series requires explicit since + until (UTC, since < until)",
                 ));
+            }
+            for key in ["id", "metric", "limit", "scope"] {
+                if args.get(key).is_some() {
+                    return Err(invalid(format!(
+                        "series does not support {key}; remove it or use an id-based source"
+                    )));
+                }
             }
             let mut map = Map::new();
             for key in ["iatas", "region", "regionId", "since", "until"] {
@@ -1936,6 +1971,51 @@ impl UnifiedTools {
         };
         let mut map = Map::new();
         map.insert("id".to_owned(), json!(id));
+        // R15: id-based history never takes area filters (id already scopes
+        // the entity). Silently dropping them would lie about coverage.
+        for key in ["iata", "iatas", "region", "regionId", "scope"] {
+            if args.get(key).is_some() {
+                return Err(invalid(format!(
+                    "id-based history does not take {key}; remove it or use series"
+                )));
+            }
+        }
+        // R15: metric selection is applied locally (filter points), never
+        // silently ignored. Unknown metrics rejected pre-upstream.
+        let metric = args
+            .get("metric")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        if let Some(m) = metric.as_deref() {
+            // Corpus R-047/R-048 use `counts` for counter semantics
+            // (readings + counterSpanSecs). Accepted as that alias.
+            const KNOWN: [&str; 10] = [
+                "batteryMv",
+                "temperatureC",
+                "uptimeSeconds",
+                "lastRssiDb",
+                "lastSnrDb",
+                "noiseFloorDb",
+                "queueLength",
+                "heard",
+                "readings",
+                "counts",
+            ];
+            if !KNOWN.contains(&m) {
+                return Err(invalid(format!(
+                    "unknown metric {m}; expected one of batteryMv/temperatureC/uptimeSeconds/lastRssiDb/lastSnrDb/noiseFloorDb/queueLength/heard/readings/counts"
+                )));
+            }
+            if source == "observerActivity" && m != "heard" {
+                return Err(invalid(format!(
+                    "metric {m} not supported for observerActivity (only heard)"
+                )));
+            }
+        }
+        let limit = args
+            .get("limit")
+            .and_then(Value::as_u64)
+            .map(|n| n as usize);
         if source == "observerActivity" {
             if let Some(range) = args.get("range") {
                 map.insert("range".to_owned(), range.clone());
@@ -1976,13 +2056,58 @@ impl UnifiedTools {
             Value::Null
         };
         match result {
-            Ok(data) => {
+            Ok(mut data) => {
+                let mut coverage = "bucket_start labels; sparse missing not zero".to_owned();
+                // R15: apply metric selection + limit locally (upstream has no
+                // such args). Never silently ignore advertised params.
+                if let Some(m) = metric.as_deref()
+                    && let Some(points) = data.get_mut("points").and_then(Value::as_array_mut)
+                {
+                    for point in points.iter_mut() {
+                        if let Some(obj) = point.as_object_mut() {
+                            let keep_t = obj.remove("t");
+                            let keep_readings = obj.remove("readings");
+                            let keep_counter = obj.remove("counterSpanSecs");
+                            // `counts` is the corpus alias for counter semantics
+                            // (readings + counterSpanSecs, no per-metric field).
+                            let keep_metric = if m == "counts" { None } else { obj.remove(m) };
+                            obj.clear();
+                            if let Some(t) = keep_t {
+                                obj.insert("t".to_owned(), t);
+                            }
+                            if m != "counts" {
+                                if let Some(v) = keep_metric {
+                                    obj.insert(m.to_owned(), v);
+                                } else {
+                                    // Missing measurement stays missing (never zero).
+                                    obj.insert(m.to_owned(), Value::Null);
+                                }
+                            }
+                            if let Some(v) = keep_readings {
+                                obj.insert("readings".to_owned(), v);
+                            }
+                            if let Some(v) = keep_counter {
+                                obj.insert("counterSpanSecs".to_owned(), v);
+                            }
+                        }
+                    }
+                    coverage.push_str(&format!("; metric {m} selected"));
+                }
+                if let Some(n) = limit
+                    && let Some(points) = data.get("points").and_then(Value::as_array)
+                    && points.len() > n
+                {
+                    if let Some(arr) = data.get_mut("points").and_then(Value::as_array_mut) {
+                        arr.truncate(n);
+                    }
+                    coverage.push_str(&format!("; truncated to limit {n}"));
+                }
                 let mut env = envelope_json(
                     Completion::Complete,
                     json!({"kind": kind, "id": id}),
                     json!(args),
                     data,
-                    "bucket_start labels; sparse missing not zero".to_owned(),
+                    coverage,
                     vec![op_label.to_owned()],
                     vec!["rates use counterSpanSecs".to_owned()],
                     vec![],
@@ -2276,6 +2401,11 @@ impl UnifiedTools {
 
     async fn routes(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         let context = self.context_for(args);
+        // R15: routes has no opaque continuation in this catalog (use limit +
+        // explicit filters per mode). Rejected pre-upstream, never ignored.
+        if args.get("continuation").is_some() {
+            return Err(invalid("beacon_routes does not support continuation"));
+        }
         // R06: list/search/trace/observations all wired. Search needs explicit
         // from+to; trace needs an 8-hex tag; observations need the composite
         // iata:pathKey identity with the exact cursor reused verbatim.
@@ -2521,7 +2651,48 @@ impl UnifiedTools {
         // comparable [since,until) observer-comparison endpoint when a window
         // is given, else dual telemetry; nodes compare dual telemetry
         // side-by-side with explicit windows. No cross-type substitution.
+        // R15: exactly one comparison mode; no silent mode shadowing.
+        // since/until are only honored by observer_comparison; node/observer
+        // dual-telemetry paths take range. Unsupported/single-sided windows
+        // are rejected pre-upstream, never widened or dropped.
         Self::check_time_window(args)?;
+        let has_node = args.get("nodeA").is_some() || args.get("nodeB").is_some();
+        let has_obs = args.get("observerA").is_some() || args.get("observerB").is_some();
+        let has_iata = args.get("iataA").is_some() || args.get("iataB").is_some();
+        let modes = [has_node, has_obs, has_iata]
+            .into_iter()
+            .filter(|m| *m)
+            .count();
+        if modes > 1 {
+            return Err(invalid(
+                "provide exactly one comparison mode: nodeA/nodeB, observerA/observerB, or iataA/iataB",
+            ));
+        }
+        if has_node && (args.get("since").is_some() || args.get("until").is_some()) {
+            return Err(invalid(
+                "node comparison uses range, not since/until; remove the window or use observer comparison",
+            ));
+        }
+        if has_obs {
+            let has_since = args.get("since").is_some();
+            let has_until = args.get("until").is_some();
+            // Both present → observer_comparison below; neither → dual
+            // telemetry with range; exactly one → invalid single-sided.
+            if has_since != has_until {
+                return Err(invalid(
+                    "observer comparison needs both since and until, or neither (range)",
+                ));
+            }
+        }
+        if has_node && (args.get("nodeA").is_none() || args.get("nodeB").is_none()) {
+            return Err(invalid("nodeA and nodeB are both required"));
+        }
+        if has_obs && (args.get("observerA").is_none() || args.get("observerB").is_none()) {
+            return Err(invalid("observerA and observerB are both required"));
+        }
+        if has_iata && (args.get("iataA").is_none() || args.get("iataB").is_none()) {
+            return Err(invalid("iataA and iataB are both required"));
+        }
         if let (Some(node_a), Some(node_b)) = (
             args.get("nodeA").and_then(Value::as_str),
             args.get("nodeB").and_then(Value::as_str),
@@ -2883,10 +3054,32 @@ impl UnifiedTools {
                 }
             }
         } else {
+            // R15: continuation replay via shared codec (same as explore).
+            // Decode op-bound token, verify exact filter/window match, inject
+            // upstream cursor fields. Wrong-op, changed-filter, tampered and
+            // oversized tokens rejected pre-upstream with zero hits.
+            let mut effective_args = args.clone();
+            let mut injected_cursor: Option<String> = None;
+            let mut injected_page_cursor: Option<String> = None;
+            if let Some(token) = args.get("continuation").and_then(Value::as_str) {
+                let mut expected_filters = Map::new();
+                for (k, v) in args.iter() {
+                    if k != "continuation" {
+                        expected_filters.insert(k.clone(), v.clone());
+                    }
+                }
+                let decoded = beacon_api::continuation::decode(token, "packet.search")?;
+                if decoded.filters != Value::Object(expected_filters) {
+                    return Err(invalid("continuation filter mismatch"));
+                }
+                injected_cursor = decoded.cursor;
+                injected_page_cursor = decoded.page_cursor;
+                effective_args.remove("continuation");
+            }
             let mut map = Map::new();
             map.insert(
                 "limit".to_owned(),
-                args.get("limit").cloned().unwrap_or(json!(20)),
+                effective_args.get("limit").cloned().unwrap_or(json!(20)),
             );
             // R04: forward search filters instead of silently dropping them.
             for key in [
@@ -2899,12 +3092,23 @@ impl UnifiedTools {
                 "payloadType",
                 "routeType",
             ] {
-                if let Some(value) = args.get(key) {
+                if let Some(value) = effective_args.get(key) {
                     map.insert(key.to_owned(), value.clone());
                 }
             }
-            if let Some(iata) = args.get("iata").and_then(Value::as_str) {
+            if let Some(iata) = effective_args.get("iata").and_then(Value::as_str) {
                 map.insert("iatas".to_owned(), json!([iata.to_ascii_uppercase()]));
+            }
+            if let Some(cursor) = injected_cursor {
+                // Numeric cursor objects serialize as string in the token.
+                if let Ok(n) = cursor.parse::<u64>() {
+                    map.insert("cursor".to_owned(), json!(n));
+                } else if !cursor.is_empty() {
+                    map.insert("cursor".to_owned(), json!(cursor));
+                }
+            }
+            if let Some(page_cursor) = injected_page_cursor {
+                map.insert("pageCursor".to_owned(), json!(page_cursor));
             }
             match Self::call_counted(
                 &context,
@@ -2912,17 +3116,62 @@ impl UnifiedTools {
             )
             .await
             {
-                Ok(data) => Ok(envelope_json(
-                    Completion::Complete,
-                    json!({}),
-                    json!(args),
-                    data,
-                    "prefer opaque pageCursor".to_owned(),
-                    vec!["packet.search".to_owned()],
-                    vec![],
-                    vec![],
-                    vec![],
-                )),
+                Ok(mut data) => {
+                    // Mint next opaque token from returned pagination, bound
+                    // to op + exact filters. Non-pageable truncations never
+                    // mint (hasMore:false + truncated, no cursor).
+                    if let Some(pagination) = data.get("pagination")
+                        && pagination
+                            .get("hasMore")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false)
+                        && let Some(next) = pagination.get("nextCursor")
+                    {
+                        let cursor = next.get("cursor").and_then(|v| {
+                            v.as_str()
+                                .map(str::to_owned)
+                                .or_else(|| v.as_u64().map(|n| n.to_string()))
+                        });
+                        let page_cursor = next
+                            .get("pageCursor")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned);
+                        if cursor.is_some() || page_cursor.is_some() {
+                            let mut filters = Map::new();
+                            for (k, v) in args.iter() {
+                                if k != "continuation" {
+                                    filters.insert(k.clone(), v.clone());
+                                }
+                            }
+                            if let Ok(token) = beacon_api::continuation::encode(
+                                "packet.search",
+                                cursor.as_deref(),
+                                page_cursor.as_deref(),
+                                None,
+                                &Value::Object(filters),
+                                None,
+                                None,
+                                args.get("since").and_then(Value::as_str),
+                                args.get("until").and_then(Value::as_str),
+                            ) {
+                                if let Some(obj) = data.as_object_mut() {
+                                    obj.insert("continuation".to_owned(), json!(token));
+                                }
+                            }
+                        }
+                    }
+                    Ok(envelope_json(
+                        Completion::Complete,
+                        json!({}),
+                        json!(args),
+                        data,
+                        "prefer opaque pageCursor".to_owned(),
+                        vec!["packet.search".to_owned()],
+                        vec![],
+                        vec![],
+                        vec![],
+                    ))
+                }
                 Err(error) => {
                     if Self::is_validation(&error) {
                         return Err(error);
@@ -2954,12 +3203,35 @@ impl UnifiedTools {
         if args.get("channel").is_some() && args.get("channelHash").is_some() {
             return Err(invalid("channel and channelHash are mutually exclusive"));
         }
+        // R15: backfill cursor (afterId) and opaque continuation are mutually
+        // exclusive. Backfill-style ops never mint tokens.
+        if args.get("afterId").is_some() && args.get("continuation").is_some() {
+            return Err(invalid("afterId and continuation are mutually exclusive"));
+        }
+        let mut effective_args = args.clone();
+        let mut injected_cursor: Option<String> = None;
+        let mut injected_page_cursor: Option<String> = None;
+        if let Some(token) = args.get("continuation").and_then(Value::as_str) {
+            let mut expected_filters = Map::new();
+            for (k, v) in args.iter() {
+                if k != "continuation" {
+                    expected_filters.insert(k.clone(), v.clone());
+                }
+            }
+            let decoded = beacon_api::continuation::decode(token, "message.search")?;
+            if decoded.filters != Value::Object(expected_filters) {
+                return Err(invalid("continuation filter mismatch"));
+            }
+            injected_cursor = decoded.cursor;
+            injected_page_cursor = decoded.page_cursor;
+            effective_args.remove("continuation");
+        }
         let mut map = Map::new();
         map.insert(
             "limit".to_owned(),
-            args.get("limit").cloned().unwrap_or(json!(20)),
+            effective_args.get("limit").cloned().unwrap_or(json!(20)),
         );
-        if let Some(channel) = args.get("channel").and_then(Value::as_u64) {
+        if let Some(channel) = effective_args.get("channel").and_then(Value::as_u64) {
             map.insert("channelId".to_owned(), json!(channel));
         }
         for key in [
@@ -2972,16 +3244,27 @@ impl UnifiedTools {
             "until",
             "afterId",
         ] {
-            if let Some(value) = args.get(key) {
+            if let Some(value) = effective_args.get(key) {
                 map.insert(key.to_owned(), value.clone());
             }
         }
-        if let Some(iata) = args.get("iata").and_then(Value::as_str) {
+        if let Some(iata) = effective_args.get("iata").and_then(Value::as_str) {
             map.insert("iatas".to_owned(), json!([iata.to_ascii_uppercase()]));
+        }
+        if let Some(cursor) = injected_cursor {
+            if let Ok(n) = cursor.parse::<u64>() {
+                map.insert("cursor".to_owned(), json!(n));
+            } else if !cursor.is_empty() {
+                map.insert("cursor".to_owned(), json!(cursor));
+            }
+        }
+        if let Some(page_cursor) = injected_page_cursor {
+            map.insert("pageCursor".to_owned(), json!(page_cursor));
         }
         // R06: backfill cursor (afterId) routes to messages/backfill; plain
         // search stays on message.search. sentAt >= since per endpoint.
-        let tool = if args.get("afterId").is_some() {
+        // Backfill never mints continuation tokens (afterId is the cursor).
+        let tool = if effective_args.get("afterId").is_some() {
             "beacon_backfill_messages"
         } else {
             "beacon_search_messages"
@@ -2997,7 +3280,48 @@ impl UnifiedTools {
             Self::call_counted(&context, self.packet.execute(tool, Some(map))).await
         };
         match result {
-            Ok(data) => {
+            Ok(mut data) => {
+                // Mint opaque token only for message.search (never backfill).
+                if tool == "beacon_search_messages"
+                    && let Some(pagination) = data.get("pagination")
+                    && pagination
+                        .get("hasMore")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+                    && let Some(next) = pagination.get("nextCursor")
+                {
+                    let cursor = next.get("cursor").and_then(|v| {
+                        v.as_str()
+                            .map(str::to_owned)
+                            .or_else(|| v.as_u64().map(|n| n.to_string()))
+                    });
+                    let page_cursor = next
+                        .get("pageCursor")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned);
+                    if cursor.is_some() || page_cursor.is_some() {
+                        let mut filters = Map::new();
+                        for (k, v) in args.iter() {
+                            if k != "continuation" {
+                                filters.insert(k.clone(), v.clone());
+                            }
+                        }
+                        if let Ok(token) = beacon_api::continuation::encode(
+                            "message.search",
+                            cursor.as_deref(),
+                            page_cursor.as_deref(),
+                            None,
+                            &Value::Object(filters),
+                            None,
+                            None,
+                            args.get("since").and_then(Value::as_str),
+                            args.get("until").and_then(Value::as_str),
+                        ) && let Some(obj) = data.as_object_mut()
+                        {
+                            obj.insert("continuation".to_owned(), json!(token));
+                        }
+                    }
+                }
                 let mut env = envelope_json(
                     Completion::Complete,
                     json!({}),

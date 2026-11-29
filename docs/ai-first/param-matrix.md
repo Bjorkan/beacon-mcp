@@ -1,0 +1,104 @@
+# Parameter-to-execution matrix (R15, frozen 2026-11-29)
+
+Base: `7977a20`. Every advertised argument on all 14 tools is **applied** (forwarded upstream), **consumed** (budget tier / selector / mode), **normalized** with documented rules, or **rejected** pre-upstream with `INVALID_ARGUMENT` and zero upstream hits. Silent ignore is prohibited.
+
+Conventions: `detail` is always consumed as budget tier (summary 6/12s/3, standard 12/20s/4, full 20/30s/4) via `context_for`/`tier_for`; queue wait counts toward deadline. `limit` default 20, reject >50 (lists) or per-tool default noted. IATA inputs uppercased; `iata` folds to `iatas:[IATA]`. `region` vs `regionId` mutually exclusive everywhere. Time windows validated by `check_time_window` (calendar timestamps, `since < until`); unsupported/single-sided windows rejected, never widened.
+
+## beacon_capabilities
+| arg | disposition |
+|---|---|
+| detail | consumed (budget tier) |
+
+## beacon_search
+| arg | disposition |
+|---|---|
+| id/name/pubkey/prefix | selector; exactly-one enforced, else INVALID_ARGUMENT |
+| iata/iatas/region/regionId/scope | forwarded to node search (broad listing); strict IATA validated pre-upstream |
+| limit | forwarded (default 10 broad listing); 1..50 enforced |
+| sort/order/cursor/pageCursor | forwarded (broad listing only); identifier search with any of these → rejected |
+| continuation | **rejected** (use cursor/pageCursor for broad listing) |
+| detail | consumed (budget tier) |
+
+## beacon_node_status / beacon_observer_status
+| arg | disposition |
+|---|---|
+| id/name | selector; exactly-one enforced via `single_identity`; pubkey/prefix → rejected (resolve via search first) |
+| iata | area filter for name resolution (whole-list match; missing area never matches) |
+| detail/activityRange/telemetryRange/neighborLimit | applied (companions, ranges) + detail consumed as tier |
+| (others) | unknown keys rejected by schema validation pre-upstream |
+
+## beacon_network_status
+| arg | disposition |
+|---|---|
+| iata/iatas/region/regionId/scope | forwarded to stats overview/top-nodes (area scoping); region vs regionId mutex |
+| detail | consumed (budget tier) |
+| limit | forwarded where applicable |
+
+## beacon_polling
+| arg | disposition |
+|---|---|
+| id | applied (id → node polling+poller; absent → observer-directory listing) |
+| iata/iatas/region/regionId/scope/limit | forwarded (directory mode); id mode with area filters → forwarded where supported by node endpoints, else rejected per endpoint allowlist |
+| detail | consumed (budget tier) |
+| continuation | **rejected** (directory uses limit; id reads are single-entity) |
+| afterId | N/A (messages only) |
+
+## beacon_history
+| arg | disposition |
+|---|---|
+| id/source | applied (dispatch node/observerTelemetry, node/observerActivity, series); id required except series |
+| range/interval/since/until | applied per source; series requires explicit since+until; nodeTelemetry rejects since/until (uses range); unsupported combos rejected, never widened |
+| metric | applied locally (point-field filter incl. `counts` alias for counter semantics; unknown → INVALID_ARGUMENT; observerActivity only heard) |
+| limit | applied locally (truncate points, coverage notes truncation) |
+| detail | consumed (budget tier) |
+| iata/iatas/region/regionId/scope | series: forwarded (iatas/region/regionId; scope rejected as unsupported); id-based: **rejected** (id already scopes) |
+
+## beacon_analyze_network
+| arg | disposition |
+|---|---|
+| mode/iata/iatas/region/regionId/since/until/range/interval/limit/detail | applied per mode (top-nodes/overview/series/comparison/signal); unsupported mode-window combos rejected; detail consumed as tier |
+
+## beacon_analyze_link
+| arg | disposition |
+|---|---|
+| from/to/direction/hashes/limit/detail | applied (from+to required; single-hash rejected pre-upstream `unknown filter`; direction out/in/either with per-direction evidence); detail consumed as tier |
+
+## beacon_routes
+| arg | disposition |
+|---|---|
+| mode/iata/pathKey/tag/hash/from/to/limit/detail | applied per mode (search needs from+to; trace needs tag; observations need iata+pathKey) |
+| continuation | **rejected** (use limit + explicit filters per mode) |
+
+## beacon_compare
+| arg | disposition |
+|---|---|
+| nodeA/nodeB, observerA/observerB, iataA/iataB | selector; exactly-one mode enforced, both members required, else INVALID_ARGUMENT |
+| since/until | honored only by observer_comparison (both required); node dual-telemetry with since/until → rejected; single-sided → rejected |
+| range/detail | applied (dual-telemetry range; detail consumed as tier) |
+
+## beacon_packets
+| arg | disposition |
+|---|---|
+| hash | applied (packet.get; hashPrefix collisions warned) |
+| iata/iatas/region/regionId/scope/since/until/payloadType/routeType/limit | forwarded to packet.search |
+| continuation | applied via shared `continuation` codec (`packet.search` binding; filter/window verified, cursor/pageCursor injected, next token minted; wrong-op/changed-filter/tampered/oversized rejected pre-upstream) |
+| detail | consumed (budget tier) |
+
+## beacon_messages
+| arg | disposition |
+|---|---|
+| channel/channelHash | applied (mutually exclusive); channel → channelId |
+| iata/iatas/region/regionId/scope/since/until/limit | forwarded |
+| afterId | applied (routes to message.backfill; backfill never mints tokens) |
+| continuation | applied via shared codec (`message.search` binding; same verification/mint as packets); afterId+continuation mutually exclusive → rejected |
+| detail | consumed (budget tier) |
+
+## beacon_explore
+| arg | disposition |
+|---|---|
+| mode (list/describe/execute) | applied; describe/execute require operation (+args) |
+| operation/args | applied via operation-key translate + legacy dispatch; unknown op/args rejected pre-upstream with zero hits |
+| category/limit/continuation (list) | applied (list pagination) |
+| continuation (execute) | applied via shared codec (op-bound, filter-verified, cursor-injected, next-minted; backfill ops never mint) |
+
+Notes: `cursor`/`pageCursor` raw fields are only advertised on `beacon_search` broad listing (forwarded) and handled internally via opaque `continuation` on packets/messages (+ explore). Numeric `cursor` vs opaque `pageCursor` misuse rejected per endpoint rules. Truncated (capped) vs exhausted (`hasMore:false`, no fake cursor) honored; changed-filter/mismatched-token rejected; cross-replica replay identical given same upstream state (timestamps ties via opaque pageCursor).
