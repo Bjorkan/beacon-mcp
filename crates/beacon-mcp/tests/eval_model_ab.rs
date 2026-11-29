@@ -21,8 +21,7 @@ async fn real_model_ab() {
         eprintln!("BLOCKED model A/B: provider, judge, baseline or report configuration missing");
         return;
     }
-    let (_, candidate, candidate_ctx, candidate_token, candidate_tasks) =
-        eval_mock::setup().await;
+    let (_, candidate, candidate_ctx, candidate_token, candidate_tasks) = eval_mock::setup().await;
     let (_, _, baseline_ctx, baseline_token, baseline_tasks) = eval_mock::setup().await;
     let (_, oracle, oracle_ctx, oracle_token, oracle_tasks) = eval_mock::setup().await;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -48,5 +47,8 @@ async fn real_model_ab() {
     {
         task.abort();
     }
-    assert!(result.unwrap().unwrap().success(), "real model gate did not pass");
+    assert!(
+        result.unwrap().unwrap().success(),
+        "real model gate did not pass"
+    );
 }

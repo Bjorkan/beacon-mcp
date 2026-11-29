@@ -198,11 +198,21 @@ pub async fn acquire_attempt() -> Result<AttemptPermit, BudgetExceeded> {
         if Instant::now() >= s.deadline {
             return Err(failure(BudgetCode::Deadline, "request deadline exceeded"));
         }
-        s.attempts
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
-                (n < s.max_attempts).then_some(n + 1)
-            })
-            .map_err(|_| failure(BudgetCode::Attempts, "attempt budget exhausted"))?;
+        let mut used = s.attempts.load(Ordering::SeqCst);
+        loop {
+            if used >= s.max_attempts {
+                return Err(failure(BudgetCode::Attempts, "attempt budget exhausted"));
+            }
+            match s.attempts.compare_exchange_weak(
+                used,
+                used + 1,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => break,
+                Err(actual) => used = actual,
+            }
+        }
     }
     Ok(AttemptPermit {
         _global: global,
