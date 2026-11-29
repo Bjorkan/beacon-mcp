@@ -49,7 +49,7 @@ No fabricated measurements, pollers, SOC scores, or reachability claims —
 - Limits/injection/SSRF: limit 0/51, absolute-URL IDs, oversized names,
   control-char prompt args rejected pre-upstream; scope traversal safely
   URL-encoded; credential/query/fragment base URLs refused at config parse.
-- Legacy wire: `2024-10-07` initialize works, no `subscribe:true`; modern
+- Legacy wire: SDK-unknown `2024-10-07` honestly falls back to a supported revision (no spoofed handshake), no `subscribe:true`; modern
   discover advertises the fixed surface.
 - Observability without leakage: `metrics::snapshot()` carries per-tool
   calls/errors/latency only; asserted free of argument substrings.

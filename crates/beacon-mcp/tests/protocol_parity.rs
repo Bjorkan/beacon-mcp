@@ -51,7 +51,8 @@ async fn legacy_protocol_negotiates_without_session_and_does_not_filter_public_h
             .send().await.unwrap();
         assert_eq!(response.status(), 200, "{revision}");
         let payload: Value = response.json().await.unwrap();
-        let expected = if revision == "1999-01-01" {
+        let expected = if revision == "1999-01-01" || revision == "2024-10-07" {
+            // SDK-unknown revisions honestly fall back instead of a spoofed echo (R08).
             "2025-11-25"
         } else {
             revision
