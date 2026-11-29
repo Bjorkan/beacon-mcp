@@ -860,36 +860,15 @@ impl ServerHandler for BeaconServer {
         let unified = self.unified_tools.clone();
         let name = request.name.to_string();
         let arguments = request.arguments.clone();
-        // Progress sender: monotonic completed-work updates while the handler
-        // runs; dropped immediately when no token was supplied.
-        let progress_handle = progress_token.map(|token| {
-            let peer = peer.clone();
-            tokio::spawn(async move {
-                let mut done: f64 = 0.0;
-                for _ in 0..300 {
-                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                    let used = beacon_api::budget::attempts_used() as f64;
-                    if used > done {
-                        done = used;
-                        let _ = peer
-                            .notify_progress(
-                                rmcp::model::ProgressNotificationParam::new(token.clone(), done)
-                                    .with_total(done + 1.0)
-                                    .with_message(format!("upstream attempt {done}")),
-                            )
-                            .await;
-                    }
-                    if done >= 20.0 {
-                        break;
-                    }
-                }
-            })
-        });
-        let outcome = beacon_api::budget::run_with_budget(
+        // Keep progress within the request lifetime. A watch channel carries
+        // ended attempts from the HTTP boundary; no detached task or guessed total.
+        let (completed_tx, mut completed_rx) = tokio::sync::watch::channel(0usize);
+        let workflow = beacon_api::budget::run_with_budget_and_progress(
             max_attempts,
             deadline,
             cancel,
             max_concurrent,
+            progress_token.as_ref().map(|_| completed_tx),
             async move {
                 if explore.definition(name.as_str()).is_some() {
                     explore.execute(name.as_str(), arguments).await
@@ -897,11 +876,34 @@ impl ServerHandler for BeaconServer {
                     unified.execute(name.as_str(), arguments).await
                 }
             },
-        )
-        .await;
-        if let Some(handle) = progress_handle {
-            handle.abort();
-        }
+        );
+        let outcome = if let Some(token) = progress_token {
+            tokio::pin!(workflow);
+            loop {
+                tokio::select! {
+                    biased;
+                    result = &mut workflow => break result,
+                    changed = completed_rx.changed() => {
+                        if changed.is_err() {
+                            break workflow.await;
+                        }
+                        let done = *completed_rx.borrow_and_update();
+                        let notification = rmcp::model::ProgressNotificationParam::new(
+                            token.clone(),
+                            done as f64,
+                        )
+                        .with_message(format!("{done} upstream attempt(s) ended"));
+                        let _ = tokio::time::timeout(
+                            std::time::Duration::from_millis(100),
+                            peer.notify_progress(notification),
+                        )
+                        .await;
+                    }
+                }
+            }
+        } else {
+            workflow.await
+        };
         let (mut result, code) = match outcome {
             Ok(Ok(value)) => (crate::result::success(value), None),
             Ok(Err(error))

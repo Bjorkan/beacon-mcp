@@ -1,10 +1,9 @@
-//! Request-scoped physical-attempt budget (R02).
-//! Single authoritative boundary for every upstream HTTP attempt.
-//! All of tools/call, expert execute, resources/read and completion go
-//! through [`check_attempt`] inside [`BeaconClient`]; WS lifecycle stays out.
-//! No persistent state: only bounded in-RAM permits + per-request counters.
+//! Bounded request-scoped execution. Physical HTTP attempts hold permits
+//! through response-body consumption; cancellation and deadline cover waits,
+//! reads and retry backoff. No session or persistent state.
 
 use std::{
+    future::Future,
     sync::{
         Arc, OnceLock,
         atomic::{AtomicUsize, Ordering},
@@ -12,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Debug)]
@@ -36,96 +35,142 @@ pub struct BudgetState {
     pub attempts: AtomicUsize,
     pub concurrent: Arc<Semaphore>,
     pub info_cache: tokio::sync::OnceCell<Option<serde_json::Value>>,
+    completed: Option<watch::Sender<usize>>,
 }
 
 tokio::task_local! {
     static CURRENT: Arc<BudgetState>;
 }
 
-fn global_cap() -> &'static Arc<Semaphore> {
+fn global_workflows() -> &'static Arc<Semaphore> {
     static CAP: OnceLock<Arc<Semaphore>> = OnceLock::new();
     CAP.get_or_init(|| Arc::new(Semaphore::new(16)))
 }
 
+fn global_http() -> &'static Arc<Semaphore> {
+    static CAP: OnceLock<Arc<Semaphore>> = OnceLock::new();
+    CAP.get_or_init(|| Arc::new(Semaphore::new(16)))
+}
+
+fn failure(code: BudgetCode, message: &str) -> BudgetExceeded {
+    BudgetExceeded {
+        code,
+        message: message.to_owned(),
+    }
+}
+
+fn current() -> Option<Arc<BudgetState>> {
+    CURRENT.try_with(Arc::clone).ok()
+}
+
 pub fn active() -> bool {
-    CURRENT.try_with(|_| true).unwrap_or(false)
+    current().is_some()
 }
 
 pub fn attempts_used() -> usize {
-    CURRENT
-        .try_with(|s| s.attempts.load(Ordering::SeqCst))
+    current()
+        .map(|s| s.attempts.load(Ordering::SeqCst))
         .unwrap_or(0)
 }
 
-/// Check + count one physical upstream attempt. Fails closed on cancel,
-/// deadline or attempt exhaustion without touching the network.
-pub fn check_attempt() -> Result<(), BudgetExceeded> {
-    CURRENT
-        .try_with(|s| {
-            if s.cancel.is_cancelled() {
-                return Err(BudgetExceeded {
-                    code: BudgetCode::Cancelled,
-                    message: "request cancelled".to_owned(),
-                });
-            }
-            if Instant::now() >= s.deadline {
-                return Err(BudgetExceeded {
-                    code: BudgetCode::Deadline,
-                    message: "deadline exceeded".to_owned(),
-                });
-            }
-            let used = s.attempts.fetch_add(1, Ordering::SeqCst);
-            if used >= s.max_attempts {
-                return Err(BudgetExceeded {
-                    code: BudgetCode::Attempts,
-                    message: "attempt budget exhausted".to_owned(),
-                });
-            }
-            // Per-request concurrency: admission only, never unbounded wait.
-            // Handlers are currently serial; this bounds future parallel fan-out.
-            match s.concurrent.clone().try_acquire_owned() {
-                Ok(_permit) => {
-                    // Hold permit only for admission check; actual network
-                    // future holds its own lifetime via reqwest timeouts.
-                    // Dropping immediately keeps serial handlers unblocked
-                    // while still rejecting excess parallel fan-out.
-                    drop(_permit);
-                    Ok(())
-                }
-                Err(_) => Err(BudgetExceeded {
-                    code: BudgetCode::Concurrency,
-                    message: "request concurrency exhausted".to_owned(),
-                }),
-            }
-        })
-        .unwrap_or(Ok(()))
-}
-
 pub fn cancel_token() -> Option<CancellationToken> {
-    CURRENT.try_with(|s| s.cancel.clone()).ok()
+    current().map(|s| s.cancel.clone())
 }
 
 pub fn deadline_remaining() -> Option<Duration> {
-    CURRENT
-        .try_with(|s| s.deadline.saturating_duration_since(Instant::now()))
-        .ok()
+    current().map(|s| s.deadline.saturating_duration_since(Instant::now()))
 }
 
-/// Run `fut` inside one bounded request budget with process-wide admission.
-/// Queue wait counts toward the deadline: the deadline clock starts before
-/// the global permit is acquired, and acquisition uses a timeout, never an
-/// unbounded wait. No permits leak: the permit releases on scope exit even
-/// on failure or cancellation.
-pub async fn run_with_budget<F, T>(
+/// Bound a network operation, including a permit wait or response-body read.
+pub async fn within<F: Future>(fut: F) -> Result<F::Output, BudgetExceeded> {
+    let Some(state) = current() else {
+        return Ok(fut.await);
+    };
+    if state.cancel.is_cancelled() {
+        return Err(failure(BudgetCode::Cancelled, "request cancelled"));
+    }
+    let remaining = state.deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err(failure(BudgetCode::Deadline, "request deadline exceeded"));
+    }
+    tokio::select! {
+        biased;
+        _ = state.cancel.cancelled() => Err(failure(BudgetCode::Cancelled, "request cancelled")),
+        _ = tokio::time::sleep(remaining) => Err(failure(BudgetCode::Deadline, "request deadline exceeded")),
+        result = fut => Ok(result),
+    }
+}
+
+/// RAII guard held by the client until the HTTP attempt has ended, including
+/// the complete (bounded) response body. Dropping it releases both permits.
+pub struct AttemptPermit {
+    _global: OwnedSemaphorePermit,
+    _request: Option<OwnedSemaphorePermit>,
+    completed: Option<watch::Sender<usize>>,
+}
+
+impl Drop for AttemptPermit {
+    fn drop(&mut self) {
+        if let Some(sender) = &self.completed {
+            // Progress represents ended attempts, not successful operations.
+            sender.send_modify(|count| *count = count.saturating_add(1));
+        }
+    }
+}
+
+pub async fn acquire_attempt() -> Result<AttemptPermit, BudgetExceeded> {
+    let state = current();
+    let request = match &state {
+        Some(s) => Some(
+            within(s.concurrent.clone().acquire_owned())
+                .await?
+                .map_err(|_| failure(BudgetCode::Concurrency, "request admission closed"))?,
+        ),
+        None => None,
+    };
+    let global = within(global_http().clone().acquire_owned())
+        .await?
+        .map_err(|_| failure(BudgetCode::Concurrency, "HTTP admission closed"))?;
+    if let Some(s) = &state {
+        if s.cancel.is_cancelled() {
+            return Err(failure(BudgetCode::Cancelled, "request cancelled"));
+        }
+        if Instant::now() >= s.deadline {
+            return Err(failure(BudgetCode::Deadline, "request deadline exceeded"));
+        }
+        s.attempts
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+                (n < s.max_attempts).then_some(n + 1)
+            })
+            .map_err(|_| failure(BudgetCode::Attempts, "attempt budget exhausted"))?;
+    }
+    Ok(AttemptPermit {
+        _global: global,
+        _request: request,
+        completed: state.and_then(|s| s.completed.clone()),
+    })
+}
+
+pub async fn run_with_budget<F: Future>(
     max_attempts: usize,
     deadline: Duration,
     cancel: CancellationToken,
     max_concurrent: usize,
     fut: F,
-) -> Result<T, BudgetExceeded>
-where
-    F: std::future::Future<Output = T>,
-{
+) -> Result<F::Output, BudgetExceeded> {
+    run_with_budget_and_progress(max_attempts, deadline, cancel, max_concurrent, None, fut).await
+}
+
+/// Progress state is explicitly shared with the caller; never read task-local
+/// counters from a spawned task. The workflow and sender share one lifetime.
+pub async fn run_with_budget_and_progress<F: Future>(
+    max_attempts: usize,
+    deadline: Duration,
+    cancel: CancellationToken,
+    max_concurrent: usize,
+    completed: Option<watch::Sender<usize>>,
+    fut: F,
+) -> Result<F::Output, BudgetExceeded> {
     let state = Arc::new(BudgetState {
         max_attempts,
         deadline: Instant::now() + deadline,
@@ -133,59 +178,103 @@ where
         attempts: AtomicUsize::new(0),
         concurrent: Arc::new(Semaphore::new(max_concurrent.max(1))),
         info_cache: tokio::sync::OnceCell::new(),
+        completed,
     });
-    // Process-wide admission with deadline-aware timeout (not unbounded).
-    let wait = {
-        let now = Instant::now();
-        state.deadline.saturating_duration_since(now)
-    };
-    if cancel.is_cancelled() {
-        return Err(BudgetExceeded {
-            code: BudgetCode::Cancelled,
-            message: "request cancelled before admission".to_owned(),
-        });
-    }
-    let acquire = global_cap().clone().acquire_owned();
-    let permit_res: Result<OwnedSemaphorePermit, ()> = tokio::select! {
+    let _admission = CURRENT
+        .scope(
+            state.clone(),
+            within(global_workflows().clone().acquire_owned()),
+        )
+        .await?
+        .map_err(|_| failure(BudgetCode::Concurrency, "workflow admission closed"))?;
+    // Individual HTTP futures also observe this deadline, allowing joins
+    // to return completed sections rather than hanging on a slow read.
+    let remaining = state.deadline.saturating_duration_since(Instant::now());
+    let scoped = CURRENT.scope(state, fut);
+    tokio::select! {
         biased;
-        _ = cancel.cancelled() => Err(()),
-        res = acquire => res.map_err(|_| ()),
-        _ = tokio::time::sleep(wait) => Err(()),
-    };
-    let _global: OwnedSemaphorePermit = permit_res.map_err(|()| {
-        if cancel.is_cancelled() {
-            BudgetExceeded {
-                code: BudgetCode::Cancelled,
-                message: "request cancelled before admission".to_owned(),
-            }
-        } else {
-            BudgetExceeded {
-                code: BudgetCode::Deadline,
-                message: "queue wait exceeded deadline".to_owned(),
-            }
-        }
-    })?;
-    // Deadline may have elapsed while queued.
-    if Instant::now() >= state.deadline {
-        return Err(BudgetExceeded {
-            code: BudgetCode::Deadline,
-            message: "deadline exceeded in queue".to_owned(),
-        });
+        output = scoped => Ok(output),
+        _ = cancel.cancelled() => Err(failure(BudgetCode::Cancelled, "request cancelled")),
+        _ = tokio::time::sleep(remaining) => Err(failure(BudgetCode::Deadline, "request deadline exceeded")),
     }
-    Ok(CURRENT.scope(state, fut).await)
 }
 
-/// Cancel-aware sleep for retry backoff: stops immediately on cancellation
-/// instead of sleeping through an aborted request.
 pub async fn cancel_aware_sleep(delay: Duration) -> bool {
-    if let Some(ct) = cancel_token() {
-        tokio::select! {
-            biased;
-            _ = ct.cancelled() => false,
-            _ = tokio::time::sleep(delay) => true,
-        }
-    } else {
-        tokio::time::sleep(delay).await;
-        true
+    within(tokio::time::sleep(delay)).await.is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn attempt_permits_hold_until_drop_and_progress_counts_ends() {
+        let (sender, receiver) = watch::channel(0);
+        run_with_budget_and_progress(
+            3,
+            Duration::from_secs(2),
+            CancellationToken::new(),
+            1,
+            Some(sender),
+            async {
+                let first = acquire_attempt().await.unwrap();
+                assert_eq!(attempts_used(), 1);
+                assert_eq!(*receiver.borrow(), 0);
+                assert!(
+                    tokio::time::timeout(Duration::from_millis(20), acquire_attempt())
+                        .await
+                        .is_err()
+                );
+                drop(first);
+                assert_eq!(*receiver.borrow(), 1);
+                let second = acquire_attempt().await.unwrap();
+                drop(second);
+                let third = acquire_attempt().await.unwrap();
+                drop(third);
+                assert!(matches!(
+                    acquire_attempt().await,
+                    Err(BudgetExceeded {
+                        code: BudgetCode::Attempts,
+                        ..
+                    })
+                ));
+                assert_eq!(attempts_used(), 3);
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(*receiver.borrow(), 3);
+    }
+
+    #[tokio::test]
+    async fn cancellation_interrupts_an_active_wait() {
+        let cancel = CancellationToken::new();
+        let other = cancel.clone();
+        let output = run_with_budget(
+            1,
+            Duration::from_secs(2),
+            cancel,
+            1,
+            async move {
+                let permit = acquire_attempt().await.unwrap();
+                let (result, ()) = tokio::join!(within(std::future::pending::<()>()), async {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                    other.cancel();
+                });
+                drop(permit);
+                result
+            },
+        )
+        .await;
+        assert!(matches!(
+            output,
+            Ok(Err(BudgetExceeded {
+                code: BudgetCode::Cancelled,
+                ..
+            })) | Err(BudgetExceeded {
+                code: BudgetCode::Cancelled,
+                ..
+            })
+        ));
     }
 }

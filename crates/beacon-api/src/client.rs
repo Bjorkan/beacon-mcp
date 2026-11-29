@@ -385,7 +385,7 @@ impl BeaconClient {
 
     /// Only an enum of fixed public GET routes can reach this method; callers cannot supply a host or path.
     /// Every physical HTTP attempt (including retries) passes through the
-    /// request budget when one is active: cancel/deadline/attempt checks
+    /// request budget when one is active: lifetime permits and cancel/deadline/attempt checks
     /// happen before touching the network, and retry sleeps are
     /// cancellation-aware. Retry-After responses are never retried.
     pub async fn request(
@@ -396,20 +396,22 @@ impl BeaconClient {
     ) -> Result<Value, GatewayError> {
         let url = self.url(operation, id, query)?;
         for attempt in 0..2 {
-            if let Err(budget) = crate::budget::check_attempt() {
-                return Err(budget_error(budget));
-            }
-            let response = self
-                .http
-                .get(url.clone())
-                .timeout(if operation.expensive() {
-                    self.stats_timeout
-                } else {
-                    self.timeout
-                })
-                .header(reqwest::header::USER_AGENT, "beacon-mcp/3.0.0")
-                .send()
-                .await;
+            let permit = crate::budget::acquire_attempt()
+                .await
+                .map_err(budget_error)?;
+            let response = crate::budget::within(
+                self.http
+                    .get(url.clone())
+                    .timeout(if operation.expensive() {
+                        self.stats_timeout
+                    } else {
+                        self.timeout
+                    })
+                    .header(reqwest::header::USER_AGENT, "beacon-mcp/3.0.0")
+                    .send(),
+            )
+            .await
+            .map_err(budget_error)?;
             let response = match response {
                 Ok(response) => response,
                 Err(error) if error.is_timeout() => {
@@ -419,6 +421,7 @@ impl BeaconClient {
                     ));
                 }
                 Err(_) if attempt == 0 => {
+                    drop(permit);
                     if !crate::budget::cancel_aware_sleep(retry_delay()?).await {
                         return Err(GatewayError::new(
                             ErrorCode::DeadlineExceeded,
@@ -457,6 +460,7 @@ impl BeaconClient {
                 return Ok(body);
             }
             if attempt == 0 && [502, 503, 504].contains(&status.as_u16()) && retry_after.is_none() {
+                drop(permit);
                 if !crate::budget::cancel_aware_sleep(retry_delay()?).await {
                     return Err(GatewayError::new(
                         ErrorCode::DeadlineExceeded,
@@ -525,20 +529,22 @@ impl BeaconClient {
         }
         let url = self.url(operation, id, query)?;
         for attempt in 0..2 {
-            if let Err(budget) = crate::budget::check_attempt() {
-                return Err(budget_error(budget));
-            }
-            let response = self
-                .http
-                .get(url.clone())
-                .timeout(if operation.expensive() {
-                    self.stats_timeout
-                } else {
-                    self.timeout
-                })
-                .header(reqwest::header::USER_AGENT, "beacon-mcp/3.0.0")
-                .send()
-                .await;
+            let permit = crate::budget::acquire_attempt()
+                .await
+                .map_err(budget_error)?;
+            let response = crate::budget::within(
+                self.http
+                    .get(url.clone())
+                    .timeout(if operation.expensive() {
+                        self.stats_timeout
+                    } else {
+                        self.timeout
+                    })
+                    .header(reqwest::header::USER_AGENT, "beacon-mcp/3.0.0")
+                    .send(),
+            )
+            .await
+            .map_err(budget_error)?;
             let response = match response {
                 Ok(response) => response,
                 Err(error) if error.is_timeout() => {
@@ -548,6 +554,7 @@ impl BeaconClient {
                     ));
                 }
                 Err(_) if attempt == 0 => {
+                    drop(permit);
                     if !crate::budget::cancel_aware_sleep(retry_delay()?).await {
                         return Err(GatewayError::new(
                             ErrorCode::DeadlineExceeded,
@@ -575,6 +582,7 @@ impl BeaconClient {
             let body = serde_json::from_slice::<Value>(&read_bounded(response).await?)
                 .unwrap_or(Value::Null);
             if attempt == 0 && [502, 503, 504].contains(&status.as_u16()) && retry_after.is_none() {
+                drop(permit);
                 if !crate::budget::cancel_aware_sleep(retry_delay()?).await {
                     return Err(GatewayError::new(
                         ErrorCode::DeadlineExceeded,
@@ -651,9 +659,9 @@ async fn read_array_page(
     let mut quoted = false;
     let mut escaped = false;
     let mut consumed = 0usize;
-    while let Some(chunk) = response
-        .chunk()
+    while let Some(chunk) = crate::budget::within(response.chunk())
         .await
+        .map_err(budget_error)?
         .map_err(|_| GatewayError::new(ErrorCode::Unavailable, "Beacon response was interrupted"))?
     {
         if chunk.len() > MAX_BYTES - consumed {
@@ -768,9 +776,9 @@ async fn read_envelope_page(
     mut bytes: Vec<u8>,
     max_items: usize,
 ) -> Result<ArrayPage, GatewayError> {
-    while let Some(chunk) = response
-        .chunk()
+    while let Some(chunk) = crate::budget::within(response.chunk())
         .await
+        .map_err(budget_error)?
         .map_err(|_| GatewayError::new(ErrorCode::Unavailable, "Beacon response was interrupted"))?
     {
         if chunk.len() > MAX_BYTES - bytes.len() {
@@ -810,9 +818,9 @@ async fn read_bounded(mut response: reqwest::Response) -> Result<Vec<u8>, Gatewa
         ));
     }
     let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
+    while let Some(chunk) = crate::budget::within(response.chunk())
         .await
+        .map_err(budget_error)?
         .map_err(|_| GatewayError::new(ErrorCode::Unavailable, "Beacon response was interrupted"))?
     {
         if chunk.len() > MAX_BYTES - bytes.len() {
