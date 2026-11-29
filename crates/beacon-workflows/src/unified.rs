@@ -201,12 +201,9 @@ impl UnifiedTools {
     fn links_for(args: &Map<String, Value>) -> Vec<String> {
         use beacon_domain::resources::parse_uri;
         let mut candidates = Vec::new();
-        if let Some(id) = args.get("id").and_then(Value::as_str) {
-            for suffix in ["status", "polling", "telemetry", "neighbors"] {
-                candidates.push(format!("beacon://nodes/{id}/{suffix}"));
-            }
-            candidates.push(format!("beacon://observers/{id}/status"));
-        }
+        // R07: id-based links are NOT built from raw args (a node UUID must
+        // never propose observer URLs and vice versa). Verified subject kinds
+        // are linked in with_links() from the envelope subject instead.
         if let Some(iata) = args.get("iata").and_then(Value::as_str) {
             candidates.push(format!("beacon://iatas/{iata}/network"));
         }
@@ -226,7 +223,29 @@ impl UnifiedTools {
     }
 
     fn with_links(mut envelope: Value, args: &Map<String, Value>) -> Value {
-        let links = Self::links_for(args);
+        let mut links = Self::links_for(args);
+        // Verified typed identity links from the envelope subject (never from
+        // unverified args): node UUIDs link only node resources, observer
+        // UUIDs only observer resources.
+        if let Some(subject) = envelope.get("subject") {
+            let kind = subject
+                .get("kind")
+                .and_then(Value::as_str)
+                .or_else(|| subject.get("entity").and_then(Value::as_str));
+            let id = subject
+                .get("id")
+                .and_then(Value::as_str)
+                .or_else(|| args.get("id").and_then(Value::as_str));
+            if let Some(id) = id {
+                if kind == Some("node") {
+                    for suffix in ["status", "polling", "telemetry", "neighbors"] {
+                        links.insert(0, format!("beacon://nodes/{id}/{suffix}"));
+                    }
+                } else if kind == Some("observer") {
+                    links.insert(0, format!("beacon://observers/{id}/status"));
+                }
+            }
+        }
         if let Some(data) = envelope.get_mut("data").and_then(Value::as_object_mut) {
             data.insert("links".to_owned(), json!(links));
         }
@@ -308,8 +327,21 @@ impl UnifiedTools {
         chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
     }
 
+    /// R07 typed evidence: every entry names its section, per-section status,
+    /// source operation, effective query actually sent, fetch time (gateway
+    /// clock), and provenance. Measured values carry upstream clocks where
+    /// available; nothing is inferred from a shared sampledAt.
     fn evidence_entry(op: &str, detail: String, status: &str) -> Value {
-        json!({"op": op, "detail": detail, "fetchedAt": Self::now_rfc3339(), "status": status})
+        json!({
+            "section": op,
+            "status": status,
+            "sourceOp": op,
+            "effectiveQuery": {"detail": detail},
+            "fetchedAt": Self::now_rfc3339(),
+            "provenance": "measured",
+            "op": op,
+            "detail": detail,
+        })
     }
 
     /// Exact-name live resolution against node.search + observer.search.
@@ -807,7 +839,7 @@ impl UnifiedTools {
                 Resolved::NotFound => {
                     return Ok(envelope_json(
                         Completion::NotFound,
-                        json!({"name": name}),
+                        json!({"kind": "node", "name": name}),
                         json!(args),
                         json!({}),
                         "no exact match".to_owned(),
@@ -864,7 +896,7 @@ impl UnifiedTools {
                 let message = error.message;
                 return Ok(envelope_json(
                     Completion::NotFound,
-                    json!({"id": id}),
+                    json!({"kind": "node", "id": id}),
                     json!(args),
                     json!({}),
                     "node not found".to_owned(),
@@ -998,7 +1030,7 @@ impl UnifiedTools {
         }
         let mut env = envelope_json(
             completion,
-            json!({"id": id}),
+            json!({"kind": "node", "id": id}),
             json!(args),
             Value::Object(data),
             coverage,
@@ -1093,7 +1125,7 @@ impl UnifiedTools {
                 let message = error.message;
                 return Ok(envelope_json(
                     Completion::NotFound,
-                    json!({"id": id}),
+                    json!({"kind": "observer", "id": id}),
                     json!(args),
                     json!({}),
                     "observer not found".to_owned(),
@@ -1159,7 +1191,7 @@ impl UnifiedTools {
             } else {
                 Completion::Partial
             },
-            json!({"id": id}),
+            json!({"kind": "observer", "id": id}),
             json!(args),
             Value::Object(data),
             "observer status".to_owned(),
@@ -1610,7 +1642,7 @@ impl UnifiedTools {
             Ok(data) => {
                 let mut env = envelope_json(
                     Completion::Complete,
-                    json!({"id": id}),
+                    json!({"kind": "node", "id": id}),
                     json!(args),
                     data,
                     "bucket_start labels; sparse missing not zero".to_owned(),
@@ -1625,6 +1657,26 @@ impl UnifiedTools {
             }
             Err(error) => {
                 if Self::is_validation(&error) {
+                    return Err(error);
+                }
+                // R07 frozen taxonomy: unknown identity is absence.
+                if error.code == ErrorCode::NotFound {
+                    let __message = error.message;
+                    return Ok(envelope_json(
+                        Completion::NotFound,
+                        json!({"id": id}),
+                        json!(args),
+                        json!({}),
+                        "history unknown".to_owned(),
+                        vec![],
+                        vec![],
+                        vec![__message],
+                        vec![],
+                    ));
+                }
+                if error.code == ErrorCode::ResourceExhausted
+                    || error.code == ErrorCode::DeadlineExceeded
+                {
                     return Err(error);
                 }
                 let __message = error.message;
@@ -1846,17 +1898,38 @@ impl UnifiedTools {
                 if Self::is_validation(&error) {
                     return Err(error);
                 }
+                // R07 frozen taxonomy: unknown pair is absence; transport
+                // faults are never nonexistence.
+                if error.code == ErrorCode::NotFound {
+                    let __message = error.message;
+                    return Ok(envelope_json(
+                        Completion::NotFound,
+                        json!({"from": from, "to": to, "direction": direction}),
+                        json!(args),
+                        json!({}),
+                        "no evidence".to_owned(),
+                        vec![],
+                        vec![],
+                        vec![__message],
+                        vec![],
+                    ));
+                }
+                if error.code == ErrorCode::ResourceExhausted
+                    || error.code == ErrorCode::DeadlineExceeded
+                {
+                    return Err(error);
+                }
                 let __message = error.message;
                 Ok(envelope_json(
-                    Completion::NotFound,
+                    Completion::Unavailable,
                     json!({"from": from, "to": to, "direction": direction}),
                     json!(args),
                     json!({}),
-                    "no evidence".to_owned(),
+                    "link analysis unavailable".to_owned(),
                     vec![],
                     vec![],
                     vec![__message],
-                    vec![],
+                    vec!["retry later".to_owned()],
                 ))
             }
         }

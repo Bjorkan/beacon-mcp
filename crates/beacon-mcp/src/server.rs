@@ -867,7 +867,7 @@ impl ServerHandler for BeaconServer {
         if let Some(handle) = progress_handle {
             handle.abort();
         }
-        let (result, code) = match outcome {
+        let (mut result, code) = match outcome {
             Ok(Ok(value)) => (crate::result::success(value), None),
             Ok(Err(error))
                 if error.code == beacon_api::client::ErrorCode::InvalidArgument
@@ -918,6 +918,45 @@ impl ServerHandler for BeaconServer {
                 (crate::result::error(error), Some(code))
             }
         };
+        // R07: typed wire resource links for verified identities. The unified
+        // envelope carries data.links (compat strings, now typed by verified
+        // subject kind). Only URIs that read_resource actually serves become
+        // wire resource_link blocks; nothing is invented from unverified args.
+        if code.is_none() {
+            let links: Vec<String> = result
+                .structured_content
+                .as_ref()
+                .and_then(|v| v.get("data"))
+                .and_then(|d| d.get("links"))
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            for uri in links.iter().take(8) {
+                if beacon_domain::resources::parse_uri(uri).is_none() {
+                    continue;
+                }
+                let name = uri
+                    .strip_prefix("beacon://")
+                    .unwrap_or(uri)
+                    .replace('/', "-");
+                let mut link = rmcp::model::Resource::new(uri.clone(), name.clone());
+                link.title = Some(name);
+                link.mime_type = if uri.starts_with("ui://") {
+                    Some("text/html;profile=mcp-app".to_owned())
+                } else {
+                    Some("application/json".to_owned())
+                };
+                result
+                    .content
+                    .push(rmcp::model::ContentBlock::ResourceLink(link));
+            }
+        }
         crate::metrics::record(&metric_key, started.elapsed(), code);
         Ok(result.into())
     }
