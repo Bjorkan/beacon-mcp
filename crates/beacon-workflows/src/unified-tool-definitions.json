@@ -308,11 +308,17 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
         }
       },
-      "required": [
-        "id"
-      ]
+      "required": []
     },
     "outputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -418,11 +424,17 @@
             "168h",
             "720h"
           ]
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
         }
       },
-      "required": [
-        "id"
-      ]
+      "required": []
     },
     "outputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

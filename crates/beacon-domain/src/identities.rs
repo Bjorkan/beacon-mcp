@@ -24,11 +24,19 @@ impl NodeId {
     pub fn parse(text: &str) -> Option<Self> {
         valid_uuid(text).map(Self)
     }
+
+    pub fn as_uuid(&self) -> Uuid {
+        self.0
+    }
 }
 
 impl ObserverId {
     pub fn parse(text: &str) -> Option<Self> {
         valid_uuid(text).map(Self)
+    }
+
+    pub fn as_uuid(&self) -> Uuid {
+        self.0
     }
 }
 

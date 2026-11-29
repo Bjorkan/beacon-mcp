@@ -137,17 +137,17 @@ async fn r04_deferred_modes_are_explicit_unsupported() {
         json!("Unsupported"),
         "{body}"
     );
-    // history non-nodeTelemetry stub.
+    // history sources wired in R05 (was Unsupported stub in R04).
     let body2 = tool_call(
         &client,
         &root,
         "beacon_history",
-        json!({"id": "123e4567-e89b-42d3-a456-426614174000", "source": "series", "range": "24h"}),
+        json!({"id": "123e4567-e89b-42d3-a456-426614174000", "source": "nodeActivity", "range": "24h"}),
     )
     .await;
     assert_eq!(
         body2["result"]["structuredContent"]["status"],
-        json!("Unsupported"),
+        json!("Complete"),
         "{body2}"
     );
     // routes search stub.
