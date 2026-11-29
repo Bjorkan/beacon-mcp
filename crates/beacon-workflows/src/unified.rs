@@ -1174,23 +1174,10 @@ impl UnifiedTools {
 
     async fn network_status(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         let context = self.context_for(args);
-        // R04: area selectors are required (schema oneOf) and forwarded;
-        // scope-filtered coverage is deferred to R06 (explicit Unsupported,
-        // never silent global). No argless global success.
-        if args.get("scope").is_some() {
-            return Ok(envelope_json(
-                Completion::Unsupported,
-                json!(args),
-                json!(args),
-                json!({}),
-                "scope-filtered coverage is not implemented in R04 (tracked blocker until R06)"
-                    .to_owned(),
-                vec![],
-                vec!["scope coverage deferred".to_owned()],
-                vec![],
-                vec!["beacon_explore: stats.overview with area".to_owned()],
-            ));
-        }
+        // R06: area selectors are required (schema oneOf) and forwarded.
+        // A scope filter joins overview with scope stats; both reads are
+        // explicit, never a silent global. No argless global success.
+        let scope = args.get("scope").cloned();
         let mut map = Map::new();
         if let Some(iata) = args.get("iata").and_then(Value::as_str) {
             map.insert("iatas".to_owned(), json!([iata.to_ascii_uppercase()]));
@@ -1215,18 +1202,79 @@ impl UnifiedTools {
                 .execute("beacon_get_network_overview", Some(map)),
         )
         .await;
+        // Optional scope join: second explicit read, merged with provenance.
+        #[allow(clippy::type_complexity)]
+        let scoped: Option<(String, Result<Value, (SectionStatus, String)>)> =
+            if let Some(scope_value) = scope.clone() {
+                let Some(scope_name) = scope_value.as_str().map(str::to_owned) else {
+                    return Err(invalid("invalid scope"));
+                };
+                let mut smap = Map::new();
+                for key in ["iatas", "region", "regionId", "iata"] {
+                    if let Some(value) = args.get(key) {
+                        smap.insert(key.to_owned(), value.clone());
+                    }
+                }
+                Some((
+                    scope_name,
+                    Self::call_mapped(
+                        &context,
+                        self.extra.execute("beacon_get_scope_stats", Some(smap)),
+                    )
+                    .await,
+                ))
+            } else {
+                None
+            };
         match overview {
-            Ok(data) => Ok(envelope_json(
-                Completion::Complete,
-                json!({}),
-                json!(args),
-                data,
-                "most recent rolled 24h; not synchronized across regions".to_owned(),
-                vec!["stats.overview".to_owned()],
-                vec![],
-                vec![],
-                vec![],
-            )),
+            Ok(data) => {
+                let mut sources = vec!["stats.overview".to_owned()];
+                let mut warnings = Vec::new();
+                let mut doc = match data {
+                    Value::Object(m) => m,
+                    other => {
+                        let mut m = Map::new();
+                        m.insert("overview".to_owned(), other);
+                        m
+                    }
+                };
+                let mut evidence = vec![Self::evidence_entry(
+                    "stats.overview",
+                    "stats/overview".to_owned(),
+                    "measured",
+                )];
+                if let Some((scope_name, result)) = scoped {
+                    sources.push("stats.scope_stats".to_owned());
+                    match result {
+                        Ok(value) => {
+                            evidence.push(Self::evidence_entry(
+                                "stats.scope_stats",
+                                format!("stats/scope:{scope_name}"),
+                                "measured",
+                            ));
+                            doc.insert("scopeStats".to_owned(), value);
+                        }
+                        Err((_, message)) => warnings.push(format!("scopeStats: {message}")),
+                    }
+                }
+                let mut env = envelope_json(
+                    if warnings.is_empty() {
+                        Completion::Complete
+                    } else {
+                        Completion::Partial
+                    },
+                    json!({}),
+                    json!(args),
+                    Value::Object(doc),
+                    "most recent rolled 24h; not synchronized across regions; scope names case-sensitive".to_owned(),
+                    sources,
+                    vec![],
+                    warnings,
+                    vec![],
+                );
+                env["evidence"] = Value::Array(evidence);
+                Ok(env)
+            }
             Err(error) => {
                 if Self::is_validation(&error) {
                     return Err(error);
@@ -1597,34 +1645,75 @@ impl UnifiedTools {
 
     async fn analyze_network(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         let context = self.context_for(args);
-        // R04: mode is explicit; only topNodes is wired. All other modes fail
-        // explicitly instead of silently returning global top-nodes. Area
-        // filters are forwarded when present (no silent global mislabel).
+        // R06: every advertised mode is wired to its legacy adapter; area and
+        // windows are forwarded, never silently widened. Series uses explicit
+        // whole-hour windows with ~90d retention (surfaced in coverage).
         let mode = args
             .get("mode")
             .and_then(Value::as_str)
             .unwrap_or("topNodes");
-        if mode != "topNodes" {
-            return Ok(envelope_json(
-                Completion::Unsupported,
-                json!(args),
-                json!(args),
-                json!({}),
-                format!(
-                    "analyze_network mode {mode} is not implemented in R04 (tracked blocker until R06)"
-                ),
-                vec![],
-                vec![format!("{mode} deferred")],
-                vec![],
-                vec!["beacon_explore with stats operation".to_owned()],
-            ));
-        }
+        let (tool, op_label, coverage) = match mode {
+            "topNodes" => (
+                "beacon_get_top_nodes",
+                "stats.top_nodes",
+                "ranked by observation count (counts != observations)",
+            ),
+            "topObservers" => (
+                "beacon_get_top_observers",
+                "stats.top_observers",
+                "ranked observers by observation count",
+            ),
+            "topTalkers" => (
+                "beacon_get_top_talkers",
+                "stats.top_talkers",
+                "ranked talkers; payload type share, not identity",
+            ),
+            "series" => (
+                "beacon_get_network_series",
+                "stats.series",
+                "whole-hour buckets; ~90d retention; partial hours never filled",
+            ),
+            "signal" => (
+                "beacon_get_signal_stats",
+                "stats.signal",
+                "signal distribution; observer-clock spans",
+            ),
+            "path" => (
+                "beacon_get_path_stats",
+                "stats.path",
+                "path statistics; segments, not full routes",
+            ),
+            "scopeStats" => (
+                "beacon_get_scope_stats",
+                "stats.scope_stats",
+                "per-scope counts; scope names case-sensitive",
+            ),
+            "payload" => (
+                "beacon_get_payload_breakdown",
+                "stats.payload",
+                "payload-type breakdown; type shares, not delivery",
+            ),
+            _ => {
+                return Ok(envelope_json(
+                    Completion::Unsupported,
+                    json!(args),
+                    json!(args),
+                    json!({}),
+                    format!("analyze_network mode {mode} is not a supported mode"),
+                    vec![],
+                    vec![format!("{mode} unknown")],
+                    vec![],
+                    vec!["beacon_explore with stats operation".to_owned()],
+                ));
+            }
+        };
+        Self::check_time_window(args)?;
         let mut map = Map::new();
         map.insert(
             "limit".to_owned(),
             args.get("limit").cloned().unwrap_or(json!(20)),
         );
-        for key in ["iatas", "region", "regionId"] {
+        for key in ["iatas", "region", "regionId", "since", "until"] {
             if let Some(value) = args.get(key) {
                 map.insert(key.to_owned(), value.clone());
             }
@@ -1632,23 +1721,34 @@ impl UnifiedTools {
         if let Some(iata) = args.get("iata").and_then(Value::as_str) {
             map.insert("iatas".to_owned(), json!([iata.to_ascii_uppercase()]));
         }
-        match Self::call_counted(
-            &context,
-            self.extra.execute("beacon_get_top_nodes", Some(map)),
-        )
-        .await
-        {
-            Ok(data) => Ok(envelope_json(
-                Completion::Complete,
-                json!({}),
-                json!(args),
-                data,
-                "ranked by observation count (counts != observations)".to_owned(),
-                vec!["stats.top_nodes".to_owned()],
-                vec![],
-                vec![],
-                vec![],
-            )),
+        if let Some(interval) = args.get("interval") {
+            map.insert("interval".to_owned(), interval.clone());
+        }
+        let result = if tool == "beacon_get_network_series" {
+            Self::call_counted(&context, self.analytics.execute(tool, Some(map))).await
+        } else {
+            Self::call_counted(&context, self.extra.execute(tool, Some(map))).await
+        };
+        match result {
+            Ok(data) => {
+                let mut env = envelope_json(
+                    Completion::Complete,
+                    json!({}),
+                    json!(args),
+                    data,
+                    coverage.to_owned(),
+                    vec![op_label.to_owned()],
+                    vec![],
+                    vec![],
+                    vec![],
+                );
+                env["evidence"] = json!([Self::evidence_entry(
+                    op_label,
+                    "stats".to_owned(),
+                    "measured"
+                )]);
+                Ok(env)
+            }
             Err(error) => {
                 if Self::is_validation(&error) {
                     return Err(error);
@@ -1670,39 +1770,239 @@ impl UnifiedTools {
     }
 
     async fn analyze_link(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
-        // R04: single-hash contract removed (was always rejected pre-upstream).
-        // Pair/hop modes are deferred to R06 with explicit Unsupported.
-        // Use beacon_explore route.search with explicit from/to until then.
-        Ok(envelope_json(
-            Completion::Unsupported,
-            json!(args),
-            json!(args),
-            json!({}),
-            "analyze_link pair/hop modes arrive in R06; single-hash mode removed (use beacon_explore route.search with explicit from/to)".to_owned(),
-            vec![],
-            vec!["link analysis deferred".to_owned()],
-            vec![],
-            vec!["beacon_explore: route.search with from/to".to_owned()],
-        ))
+        // R06: explicit from/to hop hashes (exact stored widths 2/4/6 hex chars,
+        // collisions ambiguous). Direction reverses the pair observably; no
+        // invented endpoints. Segments are trimmed to the span, never full
+        // routes; an advert never proves a bidirectional link.
+        let context = self.context_for(args);
+        let from = args.get("from").and_then(Value::as_str);
+        let to = args.get("to").and_then(Value::as_str);
+        let (Some(from), Some(to)) = (from, to) else {
+            return Err(invalid(
+                "from and to hop hashes are required (single-hash mode removed)",
+            ));
+        };
+        fn hop(text: &str) -> bool {
+            (text.len() == 2 || text.len() == 4 || text.len() == 6)
+                && text.bytes().all(|b| b.is_ascii_hexdigit())
+        }
+        if !hop(from) || !hop(to) {
+            return Err(invalid(
+                "hop hash must be 1-3 bytes of hex (2, 4 or 6 chars)",
+            ));
+        }
+        let direction = args
+            .get("direction")
+            .and_then(Value::as_str)
+            .unwrap_or("either");
+        if !["out", "in", "either"].contains(&direction) {
+            return Err(invalid("invalid direction"));
+        }
+        // Direction "in" observes the reversed pair; the effective query keeps
+        // both spellings so reversed evidence is distinguishable.
+        let (eff_from, eff_to) = if direction == "in" {
+            (to, from)
+        } else {
+            (from, to)
+        };
+        let mut map = Map::new();
+        map.insert("from".to_owned(), json!(eff_from.to_ascii_lowercase()));
+        map.insert("to".to_owned(), json!(eff_to.to_ascii_lowercase()));
+        map.insert(
+            "limit".to_owned(),
+            args.get("limit").cloned().unwrap_or(json!(20)),
+        );
+        for key in ["iata", "iatas"] {
+            if let Some(value) = args.get(key) {
+                map.insert(key.to_owned(), value.clone());
+            }
+        }
+        match Self::call_counted(
+            &context,
+            self.routing.execute("beacon_search_routes", Some(map)),
+        )
+        .await
+        {
+            Ok(data) => {
+                let mut env = envelope_json(
+                    Completion::Complete,
+                    json!({"from": from, "to": to, "direction": direction}),
+                    json!(args),
+                    data,
+                    "segments trimmed to from->to span; collisions ambiguous; advert does not prove bidirectional link".to_owned(),
+                    vec!["route.search".to_owned()],
+                    vec!["short hashes collide".to_owned()],
+                    vec![],
+                    vec![],
+                );
+                env["evidence"] = json!([Self::evidence_entry(
+                    "route.search",
+                    format!("routes/search from={eff_from} to={eff_to}"),
+                    "measured"
+                )]);
+                Ok(env)
+            }
+            Err(error) => {
+                if Self::is_validation(&error) {
+                    return Err(error);
+                }
+                let __message = error.message;
+                Ok(envelope_json(
+                    Completion::NotFound,
+                    json!({"from": from, "to": to, "direction": direction}),
+                    json!(args),
+                    json!({}),
+                    "no evidence".to_owned(),
+                    vec![],
+                    vec![],
+                    vec![__message],
+                    vec![],
+                ))
+            }
+        }
     }
 
     async fn routes(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         let context = self.context_for(args);
-        // R04: mode explicit; list + observations wired, search/trace deferred.
-        if let Some(mode) = args.get("mode").and_then(Value::as_str)
-            && (mode == "search" || mode == "trace")
+        // R06: list/search/trace/observations all wired. Search needs explicit
+        // from+to; trace needs an 8-hex tag; observations need the composite
+        // iata:pathKey identity with the exact cursor reused verbatim.
+        if args.get("mode").and_then(Value::as_str) == Some("search")
+            || (args.get("mode").is_none()
+                && args.get("from").is_some()
+                && args.get("to").is_some())
         {
-            return Ok(envelope_json(
-                Completion::Unsupported,
-                json!(args),
-                json!(args),
-                json!({}),
-                format!("routes mode {mode} arrives in R06 (tracked blocker)"),
-                vec![],
-                vec![format!("{mode} deferred")],
-                vec![],
-                vec!["beacon_explore: route.search / trace.get".to_owned()],
-            ));
+            let mut map = Map::new();
+            for key in ["from", "to", "iata", "iatas", "limit"] {
+                if let Some(value) = args.get(key) {
+                    map.insert(key.to_owned(), value.clone());
+                }
+            }
+            if !map.contains_key("limit") {
+                map.insert("limit".to_owned(), json!(20));
+            }
+            return match Self::call_counted(
+                &context,
+                self.routing.execute("beacon_search_routes", Some(map)),
+            )
+            .await
+            {
+                Ok(data) => {
+                    let mut env = envelope_json(
+                        Completion::Complete,
+                        json!(args),
+                        json!(args),
+                        data,
+                        "segments trimmed to span; collisions ambiguous".to_owned(),
+                        vec!["route.search".to_owned()],
+                        vec![],
+                        vec![],
+                        vec![],
+                    );
+                    env["evidence"] = json!([Self::evidence_entry(
+                        "route.search",
+                        "routes/search".to_owned(),
+                        "measured"
+                    )]);
+                    Ok(env)
+                }
+                Err(error) => {
+                    if Self::is_validation(&error) {
+                        return Err(error);
+                    }
+                    let __message = error.message;
+                    Ok(envelope_json(
+                        Completion::Unavailable,
+                        json!(args),
+                        json!(args),
+                        json!({}),
+                        "routes unavailable".to_owned(),
+                        vec![],
+                        vec![],
+                        vec![__message],
+                        vec![],
+                    ))
+                }
+            };
+        }
+        if args.get("mode").and_then(Value::as_str) == Some("trace")
+            || (args.get("mode").is_none() && args.get("tag").is_some())
+        {
+            let Some(tag) = args.get("tag").and_then(Value::as_str) else {
+                return Err(invalid("tag is required for trace mode"));
+            };
+            let mut map = Map::new();
+            map.insert("tag".to_owned(), json!(tag));
+            return match Self::call_counted(
+                &context,
+                self.routing.execute("beacon_get_trace", Some(map)),
+            )
+            .await
+            {
+                Ok(data) => {
+                    if !data.is_object() {
+                        return Ok(envelope_json(
+                            Completion::Unavailable,
+                            json!({"tag": tag}),
+                            json!(args),
+                            json!({}),
+                            "invalid upstream trace shape".to_owned(),
+                            vec![],
+                            vec![],
+                            vec!["unexpected trace shape".to_owned()],
+                            vec![],
+                        ));
+                    }
+                    let mut env = envelope_json(
+                        Completion::Complete,
+                        json!({"tag": tag}),
+                        json!(args),
+                        data,
+                        "trace retained evidence; byte-match is not delivery".to_owned(),
+                        vec!["trace.get".to_owned()],
+                        vec![],
+                        vec![],
+                        vec![],
+                    );
+                    env["evidence"] = json!([Self::evidence_entry(
+                        "trace.get",
+                        format!("traces/{tag}"),
+                        "measured"
+                    )]);
+                    Ok(env)
+                }
+                Err(error) => {
+                    if Self::is_validation(&error) {
+                        return Err(error);
+                    }
+                    if error.code == ErrorCode::NotFound {
+                        let __message = error.message;
+                        return Ok(envelope_json(
+                            Completion::NotFound,
+                            json!({"tag": tag}),
+                            json!(args),
+                            json!({}),
+                            "trace unknown".to_owned(),
+                            vec![],
+                            vec![],
+                            vec![__message],
+                            vec![],
+                        ));
+                    }
+                    let __message = error.message;
+                    Ok(envelope_json(
+                        Completion::Unavailable,
+                        json!({"tag": tag}),
+                        json!(args),
+                        json!({}),
+                        "trace unavailable".to_owned(),
+                        vec![],
+                        vec![],
+                        vec![__message],
+                        vec![],
+                    ))
+                }
+            };
         }
         if let (Some(iata), Some(path_key)) = (
             args.get("iata").and_then(Value::as_str),
@@ -1731,13 +2031,27 @@ impl UnifiedTools {
                     if Self::is_validation(&error) {
                         return Err(error);
                     }
+                    if error.code == ErrorCode::NotFound {
+                        let __message = error.message;
+                        return Ok(envelope_json(
+                            Completion::NotFound,
+                            json!({"iata": iata}),
+                            json!(args),
+                            json!({}),
+                            "route unknown".to_owned(),
+                            vec![],
+                            vec![],
+                            vec![__message],
+                            vec![],
+                        ));
+                    }
                     let __message = error.message;
                     Ok(envelope_json(
-                        Completion::NotFound,
+                        Completion::Unavailable,
                         json!({"iata": iata}),
                         json!(args),
                         json!({}),
-                        "route unknown".to_owned(),
+                        "route observations unavailable".to_owned(),
                         vec![],
                         vec![],
                         vec![__message],
@@ -1791,23 +2105,213 @@ impl UnifiedTools {
 
     async fn compare(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         let context = self.context_for(args);
-        // R04: regions wired; node/observer modes deferred with explicit Unsupported.
-        if args.get("nodeA").is_some()
-            || args.get("nodeB").is_some()
-            || args.get("observerA").is_some()
-            || args.get("observerB").is_some()
-        {
-            return Ok(envelope_json(
-                Completion::Unsupported,
+        // R06: regions compare independent snapshots; observers use the
+        // comparable [since,until) observer-comparison endpoint when a window
+        // is given, else dual telemetry; nodes compare dual telemetry
+        // side-by-side with explicit windows. No cross-type substitution.
+        Self::check_time_window(args)?;
+        if let (Some(node_a), Some(node_b)) = (
+            args.get("nodeA").and_then(Value::as_str),
+            args.get("nodeB").and_then(Value::as_str),
+        ) {
+            if NodeId::parse(node_a).is_none() || NodeId::parse(node_b).is_none() {
+                return Err(invalid("invalid node UUID"));
+            }
+            let range = args.get("range").cloned().unwrap_or(json!("24h"));
+            let build = |id: &str| {
+                let mut map = Map::new();
+                map.insert("id".to_owned(), json!(id));
+                map.insert("range".to_owned(), range.clone());
+                map
+            };
+            let (left, right) = tokio::join!(
+                Self::call_mapped(
+                    &context,
+                    self.extra
+                        .execute("beacon_get_node_telemetry", Some(build(node_a)))
+                ),
+                Self::call_mapped(
+                    &context,
+                    self.extra
+                        .execute("beacon_get_node_telemetry", Some(build(node_b)))
+                ),
+            );
+            let mut data = Map::new();
+            let mut warnings = Vec::new();
+            let mut evidence = Vec::new();
+            for (label, id, result) in [("nodeA", node_a, left), ("nodeB", node_b, right)] {
+                match result {
+                    Ok(value) => {
+                        evidence.push(Self::evidence_entry(
+                            "node.telemetry",
+                            format!("nodes/{id}"),
+                            "measured",
+                        ));
+                        data.insert(label.to_owned(), value);
+                    }
+                    Err((_, message)) => warnings.push(format!("{label}: {message}")),
+                }
+            }
+            if data.is_empty() {
+                let mut env = envelope_json(
+                    Completion::Unavailable,
+                    json!({"nodeA": node_a, "nodeB": node_b}),
+                    json!(args),
+                    json!({}),
+                    "comparison unavailable".to_owned(),
+                    vec!["node.telemetry".to_owned()],
+                    vec!["comparable windows required".to_owned()],
+                    warnings,
+                    vec![],
+                );
+                env["evidence"] = Value::Array(evidence);
+                return Ok(env);
+            }
+            let mut env = envelope_json(
+                if warnings.is_empty() {
+                    Completion::Complete
+                } else {
+                    Completion::Partial
+                },
+                json!({"nodeA": node_a, "nodeB": node_b}),
                 json!(args),
+                Value::Object(data),
+                "side-by-side telemetry; independent snapshots, compare explicit windows only"
+                    .to_owned(),
+                vec!["node.telemetry".to_owned()],
+                vec!["counterSpanSecs spans differ; do not subtract across nodes".to_owned()],
+                warnings,
+                vec![],
+            );
+            env["evidence"] = Value::Array(evidence);
+            return Ok(env);
+        }
+        if let (Some(obs_a), Some(obs_b)) = (
+            args.get("observerA").and_then(Value::as_str),
+            args.get("observerB").and_then(Value::as_str),
+        ) {
+            if ObserverId::parse(obs_a).is_none() || ObserverId::parse(obs_b).is_none() {
+                return Err(invalid("invalid observer UUID"));
+            }
+            if args.get("since").is_some() && args.get("until").is_some() {
+                let mut map = Map::new();
+                for key in ["since", "until", "iatas", "region", "regionId", "iata"] {
+                    if let Some(value) = args.get(key) {
+                        map.insert(key.to_owned(), value.clone());
+                    }
+                }
+                map.insert("observerA".to_owned(), json!(obs_a));
+                map.insert("observerB".to_owned(), json!(obs_b));
+                return match Self::call_counted(
+                    &context,
+                    self.analytics
+                        .execute("beacon_compare_observers", Some(map)),
+                )
+                .await
+                {
+                    Ok(data) => {
+                        let mut env = envelope_json(
+                            Completion::Complete,
+                            json!({"observerA": obs_a, "observerB": obs_b}),
+                            json!(args),
+                            data,
+                            "comparable [since,until) windows; union of observations".to_owned(),
+                            vec!["stats.observer_comparison".to_owned()],
+                            vec![],
+                            vec![],
+                            vec![],
+                        );
+                        env["evidence"] = json!([Self::evidence_entry(
+                            "stats.observer_comparison",
+                            "stats/observer-comparison".to_owned(),
+                            "measured"
+                        )]);
+                        Ok(env)
+                    }
+                    Err(error) => {
+                        if Self::is_validation(&error) {
+                            return Err(error);
+                        }
+                        let __message = error.message;
+                        Ok(envelope_json(
+                            Completion::Unavailable,
+                            json!({"observerA": obs_a, "observerB": obs_b}),
+                            json!(args),
+                            json!({}),
+                            "comparison unavailable".to_owned(),
+                            vec![],
+                            vec![],
+                            vec![__message],
+                            vec![],
+                        ))
+                    }
+                };
+            }
+            let range = args.get("range").cloned().unwrap_or(json!("24h"));
+            let build = |id: &str| {
+                let mut map = Map::new();
+                map.insert("id".to_owned(), json!(id));
+                map.insert("range".to_owned(), range.clone());
+                map
+            };
+            let (left, right) = tokio::join!(
+                Self::call_mapped(
+                    &context,
+                    self.extra
+                        .execute("beacon_get_observer_telemetry", Some(build(obs_a)))
+                ),
+                Self::call_mapped(
+                    &context,
+                    self.extra
+                        .execute("beacon_get_observer_telemetry", Some(build(obs_b)))
+                ),
+            );
+            let mut data = Map::new();
+            let mut warnings = Vec::new();
+            let mut evidence = Vec::new();
+            for (label, id, result) in [("observerA", obs_a, left), ("observerB", obs_b, right)] {
+                match result {
+                    Ok(value) => {
+                        evidence.push(Self::evidence_entry(
+                            "observer.telemetry",
+                            format!("observers/{id}"),
+                            "measured",
+                        ));
+                        data.insert(label.to_owned(), value);
+                    }
+                    Err((_, message)) => warnings.push(format!("{label}: {message}")),
+                }
+            }
+            if data.is_empty() {
+                return Ok(envelope_json(
+                    Completion::Unavailable,
+                    json!({"observerA": obs_a, "observerB": obs_b}),
+                    json!(args),
+                    json!({}),
+                    "comparison unavailable".to_owned(),
+                    vec!["observer.telemetry".to_owned()],
+                    vec!["comparable windows required".to_owned()],
+                    warnings,
+                    vec![],
+                ));
+            }
+            let mut env = envelope_json(
+                if warnings.is_empty() {
+                    Completion::Complete
+                } else {
+                    Completion::Partial
+                },
+                json!({"observerA": obs_a, "observerB": obs_b}),
                 json!(args),
-                json!({}),
-                "node/observer comparison arrives in R06 (tracked blocker)".to_owned(),
+                Value::Object(data),
+                "side-by-side telemetry; explicit windows only".to_owned(),
+                vec!["observer.telemetry".to_owned()],
                 vec![],
-                vec!["entity comparison deferred".to_owned()],
+                warnings,
                 vec![],
-                vec!["beacon_explore: stats.observer_comparison".to_owned()],
-            ));
+            );
+            env["evidence"] = Value::Array(evidence);
+            return Ok(env);
         }
         // Preserve both old composites: region comparison (overview x2) and observer comparison.
         if let (Some(a), Some(b)) = (
@@ -1856,16 +2360,20 @@ impl UnifiedTools {
         }
     }
 
+    /// R06: parse bounds to instants and compare the instants, never the raw
+    /// strings. Equal bounds are rejected (windows are half-open `[since,until)`
+    /// or exclusive on at least one end per endpoint; a zero-width window is
+    /// never widened silently.
     fn check_time_window(args: &Map<String, Value>) -> Result<(), GatewayError> {
         if let (Some(since), Some(until)) = (
             args.get("since").and_then(Value::as_str),
             args.get("until").and_then(Value::as_str),
         ) {
-            crate::packet_tools::timestamp(since)
+            let start = crate::packet_tools::timestamp(since)
                 .map_err(|_| invalid("invalid UTC calendar date"))?;
-            crate::packet_tools::timestamp(until)
+            let end = crate::packet_tools::timestamp(until)
                 .map_err(|_| invalid("invalid UTC calendar date"))?;
-            if since > until {
+            if start >= end {
                 return Err(invalid("since must be before until"));
             }
         } else {
@@ -1891,32 +2399,74 @@ impl UnifiedTools {
             )
             .await
             {
-                Ok(data) => Ok(envelope_json(
-                    Completion::Complete,
-                    json!({"hash": hash}),
-                    json!(args),
-                    data,
-                    "server times vs observer heardAt".to_owned(),
-                    vec!["packet.get".to_owned()],
-                    vec![],
-                    vec![],
-                    vec![],
-                )),
+                Ok(data) => {
+                    if !data.is_object() {
+                        return Ok(envelope_json(
+                            Completion::Unavailable,
+                            json!({"hash": hash}),
+                            json!(args),
+                            json!({}),
+                            "invalid upstream packet shape".to_owned(),
+                            vec![],
+                            vec![],
+                            vec!["unexpected packet shape".to_owned()],
+                            vec![],
+                        ));
+                    }
+                    let mut env = envelope_json(
+                        Completion::Complete,
+                        json!({"hash": hash}),
+                        json!(args),
+                        data,
+                        "server times vs observer heardAt".to_owned(),
+                        vec!["packet.get".to_owned()],
+                        vec![],
+                        vec![],
+                        vec![],
+                    );
+                    env["evidence"] = json!([Self::evidence_entry(
+                        "packet.get",
+                        format!("packets/{hash}"),
+                        "measured"
+                    )]);
+                    Ok(env)
+                }
                 Err(error) => {
                     if Self::is_validation(&error) {
                         return Err(error);
                     }
+                    // R06: 404 is absence; rate-limit/5xx are transport states,
+                    // never nonexistence. Valid empty searches stay successful.
+                    if error.code == ErrorCode::NotFound {
+                        let __message = error.message;
+                        return Ok(envelope_json(
+                            Completion::NotFound,
+                            json!({"hash": hash}),
+                            json!(args),
+                            json!({}),
+                            "packet unknown".to_owned(),
+                            vec![],
+                            vec![],
+                            vec![__message],
+                            vec![],
+                        ));
+                    }
+                    if error.code == ErrorCode::ResourceExhausted
+                        || error.code == ErrorCode::DeadlineExceeded
+                    {
+                        return Err(error);
+                    }
                     let __message = error.message;
                     Ok(envelope_json(
-                        Completion::NotFound,
+                        Completion::Unavailable,
                         json!({"hash": hash}),
                         json!(args),
                         json!({}),
-                        "packet unknown".to_owned(),
+                        "packet unavailable".to_owned(),
                         vec![],
                         vec![],
                         vec![__message],
-                        vec![],
+                        vec!["retry later".to_owned()],
                     ))
                 }
             }
@@ -2008,6 +2558,7 @@ impl UnifiedTools {
             "scope",
             "since",
             "until",
+            "afterId",
         ] {
             if let Some(value) = args.get(key) {
                 map.insert(key.to_owned(), value.clone());
@@ -2016,23 +2567,43 @@ impl UnifiedTools {
         if let Some(iata) = args.get("iata").and_then(Value::as_str) {
             map.insert("iatas".to_owned(), json!([iata.to_ascii_uppercase()]));
         }
-        match Self::call_counted(
-            &context,
-            self.packet.execute("beacon_search_messages", Some(map)),
-        )
-        .await
-        {
-            Ok(data) => Ok(envelope_json(
-                Completion::Complete,
-                json!({}),
-                json!(args),
-                data,
-                "channelHash only; collisions exist".to_owned(),
-                vec!["message.search".to_owned()],
-                vec![],
-                vec![],
-                vec![],
-            )),
+        // R06: backfill cursor (afterId) routes to messages/backfill; plain
+        // search stays on message.search. sentAt >= since per endpoint.
+        let tool = if args.get("afterId").is_some() {
+            "beacon_backfill_messages"
+        } else {
+            "beacon_search_messages"
+        };
+        let op_label = if tool == "beacon_backfill_messages" {
+            "message.backfill"
+        } else {
+            "message.search"
+        };
+        let result = if tool == "beacon_backfill_messages" {
+            Self::call_counted(&context, self.extra.execute(tool, Some(map))).await
+        } else {
+            Self::call_counted(&context, self.packet.execute(tool, Some(map))).await
+        };
+        match result {
+            Ok(data) => {
+                let mut env = envelope_json(
+                    Completion::Complete,
+                    json!({}),
+                    json!(args),
+                    data,
+                    "channelHash only; collisions exist; sentAt >= since".to_owned(),
+                    vec![op_label.to_owned()],
+                    vec![],
+                    vec![],
+                    vec![],
+                );
+                env["evidence"] = json!([Self::evidence_entry(
+                    op_label,
+                    "messages".to_owned(),
+                    "measured"
+                )]);
+                Ok(env)
+            }
             Err(error) => {
                 if Self::is_validation(&error) {
                     return Err(error);

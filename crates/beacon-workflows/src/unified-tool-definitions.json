@@ -1266,6 +1266,14 @@
             "standard",
             "full"
           ]
+        },
+        "from": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "to": {
+          "type": "string",
+          "maxLength": 64
         }
       }
     },
@@ -1684,6 +1692,10 @@
             "standard",
             "full"
           ]
+        },
+        "afterId": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },

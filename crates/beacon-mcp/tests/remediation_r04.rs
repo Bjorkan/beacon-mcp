@@ -124,17 +124,17 @@ async fn r04_mutual_exclusions_rejected() {
 #[tokio::test]
 async fn r04_deferred_modes_are_explicit_unsupported() {
     let (client, root, _tasks) = setup().await;
-    // analyze_link pair mode stub.
+    // analyze_link pair mode wired in R06 (was Unsupported stub in R04).
     let body = tool_call(
         &client,
         &root,
         "beacon_analyze_link",
-        json!({"from": "a", "to": "b"}),
+        json!({"from": "aabb", "to": "ccdd"}),
     )
     .await;
-    assert_eq!(
-        body["result"]["structuredContent"]["status"],
-        json!("Unsupported"),
+    assert!(
+        body["result"]["structuredContent"]["status"] == json!("Complete")
+            || body["result"]["structuredContent"]["status"] == json!("NotFound"),
         "{body}"
     );
     // history sources wired in R05 (was Unsupported stub in R04).
@@ -150,27 +150,34 @@ async fn r04_deferred_modes_are_explicit_unsupported() {
         json!("Complete"),
         "{body2}"
     );
-    // routes search stub.
-    let body3 = tool_call(&client, &root, "beacon_routes", json!({"mode": "search"})).await;
-    assert_eq!(
-        body3["result"]["structuredContent"]["status"],
-        json!("Unsupported"),
+    // routes search wired in R06 (was Unsupported stub in R04).
+    let body3 = tool_call(
+        &client,
+        &root,
+        "beacon_routes",
+        json!({"mode": "search", "from": "aabb", "to": "ccdd"}),
+    )
+    .await;
+    assert!(
+        body3["result"]["structuredContent"]["status"] == json!("Complete")
+            || body3["result"]["structuredContent"]["status"] == json!("Unavailable"),
         "{body3}"
     );
-    // compare node stub.
+    // compare node mode wired in R06 (was Unsupported stub in R04).
     let body4 = tool_call(
         &client,
         &root,
         "beacon_compare",
-        json!({"nodeA": "a", "nodeB": "b"}),
+        json!({"nodeA": "123e4567-e89b-42d3-a456-426614174000", "nodeB": "223e4567-e89b-42d3-a456-426614174001", "range": "24h"}),
     )
     .await;
-    assert_eq!(
-        body4["result"]["structuredContent"]["status"],
-        json!("Unsupported"),
+    assert!(
+        body4["result"]["structuredContent"]["status"] == json!("Complete")
+            || body4["result"]["structuredContent"]["status"] == json!("Partial")
+            || body4["result"]["structuredContent"]["status"] == json!("Unavailable"),
         "{body4}"
     );
-    // network scope stub.
+    // network scope wired in R06 (was Unsupported stub in R04).
     let body5 = tool_call(
         &client,
         &root,
@@ -178,9 +185,10 @@ async fn r04_deferred_modes_are_explicit_unsupported() {
         json!({"iata": "ARN", "scope": "public"}),
     )
     .await;
-    assert_eq!(
-        body5["result"]["structuredContent"]["status"],
-        json!("Unsupported"),
+    assert!(
+        body5["result"]["structuredContent"]["status"] == json!("Complete")
+            || body5["result"]["structuredContent"]["status"] == json!("Partial")
+            || body5["result"]["structuredContent"]["status"] == json!("Unavailable"),
         "{body5}"
     );
 }
