@@ -508,7 +508,7 @@
   },
   "beacon_network_status": {
     "name": "beacon_network_status",
-    "description": "Area selectors are required; argless global is rejected. Scope-filtered coverage is a deferred mode (Unsupported until R06). Regional network snapshot and coverage from the most recent rolled 24h. Not synchronized across regions; sparse buckets are missing, not zero.",
+    "description": "Area selectors are required; argless global is rejected. Scope is isolated by exact case-sensitive match against scope stats; missing vs zero vs truncated stay distinct. Regional network snapshot and coverage from the most recent rolled 24h. Not synchronized across regions; sparse buckets are missing, not zero.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,

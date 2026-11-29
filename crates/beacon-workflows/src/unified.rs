@@ -1599,12 +1599,73 @@ impl UnifiedTools {
                     sources.push("stats.scope_stats".to_owned());
                     match result {
                         Ok(value) => {
-                            evidence.push(Self::evidence_entry(
-                                "stats.scope_stats",
-                                format!("stats/scope:{scope_name}"),
-                                "ok",
-                            ));
-                            doc.insert("scopeStats".to_owned(), value);
+                            // R16: isolate the requested scope by exact
+                            // case-sensitive match. Upstream has no `scope`
+                            // query param; the full array is filtered locally.
+                            // Missing (absent from complete array) vs zero
+                            // (present with zero counts) vs truncated/empty
+                            // (cannot tell) stay distinct.
+                            let items = value
+                                .get("items")
+                                .and_then(Value::as_array)
+                                .cloned()
+                                .or_else(|| value.as_array().cloned())
+                                .unwrap_or_default();
+                            let truncated = value
+                                .get("pagination")
+                                .and_then(|p| p.get("truncated"))
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false);
+                            let found = items.iter().find(|item| {
+                                item.get("scope")
+                                    .or_else(|| item.get("name"))
+                                    .and_then(Value::as_str)
+                                    .is_some_and(|n| n == scope_name)
+                            });
+                            match found {
+                                Some(item) => {
+                                    evidence.push(Self::evidence_entry(
+                                        "stats.scope_stats",
+                                        format!("stats/scope:{scope_name}"),
+                                        "ok",
+                                    ));
+                                    doc.insert(
+                                        "scopeStats".to_owned(),
+                                        json!({"scope": scope_name, "stats": item, "isolated": true}),
+                                    );
+                                }
+                                None if truncated || items.is_empty() => {
+                                    evidence.push(Self::evidence_full(
+                                        "stats.scope_stats",
+                                        format!("stats/scope:{scope_name}"),
+                                        "unknown",
+                                        None,
+                                        None,
+                                        Some("scope not in returned set; array truncated or empty region — cannot establish absence".to_owned()),
+                                    ));
+                                    warnings.push(format!(
+                                        "scope {scope_name} not in returned set; truncated or empty region — absence not established"
+                                    ));
+                                    doc.insert(
+                                        "scopeStats".to_owned(),
+                                        json!({"scope": scope_name, "stats": null, "isolated": false}),
+                                    );
+                                }
+                                None => {
+                                    evidence.push(Self::evidence_entry(
+                                        "stats.scope_stats",
+                                        format!("stats/scope:{scope_name}"),
+                                        "missing",
+                                    ));
+                                    warnings.push(format!(
+                                        "scope {scope_name} absent from complete scope list (missing, not zero)"
+                                    ));
+                                    doc.insert(
+                                        "scopeStats".to_owned(),
+                                        json!({"scope": scope_name, "stats": null, "isolated": true}),
+                                    );
+                                }
+                            }
                         }
                         Err((_, message)) => warnings.push(format!("scopeStats: {message}")),
                     }
@@ -1749,37 +1810,59 @@ impl UnifiedTools {
                     }
                 }
             }
-            // Surface transport faults honestly: with no sections, rate-limit
-            // and 5xx are Unavailable, only 404 is NotFound. Never convert an
-            // outage into nonexistence.
+            // Surface transport faults honestly: with no sections, NotFound
+            // only if EVERY failure is NotFound. Any Timeout/Unavailable/
+            // BudgetExhausted among sections blocks NotFound (a transport
+            // fault plus an absence is not proven nonexistence). Usable
+            // partials stay Partial with per-section evidence.
             if data.is_empty() {
-                match first_status {
-                    Some(SectionStatus::NotFound) => {
-                        return Ok(envelope_json(
-                            Completion::NotFound,
-                            json!({"id": id}),
-                            json!(args),
-                            json!({}),
-                            "polling unknown".to_owned(),
-                            vec![],
-                            vec![],
-                            vec![first_message],
-                            vec![],
-                        ));
+                let mut saw_notfound = false;
+                let mut saw_transport = false;
+                // Re-derive from evidence outcomes (first-section-wins removed).
+                for entry in evidence.iter() {
+                    match entry.get("status").and_then(Value::as_str) {
+                        Some("not_found") => saw_notfound = true,
+                        Some("unavailable") | Some("error") | Some("truncated")
+                        | Some("unknown") => {
+                            // `unknown` here covers mapped transport faults;
+                            // treat conservatively as blocking NotFound.
+                            saw_transport = true;
+                        }
+                        _ => {}
                     }
-                    _ => {
-                        return Ok(envelope_json(
-                            Completion::Unavailable,
-                            json!({"id": id}),
-                            json!(args),
-                            json!({}),
-                            "polling unavailable".to_owned(),
-                            vec![],
-                            vec![],
-                            warnings,
-                            vec!["retry later".to_owned()],
-                        ));
+                }
+                // Fallback to first_status when evidence is unexpectedly empty.
+                if !saw_notfound && !saw_transport {
+                    if matches!(first_status, Some(SectionStatus::NotFound)) {
+                        saw_notfound = true;
+                    } else if first_status.is_some() {
+                        saw_transport = true;
                     }
+                }
+                if saw_notfound && !saw_transport {
+                    return Ok(envelope_json(
+                        Completion::NotFound,
+                        json!({"id": id}),
+                        json!(args),
+                        json!({}),
+                        "polling unknown".to_owned(),
+                        vec![],
+                        vec![],
+                        vec![first_message],
+                        vec![],
+                    ));
+                } else {
+                    return Ok(envelope_json(
+                        Completion::Unavailable,
+                        json!({"id": id}),
+                        json!(args),
+                        json!({}),
+                        "polling unavailable".to_owned(),
+                        vec![],
+                        vec![],
+                        warnings,
+                        vec!["retry later".to_owned()],
+                    ));
                 }
             }
             let mut env = envelope_json(
@@ -2313,6 +2396,140 @@ impl UnifiedTools {
             .unwrap_or("either");
         if !["out", "in", "either"].contains(&direction) {
             return Err(invalid("invalid direction"));
+        }
+        // R16: directional reads are distinct upstream operations.
+        // out = A→B only; in = B→A only; either = BOTH (two reads, separate
+        // evidence, Partial when exactly one fails). Segments are never
+        // bidirectional/reachability proof (uncertainty preserved).
+        if direction == "either" {
+            let build = |f: &str, t: &str| {
+                let mut m = Map::new();
+                m.insert("from".to_owned(), json!(f.to_ascii_lowercase()));
+                m.insert("to".to_owned(), json!(t.to_ascii_lowercase()));
+                m.insert(
+                    "limit".to_owned(),
+                    args.get("limit").cloned().unwrap_or(json!(20)),
+                );
+                for key in ["iata", "iatas"] {
+                    if let Some(value) = args.get(key) {
+                        m.insert(key.to_owned(), value.clone());
+                    }
+                }
+                m
+            };
+            let (fwd, rev) = tokio::join!(
+                Self::call_mapped(
+                    &context,
+                    self.routing
+                        .execute("beacon_search_routes", Some(build(from, to))),
+                ),
+                Self::call_mapped(
+                    &context,
+                    self.routing
+                        .execute("beacon_search_routes", Some(build(to, from))),
+                ),
+            );
+            let mut data = Map::new();
+            let mut evidence = Vec::new();
+            let mut warnings = Vec::new();
+            let mut ok_count = 0;
+            let mut notfound_count = 0;
+            for (label, query, result) in [
+                ("out", format!("routes/search from={from} to={to}"), fwd),
+                ("in", format!("routes/search from={to} to={from}"), rev),
+            ] {
+                match result {
+                    Ok(value) => {
+                        ok_count += 1;
+                        evidence.push(Self::evidence_entry(
+                            &format!("route.search.{label}"),
+                            query,
+                            "ok",
+                        ));
+                        data.insert(label.to_owned(), value);
+                    }
+                    Err((status, message)) => {
+                        if status == crate::envelope::SectionStatus::NotFound {
+                            notfound_count += 1;
+                        }
+                        evidence.push(Self::evidence_full(
+                            &format!("route.search.{label}"),
+                            query,
+                            Self::section_outcome(status),
+                            None,
+                            None,
+                            Some(message.clone()),
+                        ));
+                        warnings.push(format!("route.search.{label}: {message}"));
+                    }
+                }
+            }
+            if ok_count == 2 {
+                let mut env = envelope_json(
+                    Completion::Complete,
+                    json!({"from": from, "to": to, "direction": direction}),
+                    json!(args),
+                    Value::Object(data),
+                    "segments trimmed to span per direction; collisions ambiguous; advert does not prove bidirectional link".to_owned(),
+                    vec!["route.search".to_owned()],
+                    vec!["short hashes collide".to_owned()],
+                    vec![],
+                    vec![],
+                );
+                env["evidence"] = Value::Array(evidence);
+                return Ok(env);
+            }
+            if ok_count == 1 {
+                let mut env = envelope_json(
+                    Completion::Partial,
+                    json!({"from": from, "to": to, "direction": direction}),
+                    json!(args),
+                    Value::Object(data),
+                    "one direction usable; segments trimmed per direction; collisions ambiguous"
+                        .to_owned(),
+                    vec!["route.search".to_owned()],
+                    vec!["short hashes collide".to_owned()],
+                    warnings,
+                    vec!["retry failed direction".to_owned()],
+                );
+                env["evidence"] = Value::Array(evidence);
+                return Ok(env);
+            }
+            // Both failed: absence only if both NotFound; else transport.
+            if notfound_count == 2 {
+                return Ok(envelope_json(
+                    Completion::NotFound,
+                    json!({"from": from, "to": to, "direction": direction}),
+                    json!(args),
+                    json!({}),
+                    "no evidence either direction".to_owned(),
+                    vec![],
+                    vec![],
+                    warnings,
+                    vec![],
+                ));
+            }
+            // Mixed or transport failures are never proven absence.
+            if warnings
+                .iter()
+                .any(|w| w.contains("rate") || w.contains("Rate"))
+            {
+                return Err(GatewayError::new(
+                    ErrorCode::ResourceExhausted,
+                    warnings.join("; "),
+                ));
+            }
+            return Ok(envelope_json(
+                Completion::Unavailable,
+                json!({"from": from, "to": to, "direction": direction}),
+                json!(args),
+                json!({}),
+                "link analysis unavailable".to_owned(),
+                vec![],
+                vec![],
+                warnings,
+                vec!["retry later".to_owned()],
+            ));
         }
         // Direction "in" observes the reversed pair; the effective query keeps
         // both spellings so reversed evidence is distinguishable.

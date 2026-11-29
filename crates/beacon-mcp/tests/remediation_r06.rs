@@ -183,11 +183,12 @@ async fn r06_two_areas_never_cross() {
 #[tokio::test]
 async fn r06_link_pair_and_direction() {
     let (client, root, _h, _q) = setup().await;
+    // Explicit out: single A→B read.
     let fwd = tool_call(
         &client,
         &root,
         "beacon_analyze_link",
-        json!({"from": "aabb", "to": "ccdd"}),
+        json!({"from": "aabb", "to": "ccdd", "direction": "out"}),
     )
     .await;
     assert_eq!(
@@ -198,6 +199,29 @@ async fn r06_link_pair_and_direction() {
     assert_eq!(
         fwd["result"]["structuredContent"]["data"]["items"][0]["direction"],
         json!("out")
+    );
+    // Default (either): both directions, separate evidence/data (R16).
+    let either = tool_call(
+        &client,
+        &root,
+        "beacon_analyze_link",
+        json!({"from": "aabb", "to": "ccdd"}),
+    )
+    .await;
+    assert_eq!(
+        either["result"]["structuredContent"]["status"],
+        json!("Complete"),
+        "{either}"
+    );
+    assert_eq!(
+        either["result"]["structuredContent"]["data"]["out"]["items"][0]["direction"],
+        json!("out"),
+        "{either}"
+    );
+    assert_eq!(
+        either["result"]["structuredContent"]["data"]["in"]["items"][0]["direction"],
+        json!("in"),
+        "{either}"
     );
     let rev = tool_call(
         &client,
