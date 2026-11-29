@@ -22,71 +22,81 @@ fn first_str(value: &Value, keys: &[&str]) -> Option<String> {
     None
 }
 
-fn find_battery(value: &Value, depth: usize) -> Option<String> {
-    if depth > 4 {
-        return None;
-    }
-    if let Some(obj) = value.as_object() {
-        for (k, v) in obj {
-            let lower = k.to_ascii_lowercase();
-            if (lower.contains("battery") && lower.contains("mv")) || lower == "batterymv" {
-                if let Some(n) = v.as_u64() {
-                    return Some(format!("{n}mV"));
-                }
-                if let Some(s) = v.as_str() {
-                    return Some(s.to_owned());
-                }
-            }
-            if lower.contains("uptime")
-                && let Some(n) = v.as_u64()
-            {
-                return Some(format!("uptime {n}"));
-            }
-            if let Some(found) = find_battery(v, depth + 1) {
-                return Some(found);
-            }
+/// Only explicitly identified telemetry responses may supply measurements.
+/// Never recursively scan arbitrary JSON, names, targets, or message bodies.
+fn telemetry_points<'a>(data: &'a Value, sources: &Value) -> Option<&'a Vec<Value>> {
+    let source = sources.as_array()?;
+    for (operation, section) in [
+        ("node.telemetry", "node.telemetry"),
+        ("observer.telemetry", "observer.telemetry"),
+    ] {
+        if let Some(points) = data.get(section).and_then(|v| v.get("points")) {
+            return points.as_array();
         }
-    }
-    if let Some(arr) = value.as_array() {
-        for item in arr.iter().take(4) {
-            if let Some(found) = find_battery(item, depth + 1) {
-                return Some(found);
-            }
+        if source.iter().any(|v| v.as_str() == Some(operation))
+            && let Some(points) = data.get("points")
+        {
+            return points.as_array();
         }
     }
     None
 }
 
-fn find_poller(value: &Value) -> Option<String> {
-    let text = value.to_string();
-    if text.contains("Fagerslatt") {
-        return Some("poller Fagerslatt".to_owned());
+fn telemetry_facts(data: &Value, sources: &Value) -> Vec<String> {
+    let Some(points) = telemetry_points(data, sources) else {
+        return Vec::new();
+    };
+    let mut facts = Vec::new();
+    for (field, label, unit) in [
+        ("batteryMv", "battery", "mV"),
+        ("uptimeSeconds", "reported uptime", "s"),
+        ("temperatureC", "temperature", "°C"),
+        ("lastRssiDb", "reported last RSSI", "dBm"),
+        ("lastSnrDb", "reported last SNR", "dB"),
+        ("noiseFloorDb", "noise floor", "dBm"),
+        ("queueLength", "queue length", "packets"),
+    ] {
+        // Select the latest bucket containing this particular metric. A bucket
+        // timestamp is not an individual sample timestamp.
+        if let Some(point) = points
+            .iter()
+            .filter(|p| p.get(field).is_some_and(Value::is_number))
+            .max_by_key(|p| p.get("t").and_then(Value::as_i64))
+        {
+            let suffix = point
+                .get("t")
+                .and_then(Value::as_i64)
+                .map(|t| format!(" (bucket start {t} ms UTC)"))
+                .unwrap_or_else(|| " (bucket time unknown)".to_owned());
+            facts.push(format!("{label} {} {unit}{suffix}", point[field]));
+        }
     }
-    if let Some(poller) = value
-        .get("node.poller")
-        .and_then(|v| v.get("claim"))
-        .and_then(|v| {
-            v.as_str()
-                .or_else(|| v.get("poller").and_then(Value::as_str))
-        })
-    {
-        return Some(format!("poller {poller}"));
-    }
-    if let Some(polling) = value.get("node.polling") {
-        // Honest assignment wording: a present section alone never proves
-        // assignment; only a non-null poller does. polled=false/poller=null
-        // (e.g. AB6B) must read unassigned, never assigned.
-        let assigned = polling.get("poller").is_some_and(|p| !p.is_null());
-        return Some(
-            if assigned {
-                "polling assigned"
-            } else {
-                "polling unassigned"
+    facts
+}
+
+fn polling_facts(data: &Value) -> Vec<String> {
+    let mut facts = Vec::new();
+    if let Some(polling) = data.get("node.polling") {
+        match polling.get("poller") {
+            Some(Value::Null) => facts.push("polling unassigned".to_owned()),
+            Some(poller) if poller.is_object() => {
+                if let Some(name) = first_str(poller, &["name", "observerId"]) {
+                    facts.push(format!("assigned poller {}", json!(name)));
+                } else {
+                    facts.push("polling assignment reported; identity unknown".to_owned());
+                }
             }
-            .to_owned(),
-        );
+            // Unexpected payload shape is not proof of an assignment.
+            _ => facts.push("polling assignment unknown".to_owned()),
+        }
+        if let Some(timestamp) = polling.get("latestReadingAt").and_then(Value::as_i64) {
+            facts.push(format!("latest trusted reading {timestamp} ms UTC"));
+        }
     }
-    None
+    if let Some(claim) = data.pointer("/node.poller/claim/live").and_then(Value::as_bool) {
+        facts.push(format!("poller claim live: {claim}"));
+    }
+    facts
 }
 
 /// MCP structured results contain the data; the text block is only a short
@@ -109,15 +119,17 @@ pub fn success(value: Value) -> CallToolResult {
         let coverage = value.get("coverage").and_then(Value::as_str).unwrap_or("");
         let data = value.get("data").unwrap_or(&Value::Null);
         let mut facts: Vec<String> = Vec::new();
+        if let Some(name) = data.pointer("/node/name").and_then(Value::as_str) {
+            facts.push(format!("node name {}", json!(name)));
+        }
         if !kind.is_empty() || !identity.is_empty() {
             facts.push(format!("{kind} {identity}").trim().to_owned());
         }
-        if let Some(battery) = find_battery(data, 0) {
-            facts.push(format!("battery {battery}"));
-        }
-        if let Some(poller) = find_poller(data) {
-            facts.push(poller);
-        }
+        facts.extend(telemetry_facts(
+            data,
+            value.get("sources").unwrap_or(&Value::Null),
+        ));
+        facts.extend(polling_facts(data));
         let warnings = value
             .get("warnings")
             .and_then(Value::as_array)
@@ -288,4 +300,58 @@ pub fn error(error: GatewayError) -> CallToolResult {
     let mut result = CallToolResult::structured_error(json!({"error": details}));
     result.content = vec![ContentBlock::text(error.message)];
     result
+}
+
+#[cfg(test)]
+mod semantic_text_tests {
+    use super::*;
+
+    fn render(data: Value) -> String {
+        let wire = serde_json::to_value(success(json!({
+            "schemaVersion": "1.0",
+            "status": "Complete",
+            "subject": {"kind":"node", "id":"a"},
+            "data": data,
+            "sources": ["node.get", "node.polling", "node.telemetry"]
+        })))
+        .unwrap();
+        wire["content"][0]["text"].as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn unrelated_names_cannot_create_a_polling_assignment() {
+        let text = render(json!({
+            "node": {"name":"Other", "neighbors":[{"name":"Fagerslatt"}]},
+            "node.poller": {"targets":["Fagerslatt"],"claim":null},
+            "node.polling": {"poller":null}
+        }));
+        assert!(text.contains("polling unassigned"));
+        assert!(!text.contains("assigned poller"));
+        assert!(!text.contains("Fagerslatt"));
+    }
+
+    #[test]
+    fn actual_assignment_and_distinct_metrics_are_reported() {
+        let text = render(json!({
+            "node.polling":{"poller":{"name":"A completely different poller"},"latestReadingAt":42},
+            "node.telemetry":{"points":[
+                {"t":100,"batteryMv":3650,"uptimeSeconds":12},
+                {"t":200,"batteryMv":3701.5,"uptimeSeconds":24}
+            ]}
+        }));
+        assert!(text.contains("A completely different poller"));
+        assert!(text.contains("battery 3701.5 mV"));
+        assert!(text.contains("reported uptime 24 s"));
+        assert!(!text.contains("battery 3650"));
+    }
+
+    #[test]
+    fn uptime_and_arbitrary_metadata_never_become_battery() {
+        let text = render(json!({
+            "node":{"batteryMv":9999},
+            "node.telemetry":{"points":[{"t":100,"uptimeSeconds":42}]}
+        }));
+        assert!(text.contains("reported uptime 42 s"));
+        assert!(!text.contains("battery"));
+    }
 }

@@ -250,21 +250,15 @@ mod tests {
     async fn cancellation_interrupts_an_active_wait() {
         let cancel = CancellationToken::new();
         let other = cancel.clone();
-        let output = run_with_budget(
-            1,
-            Duration::from_secs(2),
-            cancel,
-            1,
-            async move {
-                let permit = acquire_attempt().await.unwrap();
-                let (result, ()) = tokio::join!(within(std::future::pending::<()>()), async {
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                    other.cancel();
-                });
-                drop(permit);
-                result
-            },
-        )
+        let output = run_with_budget(1, Duration::from_secs(2), cancel, 1, async move {
+            let permit = acquire_attempt().await.unwrap();
+            let (result, ()) = tokio::join!(within(std::future::pending::<()>()), async {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                other.cancel();
+            });
+            drop(permit);
+            result
+        })
         .await;
         assert!(matches!(
             output,
