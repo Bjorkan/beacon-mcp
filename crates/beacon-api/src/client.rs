@@ -384,6 +384,10 @@ impl BeaconClient {
     }
 
     /// Only an enum of fixed public GET routes can reach this method; callers cannot supply a host or path.
+    /// Every physical HTTP attempt (including retries) passes through the
+    /// request budget when one is active: cancel/deadline/attempt checks
+    /// happen before touching the network, and retry sleeps are
+    /// cancellation-aware. Retry-After responses are never retried.
     pub async fn request(
         &self,
         operation: Operation,
@@ -392,6 +396,9 @@ impl BeaconClient {
     ) -> Result<Value, GatewayError> {
         let url = self.url(operation, id, query)?;
         for attempt in 0..2 {
+            if let Err(budget) = crate::budget::check_attempt() {
+                return Err(budget_error(budget));
+            }
             let response = self
                 .http
                 .get(url.clone())
@@ -412,7 +419,12 @@ impl BeaconClient {
                     ));
                 }
                 Err(_) if attempt == 0 => {
-                    tokio::time::sleep(retry_delay()?).await;
+                    if !crate::budget::cancel_aware_sleep(retry_delay()?).await {
+                        return Err(GatewayError::new(
+                            ErrorCode::DeadlineExceeded,
+                            "request cancelled during retry backoff",
+                        ));
+                    }
                     continue;
                 }
                 Err(_) => {
@@ -445,7 +457,12 @@ impl BeaconClient {
                 return Ok(body);
             }
             if attempt == 0 && [502, 503, 504].contains(&status.as_u16()) && retry_after.is_none() {
-                tokio::time::sleep(retry_delay()?).await;
+                if !crate::budget::cancel_aware_sleep(retry_delay()?).await {
+                    return Err(GatewayError::new(
+                        ErrorCode::DeadlineExceeded,
+                        "request cancelled during retry backoff",
+                    ));
+                }
                 continue;
             }
             return Err(classify(status, &body, retry_after));
@@ -508,6 +525,9 @@ impl BeaconClient {
         }
         let url = self.url(operation, id, query)?;
         for attempt in 0..2 {
+            if let Err(budget) = crate::budget::check_attempt() {
+                return Err(budget_error(budget));
+            }
             let response = self
                 .http
                 .get(url.clone())
@@ -528,7 +548,12 @@ impl BeaconClient {
                     ));
                 }
                 Err(_) if attempt == 0 => {
-                    tokio::time::sleep(retry_delay()?).await;
+                    if !crate::budget::cancel_aware_sleep(retry_delay()?).await {
+                        return Err(GatewayError::new(
+                            ErrorCode::DeadlineExceeded,
+                            "request cancelled during retry backoff",
+                        ));
+                    }
                     continue;
                 }
                 Err(_) => {
@@ -550,7 +575,12 @@ impl BeaconClient {
             let body = serde_json::from_slice::<Value>(&read_bounded(response).await?)
                 .unwrap_or(Value::Null);
             if attempt == 0 && [502, 503, 504].contains(&status.as_u16()) && retry_after.is_none() {
-                tokio::time::sleep(retry_delay()?).await;
+                if !crate::budget::cancel_aware_sleep(retry_delay()?).await {
+                    return Err(GatewayError::new(
+                        ErrorCode::DeadlineExceeded,
+                        "request cancelled during retry backoff",
+                    ));
+                }
                 continue;
             }
             return Err(classify(status, &body, retry_after));
@@ -559,6 +589,23 @@ impl BeaconClient {
             ErrorCode::Unavailable,
             "Beacon retry attempts exhausted",
         ))
+    }
+}
+
+fn budget_error(budget: crate::budget::BudgetExceeded) -> GatewayError {
+    use crate::budget::BudgetCode;
+    match budget.code {
+        BudgetCode::Attempts => GatewayError::new(
+            ErrorCode::ResourceExhausted,
+            "request attempt budget exhausted",
+        ),
+        BudgetCode::Concurrency => GatewayError::new(
+            ErrorCode::ResourceExhausted,
+            "request concurrency exhausted",
+        ),
+        BudgetCode::Deadline | BudgetCode::Cancelled => {
+            GatewayError::new(ErrorCode::DeadlineExceeded, budget.message)
+        }
     }
 }
 

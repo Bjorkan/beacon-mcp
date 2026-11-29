@@ -477,10 +477,22 @@ impl ServerHandler for BeaconServer {
     async fn complete(
         &self,
         request: CompleteRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CompleteResult, McpError> {
         // Prompt + resource-template args only; tool args are never completed.
-        let completion = crate::completion::complete(&self.client, &request).await?;
+        // Counted in the same request budget as tools/resources (no uncounted path).
+        let client = self.client.clone();
+        let cancel = context.ct.clone();
+        let outcome = beacon_api::budget::run_with_budget(
+            6,
+            std::time::Duration::from_secs(12),
+            cancel,
+            3,
+            async move { crate::completion::complete(&client, &request).await },
+        )
+        .await
+        .map_err(|_| McpError::internal_error("completion budget exhausted", None))?;
+        let completion = outcome?;
         Ok(CompleteResult::new(completion))
     }
 
@@ -606,7 +618,7 @@ impl ServerHandler for BeaconServer {
     async fn read_resource(
         &self,
         request: ReadResourceRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, McpError> {
         // Skill files served immutably from the binary; never touch upstream.
         if let Some((content, mime)) = crate::skills::file_bytes(&request.uri) {
@@ -648,17 +660,27 @@ impl ServerHandler for BeaconServer {
         } else {
             Some(id.as_str())
         };
-        let data = self
-            .client
-            .request(op, id_param, &[])
-            .await
-            .map_err(|error| {
-                if error.code == beacon_api::client::ErrorCode::NotFound {
-                    McpError::resource_not_found("Beacon resource not found", None)
-                } else {
-                    McpError::internal_error("Beacon resource temporarily unavailable", None)
-                }
-            })?;
+        // Upstream resource reads share the request budget: cancel/deadline
+        // and physical-attempt counting apply exactly as for tools/call.
+        let client = self.client.clone();
+        let id_owned = id_param.map(str::to_owned);
+        let cancel = context.ct.clone();
+        let data = beacon_api::budget::run_with_budget(
+            6,
+            std::time::Duration::from_secs(12),
+            cancel,
+            3,
+            async move { client.request(op, id_owned.as_deref(), &[]).await },
+        )
+        .await
+        .map_err(|_| McpError::internal_error("resource budget exhausted", None))?
+        .map_err(|error| {
+            if error.code == beacon_api::client::ErrorCode::NotFound {
+                McpError::resource_not_found("Beacon resource not found", None)
+            } else {
+                McpError::internal_error("Beacon resource temporarily unavailable", None)
+            }
+        })?;
         Ok(ReadResourceResult::new(vec![
             ResourceContents::text(data.to_string(), format!("beacon://{kind}/{id}"))
                 .with_mime_type("application/json"),
@@ -754,17 +776,19 @@ impl ServerHandler for BeaconServer {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
-        // Aggregate-only observability: tool name + latency + canonical code.
+        // Aggregate-only observability: canonical tool key + canonical code.
         // Arguments and bodies are never passed to metrics (see metrics.rs).
+        // Unknown names bucket to fixed `unknown_tool` (F11).
         let started = std::time::Instant::now();
-        let tool_name = request.name.to_string();
+        let metric_key = crate::metrics::canonical_tool(request.name.as_ref()).to_owned();
+        let tool_display = request.name.to_string();
         if let Some(tool) = self.get_tool(request.name.as_ref())
             && let Err(reason) =
                 validate_tool_input(&tool, &request.arguments.clone().unwrap_or_default())
         {
-            crate::metrics::record(&tool_name, started.elapsed(), Some("INVALID_ARGUMENT"));
+            crate::metrics::record(&metric_key, started.elapsed(), Some("INVALID_ARGUMENT"));
             return Ok(crate::result::invalid_input(request.name.as_ref(), &reason).into());
         }
         let invalid_calendar_field = ["since", "until"].into_iter().find(|field| {
@@ -775,21 +799,77 @@ impl ServerHandler for BeaconServer {
                 .and_then(Value::as_str)
                 .is_some_and(|text| packet_tools::timestamp(text).is_err())
         });
-        let (result, code) = match if self
-            .explore_tools
-            .definition(request.name.as_ref())
-            .is_some()
+        // Tier from detail arg (same vocabulary as workflows): summary 6/12s/3,
+        // standard 12/20s/4, full 20/30s/4. Queue wait counts toward deadline.
+        let (max_attempts, deadline, max_concurrent) = match request
+            .arguments
+            .as_ref()
+            .and_then(|a| a.get("detail"))
+            .and_then(Value::as_str)
         {
-            self.explore_tools
-                .execute(request.name.as_ref(), request.arguments)
-                .await
-        } else {
-            self.unified_tools
-                .execute(request.name.as_ref(), request.arguments)
-                .await
-        } {
-            Ok(value) => (crate::result::success(value), None),
-            Err(error)
+            Some("full") => (20usize, std::time::Duration::from_secs(30), 4usize),
+            Some("standard") => (12usize, std::time::Duration::from_secs(20), 4usize),
+            _ => (6usize, std::time::Duration::from_secs(12), 3usize),
+        };
+        // Real transport cancellation: rmcp cancels `ct` on CancelledNotification.
+        let cancel = context.ct.clone();
+        // Real progress token when the client supplied one (no fake progress
+        // when unsupported or absent).
+        let progress_token = request
+            .meta
+            .as_ref()
+            .and_then(|m| m.get_progress_token())
+            .or_else(|| context.meta.get_progress_token());
+        let peer = context.peer.clone();
+        let explore = self.explore_tools.clone();
+        let unified = self.unified_tools.clone();
+        let name = request.name.to_string();
+        let arguments = request.arguments.clone();
+        // Progress sender: monotonic completed-work updates while the handler
+        // runs; dropped immediately when no token was supplied.
+        let progress_handle = progress_token.map(|token| {
+            let peer = peer.clone();
+            tokio::spawn(async move {
+                let mut done: f64 = 0.0;
+                for _ in 0..300 {
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    let used = beacon_api::budget::attempts_used() as f64;
+                    if used > done {
+                        done = used;
+                        let _ = peer
+                            .notify_progress(
+                                rmcp::model::ProgressNotificationParam::new(token.clone(), done)
+                                    .with_total(done + 1.0)
+                                    .with_message(format!("upstream attempt {done}")),
+                            )
+                            .await;
+                    }
+                    if done >= 20.0 {
+                        break;
+                    }
+                }
+            })
+        });
+        let outcome = beacon_api::budget::run_with_budget(
+            max_attempts,
+            deadline,
+            cancel,
+            max_concurrent,
+            async move {
+                if explore.definition(name.as_str()).is_some() {
+                    explore.execute(name.as_str(), arguments).await
+                } else {
+                    unified.execute(name.as_str(), arguments).await
+                }
+            },
+        )
+        .await;
+        if let Some(handle) = progress_handle {
+            handle.abort();
+        }
+        let (result, code) = match outcome {
+            Ok(Ok(value)) => (crate::result::success(value), None),
+            Ok(Err(error))
                 if error.code == beacon_api::client::ErrorCode::InvalidArgument
                     && error.status.is_none() =>
             {
@@ -808,17 +888,37 @@ impl ServerHandler for BeaconServer {
                     )
                 } else {
                     (
-                        crate::result::invalid_input(request.name.as_ref(), &error.message),
+                        crate::result::invalid_input(&tool_display, &error.message),
                         Some("INVALID_ARGUMENT"),
                     )
                 }
             }
-            Err(error) => {
+            Ok(Err(error)) => {
                 let code = error.code.as_str();
                 (crate::result::error(error), Some(code))
             }
+            Err(budget) => {
+                use beacon_api::budget::BudgetCode;
+                let (code, message) = match budget.code {
+                    BudgetCode::Attempts | BudgetCode::Concurrency => {
+                        ("RESOURCE_EXHAUSTED", "request attempt budget exhausted")
+                    }
+                    BudgetCode::Deadline | BudgetCode::Cancelled => {
+                        ("DEADLINE_EXCEEDED", "request deadline exceeded")
+                    }
+                };
+                let error = beacon_api::client::GatewayError::new(
+                    if code == "RESOURCE_EXHAUSTED" {
+                        beacon_api::client::ErrorCode::ResourceExhausted
+                    } else {
+                        beacon_api::client::ErrorCode::DeadlineExceeded
+                    },
+                    message,
+                );
+                (crate::result::error(error), Some(code))
+            }
         };
-        crate::metrics::record(&tool_name, started.elapsed(), code);
+        crate::metrics::record(&metric_key, started.elapsed(), code);
         Ok(result.into())
     }
 }

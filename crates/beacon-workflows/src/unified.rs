@@ -145,12 +145,29 @@ impl UnifiedTools {
         context: &RequestContext,
         call: impl std::future::Future<Output = Result<Value, GatewayError>>,
     ) -> Result<Value, GatewayError> {
-        context.try_attempt().map_err(|error| {
-            GatewayError::new(
-                ErrorCode::Unavailable,
-                format!("budget exhausted: {}", error.message),
-            )
-        })?;
+        // R02: admission only (cancel/deadline). Physical attempts are counted
+        // exactly once at the HTTP boundary via budget::check_attempt inside
+        // BeaconClient, including retries. Logical pre-increment would double
+        // count and blow honest budgets.
+        if context.cancel.is_cancelled() {
+            return Err(GatewayError::new(
+                ErrorCode::DeadlineExceeded,
+                "request cancelled",
+            ));
+        }
+        if let Some(remaining) = beacon_api::budget::deadline_remaining() {
+            if remaining.is_zero() {
+                return Err(GatewayError::new(
+                    ErrorCode::DeadlineExceeded,
+                    "request deadline exceeded",
+                ));
+            }
+        } else if std::time::Instant::now() >= context.deadline {
+            return Err(GatewayError::new(
+                ErrorCode::DeadlineExceeded,
+                "request deadline exceeded",
+            ));
+        }
         call.await
     }
 
@@ -685,6 +702,35 @@ impl UnifiedTools {
 
     async fn polling(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         let context = self.context_for(args);
+        // R02: honest capability gating. `/info` is read in-budget (counted
+        // like every other upstream fetch) and shared only within this request.
+        // Pre-2.3 servers do not expose node polling v23: report Unsupported
+        // with zero further upstream hits instead of guessing.
+        let info = Self::call_counted(
+            &context,
+            self.core
+                .execute("beacon_get_server_info", Some(Map::new())),
+        )
+        .await;
+        if let Ok(info_value) = info {
+            let caps = crate::context::capabilities_from_info(&info_value);
+            if !caps.polling_v23 {
+                return Ok(envelope_json(
+                    Completion::Unsupported,
+                    json!(args),
+                    json!(args),
+                    json!({}),
+                    format!(
+                        "node polling requires Beacon v2.3+ (server {})",
+                        caps.server_version
+                    ),
+                    vec![],
+                    vec!["polling v23 unavailable on this server".to_owned()],
+                    vec![],
+                    vec![],
+                ));
+            }
+        }
         if let Some(id) = args.get("id").and_then(Value::as_str) {
             let mut map = Map::new();
             map.insert("id".to_owned(), json!(id));

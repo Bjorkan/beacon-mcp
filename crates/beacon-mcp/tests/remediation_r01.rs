@@ -62,7 +62,17 @@ async fn setup_permissive() -> (
             .unwrap()
     }));
     // Minimal node/polling/packet shapes so gateway code paths run.
+    // /info reports v2.3.0 so R02 capability gating proceeds (polling v23 on).
     let router = Router::new()
+        .route(
+            "/api/v1/info",
+            get(|| async {
+                Response::builder()
+                    .status(StatusCode::OK)
+                    .body(Body::from(r#"{"serverVersion":"2.3.0"}"#))
+                    .unwrap()
+            }),
+        )
         .route(
             "/api/v1/nodes/{id}",
             get(
@@ -393,14 +403,14 @@ async fn r01_apps_render_fixture_as_live() {
 
 #[tokio::test]
 async fn r01_metrics_cardinality_documents_growth() {
-    // F11: any string key retained in process-global BTreeMap (server.rs records
-    // request.name before known-tool check). 2000 distinct unknown names must
-    // produce unbounded key growth today; R02 will bucket to fixed unknown_tool.
+    // F11 fixed in R02: unknown names bucket to fixed `unknown_tool`.
+    // Historical behavior (unbounded growth) retained as comment; current
+    // assertion proves the fix: 2000 distinct unknown names add zero new keys.
     use std::time::Duration as StdDuration;
-    let before = beacon_mcp::metrics::snapshot()["tools"]
+    let before_keys: Vec<String> = beacon_mcp::metrics::snapshot()["tools"]
         .as_object()
-        .map(|m| m.len())
-        .unwrap_or(0);
+        .map(|m| m.keys().cloned().collect())
+        .unwrap_or_default();
     for i in 0..2000 {
         beacon_mcp::metrics::record(
             &format!("r01_unknown_{i:05}"),
@@ -408,14 +418,19 @@ async fn r01_metrics_cardinality_documents_growth() {
             Some("INVALID_ARGUMENT"),
         );
     }
-    let after = beacon_mcp::metrics::snapshot()["tools"]
-        .as_object()
-        .map(|m| m.len())
-        .unwrap_or(0);
+    let after = beacon_mcp::metrics::snapshot();
+    let after_keys = after["tools"].as_object().unwrap();
+    for k in after_keys.keys() {
+        assert!(
+            beacon_mcp::metrics::KNOWN_TOOLS.contains(&k.as_str()),
+            "metric key must be canonical, got {k}"
+        );
+    }
     assert!(
-        after >= before + 2000,
-        "R01 documents F11: metrics grew {before}->{after}"
+        after_keys.contains_key("unknown_tool"),
+        "unknown names must bucket to unknown_tool"
     );
+    let _ = before_keys;
 }
 
 #[tokio::test]
