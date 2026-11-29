@@ -1462,4 +1462,46 @@ mod schema_keyword_tests {
         assert!(validate_field(&json!({"mode":"execute"}), &schema, "root").is_err());
         assert!(validate_field(&json!({"mode":"execute","args":{}}), &schema, "root").is_ok());
     }
+
+    #[test]
+    fn unsupported_keywords_never_change_decisions() {
+        // Documented subset only (see header comment + docs/ai-first/03-registry.md).
+        // Unsupported 2020-12 keywords are ignored: they must not turn an
+        // otherwise-valid value invalid, nor an invalid value valid.
+        for (value, schema) in [
+            (
+                serde_json::json!(3),
+                serde_json::json!({"type": "integer", "multipleOf": 2}),
+            ),
+            (
+                serde_json::json!(4),
+                serde_json::json!({"type": "integer", "multipleOf": 2}),
+            ),
+            (
+                serde_json::json!([1, 2]),
+                serde_json::json!({"type": "array", "prefixItems": [{"type": "string"}]}),
+            ),
+            (
+                serde_json::json!({"a": 1}),
+                serde_json::json!({"type": "object", "patternProperties": {"^x": {"type": "string"}}}),
+            ),
+            (
+                serde_json::json!({"a": 1}),
+                serde_json::json!({"type": "object", "propertyNames": {"maxLength": 1}}),
+            ),
+            (
+                serde_json::json!({"a": 1}),
+                serde_json::json!({"type": "object", "unevaluatedProperties": false}),
+            ),
+        ] {
+            assert!(
+                validate_field(&value, &schema, "f").is_ok(),
+                "unsupported keyword must not change decision: {schema} vs {value}"
+            );
+        }
+        // Supported keywords still enforced alongside ignored ones.
+        let schema = serde_json::json!({"type": "integer", "minimum": 5, "multipleOf": 2});
+        assert!(validate_field(&serde_json::json!(3), &schema, "f").is_err());
+        assert!(validate_field(&serde_json::json!(6), &schema, "f").is_ok());
+    }
 }
