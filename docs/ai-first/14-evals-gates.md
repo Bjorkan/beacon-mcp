@@ -105,8 +105,15 @@ committed as a CI requirement.
 
 ## Results
 
-`eval_regression`: 106/106 scenarios pass (100% ≥ 95% bar),
-53/53 operations covered, one-call status within bounded fan-out.
-`eval_conformance`: 7/7. Full workspace suite green; see PR body for gate
-outputs. Seed baseline `01-eval-baseline.md` EVAL-01..06 unchanged and
-referenced, not rewritten.
+`eval_regression`: 106/106 deterministic preselected-call scenarios pass
+(integration only — runner drives stored `tool`/`args`, never model
+selection; see R01 honest baseline `16-r01-honest-gates.md`). This is **not**
+a model tool-choice or answer-completeness score and must not be reported as
+one. `rest_operation_coverage_is_complete` exercises 53/53 operations via
+direct `BeaconClient::request` (allowlist reachability), **not** via public
+MCP `beacon_explore.execute` — full public parity remains unverified until
+R03. `eval_conformance`: 7/7. Full workspace suite: 191 test cases across 34
+files (not "191 suites"). Seed baseline `01-eval-baseline.md` EVAL-01..06
+unchanged and referenced, not rewritten. Release: **NO-GO** — findings
+F01–F12 remain open (R01 ledger); intermediate merges must not be read as
+stable 3.0.0 approval.
