@@ -195,14 +195,16 @@ and `serverInfo.version` on the same version. Record releases in
 `CHANGELOG.md`; migration, canary/smoke and rollback live in
 `docs/ai-first/15-release-migration.md`. Publish a new immutable image only
 after the full gates pass (`fmt`, `clippy -D warnings`, workspace tests
-including the 106-scenario eval corpus and 53/53 operation coverage,
+including the 119-scenario eval corpus (strict mock, public-wire parity),
+12-test conformance and the BLOCKED-until-provider model A/B gate,
 release build, `tests/container/run.sh`); production pulls a published
 SHA/digest via `BEACON_MCP_IMAGE`, never builds on the host. Keep release
 PRs Draft until green; never merge automatically and never release from a
-partial stack. Known defect: `beacon_analyze_link` single-hash calls are
-rejected pre-upstream (`unknown filter`); use `beacon_explore`
-`route.search` with explicit `from`/`to` until a follow-up fixes the
-wiring (eval R-011/012/049/050 pin this).
+partial stack. Single-hash mode is removed by contract:
+`beacon_analyze_link` `{hash}`-only calls are rejected pre-upstream
+(`unknown filter`); use `beacon_explore` `route.search` with explicit
+`from`/`to` until a follow-up restores the mode (eval R-011/012/049/050
+prove the workaround on the public wire).
 
 The offline tests mock upstream REST/WebSocket behavior. Live checks against
 `beacon.meshat.se` must remain small and read-only; do not print message or

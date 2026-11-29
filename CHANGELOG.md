@@ -30,15 +30,19 @@ in fixed order; there are no aliases and no compatibility shim layer.
   neighbors, traces, IATAs, regions and the rest stay readable without live
   support. No replay, no persistence, no MCP Events.
 - Aggregate-only observability (per-tool calls/errors/latency; no arguments
-  or bodies). 106-scenario bilingual eval corpus plus conformance gates are
-  part of CI.
+  or bodies). 119-scenario bilingual eval corpus (strict production-shaped
+  mock, public-wire parity) plus conformance gates are part of CI; model
+  selection is measured only by the opt-in A/B harness (BLOCKED without
+  provider access, never fabricated).
 - Upstream pin unchanged: Beacon Server `v2.3.0`
   (`4c391b849ade3e35884315126d61a468d51b24a6`), docs `6660c56b…`.
 
 Known limitations (carried, not fixed here): `beacon_analyze_link`
-single-hash calls are rejected pre-upstream (`unknown filter`) — use
-`beacon_explore` `route.search` with explicit `from`/`to`; unknown packet
-hash returns `Complete` with empty data; `beacon_network_status` accepts
-lax IATA input; upstream 500 on polling surfaces as a `NotFound` envelope.
-See `docs/ai-first/14-evals-gates.md` and
+single-hash mode is removed by contract — `{hash}`-only calls are rejected
+pre-upstream (`unknown filter`); use `beacon_explore` `route.search` with
+explicit `from`/`to` (eval R-011/012/049/050 prove the workaround).
+`beacon_network_status` accepts lax IATA input (validated search is the
+strict path). Upstream 500 surfaces as `Unavailable` (never nonexistence),
+429 as `RESOURCE_EXHAUSTED`, 503 without `Retry-After` takes one jittered
+retry. See `docs/ai-first/14-evals-gates.md` and
 `docs/ai-first/15-release-migration.md`.

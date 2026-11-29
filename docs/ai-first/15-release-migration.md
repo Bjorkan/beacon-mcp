@@ -70,7 +70,9 @@ baseline asserted by `baseline_inventory`. Headline moves:
 | Tasks / Events / Sampling / Roots | never advertised | never advertised |
 
 Host support beyond the wire advertisement is unverified and never claimed;
-tool-only clients complete every task (106-scenario corpus proves it).
+tool-only clients complete every task (119-scenario strict-mock corpus proves
+integration; model selection only via the opt-in A/B harness, BLOCKED
+without provider).
 
 ## Guarantees, deployment, troubleshooting
 
@@ -108,9 +110,11 @@ tool-only clients complete every task (106-scenario corpus proves it).
 ## Verification (PR15 gates)
 
 `fmt --check`, `clippy --locked -D warnings`, `cargo test --workspace
---locked` (106/106 evals, 7/7 conformance, 53/53 operation coverage,
-boundary/subs/skills/apps/completion/MRTR suites), `cargo build
+--locked` (119/119 evals on a strict production-shaped mock, 12/12
+conformance, 53/53 operation coverage via public-wire `beacon_explore.execute`
+with filters/negatives, boundary/subs/skills/apps/completion/MRTR suites;
+model A/B harness green with the provider gate BLOCKED), `cargo build
 --workspace --release --locked`, `tests/container/run.sh`, discovery
 assertion (14 tools fixed order, modern + legacy), old-55 rejection,
-skills/apps fallback — see `tests/release_gates.rs`. Known defects are
-documented limitations, not silent gaps (`14-evals-gates.md` §6).
+skills/apps fallback — see `tests/release_gates.rs`. Corrected contracts are
+documented truth, not silent gaps (`14-evals-gates.md` §6–§7).
