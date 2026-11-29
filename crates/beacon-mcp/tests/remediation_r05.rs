@@ -392,5 +392,8 @@ async fn exact_public_key_requires_a_real_match() {
         json!({"pubkey":"cd".repeat(32)}),
     )
     .await;
-    assert_eq!(missing["result"]["structuredContent"]["status"], "NotFound", "{missing}");
+    assert_eq!(
+        missing["result"]["structuredContent"]["status"], "NotFound",
+        "{missing}"
+    );
 }

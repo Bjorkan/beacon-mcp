@@ -715,12 +715,9 @@ impl UnifiedTools {
                 self.core.execute("beacon_search_nodes", Some(query)),
             )
             .await?;
-            let items = page
-                .get("items")
-                .and_then(Value::as_array)
-                .ok_or_else(|| {
-                    GatewayError::new(ErrorCode::Unavailable, "invalid node search page")
-                })?;
+            let items = page.get("items").and_then(Value::as_array).ok_or_else(|| {
+                GatewayError::new(ErrorCode::Unavailable, "invalid node search page")
+            })?;
             let truncated = items.len() > 10
                 || page["pagination"]["hasMore"].as_bool() == Some(true)
                 || page["pagination"]["truncated"].as_bool() == Some(true);
@@ -754,7 +751,10 @@ impl UnifiedTools {
                            "truncated": truncated, "resolved": false}),
                     "multiple or incomplete key matches; canonical identity required".to_owned(),
                     vec!["node.search".to_owned()],
-                    vec!["prefix collisions and incomplete pages do not establish identity".to_owned()],
+                    vec![
+                        "prefix collisions and incomplete pages do not establish identity"
+                            .to_owned(),
+                    ],
                     vec![],
                     vec!["retry with a canonical UUID".to_owned()],
                 ));
@@ -997,17 +997,24 @@ impl UnifiedTools {
         // unknown/unavailable info endpoint does not prove that polling is disabled.
         let info = Self::call_counted(
             &context,
-            self.core.execute("beacon_get_server_info", Some(Map::new())),
+            self.core
+                .execute("beacon_get_server_info", Some(Map::new())),
         )
         .await;
         let polling_skip = match &info {
-            Ok(value) if value.pointer("/features/polling").and_then(Value::as_bool) == Some(false) => {
+            Ok(value)
+                if value.pointer("/features/polling").and_then(Value::as_bool) == Some(false) =>
+            {
                 Some(("disabled", "polling explicitly disabled by server"))
             }
-            Ok(value) if !crate::context::capabilities_from_info(value).polling_v23
-                && value.get("serverVersion").and_then(Value::as_str).is_some() =>
+            Ok(value)
+                if !crate::context::capabilities_from_info(value).polling_v23
+                    && value.get("serverVersion").and_then(Value::as_str).is_some() =>
             {
-                Some(("unsupported", "polling requires a compatible upstream version"))
+                Some((
+                    "unsupported",
+                    "polling requires a compatible upstream version",
+                ))
             }
             _ => None,
         };
@@ -1015,7 +1022,8 @@ impl UnifiedTools {
         // separate neighbors read (node.get detail already carries neighbors).
         let want_activity = detail != "summary";
         let want_neighbors = detail != "summary";
-        let want_poller = detail != "summary" || node.get("isPoller").and_then(Value::as_bool) == Some(true);
+        let want_poller =
+            detail != "summary" || node.get("isPoller").and_then(Value::as_bool) == Some(true);
         let id_c = id.clone();
         let activity_range_c = activity_range.clone();
         let telemetry_range_c = telemetry_range.clone();
@@ -1146,7 +1154,10 @@ impl UnifiedTools {
                 evidence.push(Self::evidence_entry(op, reason.to_owned(), status));
             }
         }
-        let mut coverage = format!("node status ({detail}); {} source operations", sources.len());
+        let mut coverage = format!(
+            "node status ({detail}); {} source operations",
+            sources.len()
+        );
         if let Some((_, reason)) = polling_skip {
             coverage.push_str("; ");
             coverage.push_str(reason);
@@ -1491,7 +1502,11 @@ impl UnifiedTools {
         let info_value = info?;
         {
             let caps = crate::context::capabilities_from_info(&info_value);
-            if info_value.pointer("/features/polling").and_then(Value::as_bool) == Some(false) {
+            if info_value
+                .pointer("/features/polling")
+                .and_then(Value::as_bool)
+                == Some(false)
+            {
                 return Ok(envelope_json(
                     Completion::Unsupported,
                     json!(args),
