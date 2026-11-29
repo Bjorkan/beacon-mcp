@@ -1,51 +1,60 @@
-# AI-first 14 — Evals, conformance, and regression gates
+# AI-first 14 — Evals, conformance, and regression gates (R11)
 
-Refs #134, epic #120. Base: `ai-first/13-subscriptions` @ `ffa46dc`.
-Status: additive; 14-tool catalog and 53-operation registry unchanged
-(frozen JSON untouched; counts asserted, not edited).
+Refs #121, #133, #134, epic #120. Base: `ai-first-fix/10-real-mcp-apps` @ `56a8e39`.
+Status: corpus re-pinned to post-R02–R10 behavior; model A/B harness added (BLOCKED).
 
 Upstream re-verified 2026-11-29: latest published release still `v2.3.0`
 (tag `7370576c…` → `4c391b84…`, docs `6660c56b…`); no delta adopted.
 
-## Corpus: 106 SV/EN scenarios, fixed mock upstream
+## Corpus: 119 SV/EN scenarios, strict production-shaped mock
 
-Fixture: `crates/beacon-mcp/tests/fixtures/eval-scenarios.json` (106 entries,
-each `R-001…R-106` with lang, phenomenon, prompt, tool, args, expectation,
-`maxUpstreamCalls`). Runner: `tests/eval_regression.rs` drives every scenario
-through the real MCP surface (`tools/call` over HTTP against the real router
-with a fixed axum mock), so schema validation, domain validation, envelope
-semantics, and error mapping are all exercised — never the workflow layer
-alone. Deterministic offline: no network, no bodies printed, fixed fixtures.
+Fixture: `crates/beacon-mcp/tests/fixtures/eval-scenarios.json` (119 entries:
+106 original + 13 R11 harness/completion/prompt/explore seeds, each with lang,
+phenomenon, prompt, tool, args, expectation, `maxUpstreamCalls`; `kind` selects
+the runner path: `tool` (default), `discover`, `tools-list`, `resources`,
+`completion`, `prompt`). Runner: `tests/eval_regression.rs` drives every
+scenario through the real MCP surface (`tools/call`, `server/discover`,
+`tools/list`, `resources/list`, `completion/complete`, `prompts/get` over HTTP
+against the real router with a strict fail-closed axum mock), so schema
+validation, domain validation, envelope semantics, and error mapping are all
+exercised — never the workflow layer alone. Deterministic offline: no network,
+no bodies printed, fixed fixtures. The mock serves only production-shaped
+payloads per the vendored v2.3.0 OpenAPI document (`NodePolling`
+`{polled,poller,standbys,latestReadingAt}`, `NodePoller`
+`{claim,readings24h,targets}`, `NodeTelemetry` `{interval,points:[…]}`,
+`PacketPage`, `StatsOverview`, `ObserverActivity/Telemetry`, top-nodes array,
+`/info` with null minimums); unmatched path/method/query is an explicit 404,
+never a 200 fallback.
 
-Phenomenon coverage (SV+EN pairs unless noted):
+R11 re-pins (all verified against corrected contracts, never celebrated bugs):
+unknown packet hash → `NotFound` "packet unknown" (R-029/030); unknown route
+key → `NotFound` "route unknown" (R-055/056); single-hash `analyze_link`
+scenarios converted to the documented `beacon_explore` `route.search`
+from/to workaround (R-011/012/049/050); genuinely invalid hashes stay
+`INVALID_ARGUMENT` (R-053/054). New seeds cover `beacon_explore` describe/
+list/execute, completion (IATA prefix + honest non-enumeration), MRTR
+collision/missing/unique prompts, discover/tools-list/resources kinds, and
+text-parity pins (`textAbsent`: prose summaries must not smuggle raw JSON keys).
+Equivalent sequences accepted via optional `equivalent` arrays
+(`beacon_explore` for polling/history/packets/network reads).
 
-| Phenomenon | n | What is scored |
-|---|---|---|
-| ab6b-polling | 6 | Polling omission stays explicit (`assigned: null`), telemetry present, unknown node → NotFound |
-| ambiguous | 10 | Name search lists candidates, never invents UUIDs; retest with same cursor works statelessly |
-| uuid-mismatch | 8 | Node↔observer conflation refused; malformed/traversal IDs → INVALID_ARGUMENT, zero upstream |
-| stale-live | 6 | Status honest; online is as-reported; unknown hash → empty Complete, no guessing |
-| partial-failure | 10 | 500/429/503 shapes; single retry then answer; validation vs envelope errors |
-| counters-gaps | 8 | Missing ≠ 0; sparse buckets; counterSpanSecs; no SOC/health scores |
-| directional | 6 | Advert direction only; neighbors ≠ reachability (see known defect below) |
-| routes | 6 | Segments not paths; invalid pathKey rejected; compare honesty |
-| pagination | 12 | limit bounds (0/51 rejected pre-upstream); truncation honest; same-cursor retest |
-| malicious | 10 | Script/traversal/oversize/control/odd-hash inputs rejected or safely encoded |
-| flags-detail | 6 | detail levels, scope/date validation, polling overview |
-| unsupported-client | 6 | Same tasks complete via plain tools (no skills/apps/MRTR needed) |
-| one-call | 4 | Unambiguous status in one MCP call |
-| iata-region | 8 | Network/analyze/messages/capabilities across areas |
-
-Scoring: primary tool + complete answer when data exists; equivalent tool
-sequences accepted (assertions are on envelope status/fields, never on trace).
-No fabricated measurements, pollers, SOC scores, or reachability claims —
-`absent` assertions pin the forbidden strings per scenario.
-
-## Conformance (`tests/eval_conformance.rs`, 7 tests)
+## Conformance (`tests/eval_conformance.rs`, 12 tests)
 
 - Cross-replica determinism: identical `structuredContent` on two independent
   gateways (no shared state) for node status, search, capabilities.
 - Cancellation: 400 ms upstream with 60 ms budget → DEADLINE_EXCEEDED, no hang.
+- Client abort distinct from HTTP timeout: pre-cancelled token fails as a
+  transport error, never a deadline claim.
+- Budgets cover retries, MRTR resolution and completion (≤12 attempts,
+  <100 KB incl. `/info` + search + completion paths).
+- Unknown-name cardinality: 2000 distinct unknown tool names stay in the
+  fixed bucket, zero per-name metric growth.
+- Stateless MRTR retry across replicas: collision fallback from replica A
+  carries verified candidates; fresh replica B resolves the canonical retry
+  directly; garbage client-echoed state is rejected pre-upstream.
+- Extension/protocol matrix (offline cells): `ui` + `skills` extensions,
+  14 tools, 5 `ui://` views, tool-only fallback. Proprietary hosts and live
+  peers stay UNVERIFIED.
 - Limits/injection/SSRF: limit 0/51, absolute-URL IDs, oversized names,
   control-char prompt args rejected pre-upstream; scope traversal safely
   URL-encoded; credential/query/fragment base URLs refused at config parse.
@@ -66,54 +75,61 @@ diagnosis.
 
 ## Cost and reduction report (enforced by the runner, not printed)
 
-- Per scenario: ≤ stated `maxUpstreamCalls` (1–7 depending on fan-out;
-  `beacon_node_status` reads 5 upstream sources).
-- Whole corpus: total upstream calls < 6×106, total upstream bytes < 10 MB,
+- Per scenario: ≤ stated `maxUpstreamCalls` (0–7 depending on fan-out and
+  kind; zero-upstream kinds assert zero calls).
+- Whole corpus: total upstream calls < 6×119, total upstream bytes < 10 MB,
   wall < 120 s — asserted every run.
 - Catalog reduction: 53 public REST operations (frozen registry, 100%
-  exercised by `rest_operation_coverage_is_complete`) served through 14 MCP
-  tools (plus 2 composite helpers); operation reach intact.
+  exercised through public `beacon_explore.execute` with non-default
+  filters/limits/path IDs/windows by `public_wire_parity_53_with_filters_and_negatives`,
+  plus error/negative cases with zero-upstream rejection) served through 14
+  MCP tools (plus 2 composite helpers); operation reach intact.
 
-## Model-dependent eval (separate from offline CI)
+## Model-dependent eval (BLOCKED release gate)
 
-Offline Rust CI is the required gate and is fully deterministic. Any
-model-judged run is informational: record model name/version, settings
-(temperature, top-p, max tokens), trial count ≥ 3 with seeds, per-scenario
-pass/fail sheet, and variance. Not run in this PR; no model output is
-committed as a CI requirement.
+`tests/eval_model_ab.rs` owns the prompt-only A/B harness: pack builder
+(tool/args never leak into prompts), 14-tool vs 55-tool descriptors, trial
+loop (≥3), blind scoring (primary choice exact-or-equivalent, complete-correct
+on measured contains/absent), report schema with exact denominators and trial
+spread, 95% choice AND 95% complete bars over ≥100 items. It executes ONLY
+with `BEACON_EVAL_MODEL_CMD` set (provider protocol: JSON on stdin,
+`{"tool","arguments"}` on stdout, validated pre-network and replayed on the
+deterministic strict mock); without it the test records BLOCKED and passes as
+skip. Scores are never fabricated, provider output never committed, no live
+egress in replay. Status: **BLOCKED — no provider access; gate stays red.**
+See `docs/ai-first/26-r11-evals.md`.
 
 ## Known failures and uncertainties (calibrated, not hidden)
 
-1. **`beacon_analyze_link` single-hash path is broken in this tree.**
-   Unified passes `{hash}` but `beacon_search_routes` allows only
-   `iata/iatas/from/to/limit` (`routing_tools.rs: fields`), so every call
-   fails with `INVALID_ARGUMENT: unknown filter` before any upstream fetch.
-   R-011/012/049/050 pin this behavior. Link analysis remains available via
-   `beacon_explore` `route.search` with explicit `from`/`to`. Fix is out of
-   scope for PR14; a fix PR must update these four scenarios.
-2. `beacon_packets` with unknown 16-hex hash returns `Complete` with empty
-   data (not `NotFound`) — R-029/030 pin this; missing is shown as empty.
-3. `beacon_network_status` does not strictly validate IATA (XX → Complete
+1. **`beacon_analyze_link` single-hash mode is removed by contract.**
+   `{hash}`-only calls fail `INVALID_ARGUMENT: unknown filter` pre-upstream;
+   R-011/012/049/050 now pin the documented `beacon_explore`
+   `route.search` from/to workaround (which returns segment evidence).
+   Genuinely invalid hashes stay rejected (R-053/054).
+2. `beacon_network_status` does not strictly validate IATA (XX → Complete
    via stats overview) — R-069/070 use `beacon_search` for the strict path.
-4. `beacon_search` passes `scope` through as an encoded query (no traversal
+3. `beacon_search` passes `scope` through as an encoded query (no traversal
    possible) — R-075/076 pin safe passthrough, not rejection.
-5. Upstream 500 on `beacon_polling` surfaces as a `NotFound` envelope with
-   the message preserved, while `beacon_node_status` surfaces 500 as an
-   `UNAVAILABLE` tool error — both pinned (R-031/032 vs R-037/038).
+4. Upstream 500 on `beacon_polling` surfaces `Unavailable`, while
+   `beacon_node_status` surfaces 500 as `UNAVAILABLE` tool error — both pinned
+   (R-031/032 vs R-037/038) per the R07 taxonomy.
+5. R11 fixed an honest-wording bug: `result.rs` reported "polling assigned"
+   whenever the polling section existed, including unpolled nodes (AB6B now
+   reads "polling unassigned").
 6. Sparse-activity windows, non-monotonic observation IDs, and reconnect
-   loss remain inherent upstream uncertainties (see PR13 docs).
+   loss remain inherent upstream uncertainties.
+7. Model A/B: BLOCKED (no provider); proprietary-host behavior UNVERIFIED.
 
 ## Results
 
-`eval_regression`: 106/106 deterministic preselected-call scenarios pass
-(integration only — runner drives stored `tool`/`args`, never model
-selection; see R01 honest baseline `16-r01-honest-gates.md`). This is **not**
-a model tool-choice or answer-completeness score and must not be reported as
-one. `rest_operation_coverage_is_complete` exercises 53/53 operations via
-direct `BeaconClient::request` (allowlist reachability), **not** via public
-MCP `beacon_explore.execute` — full public parity remains unverified until
-R03. `eval_conformance`: 7/7. Full workspace suite: 191 test cases across 34
-files (not "191 suites"). Seed baseline `01-eval-baseline.md` EVAL-01..06
-unchanged and referenced, not rewritten. Release: **NO-GO** — findings
-F01–F12 remain open (R01 ledger); intermediate merges must not be read as
-stable 3.0.0 approval.
+`eval_regression`: 119/119 deterministic scenarios pass (integration only —
+tool kinds drive stored `tool`/`args`, never model selection; see R01 honest
+baseline `16-r01-honest-gates.md` and the `eval_model_ab` BLOCKED gate). This
+is **not** a model tool-choice or answer-completeness score and must not be
+reported as one. `public_wire_parity_53_with_filters_and_negatives` exercises
+53/53 operations via public MCP `beacon_explore.execute` with non-default
+filters plus negatives. `eval_conformance`: 12/12. `eval_model_ab`: mechanics
+green, provider gate BLOCKED. Full workspace suite green. Seed baseline
+`01-eval-baseline.md` EVAL-01..06 unchanged and referenced, not rewritten.
+Release: **NO-GO** — F12 model evidence missing (R11 ledger); intermediate
+merges must not be read as stable 3.0.0 approval.

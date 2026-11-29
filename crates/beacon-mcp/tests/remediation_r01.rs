@@ -151,19 +151,21 @@ async fn setup_permissive() -> (
 
 #[tokio::test]
 async fn r01_baseline_counts_are_honest() {
-    // 106 scenarios preserved as seeds (deterministic integration, not model eval).
+    // 119 scenarios preserved as seeds (deterministic integration, not model
+    // eval): 106 original + 13 R11 harness/completion/prompt/explore seeds.
     let text = include_str!("fixtures/eval-scenarios.json");
     let scenarios: Vec<Value> = serde_json::from_str(text).unwrap();
     assert_eq!(
         scenarios.len(),
-        106,
-        "corpus must hold exactly 106 seeds, got {}",
+        119,
+        "corpus must hold exactly 119 seeds, got {}",
         scenarios.len()
     );
-    // 53-operation registry exists (direct-client reachability, not public MCP parity).
+    // 53-operation registry exists; R11 proves public-wire parity (AC3), the
+    // old direct-client reachability test was its honest predecessor.
     assert_eq!(beacon_api::registry::REGISTRY.len(), 53);
     // Runner drives preselected tool/args, ignoring natural-language prompt:
-    // static proof that current 106/106 is not a model selection score.
+    // static proof that the deterministic score is not a model selection score.
     let runner = include_str!("eval_regression.rs");
     assert!(
         runner.contains("scenario[\"tool\"]"),
@@ -173,10 +175,18 @@ async fn r01_baseline_counts_are_honest() {
         runner.contains("scenario[\"args\"]"),
         "runner must read preselected args"
     );
-    // Old permissive fallback existed (fail-open 200 ok:true).
+    // R11 removed the old permissive fallback (fail-open 200 ok:true):
+    // the strict mock (tests/support/eval_mock.rs, shared by the runner)
+    // answers unmatched paths with explicit 404.
+    let strict = include_str!("support/eval_mock.rs");
     assert!(
-        runner.contains("\"ok\": true") || runner.contains("\"ok\":true") || runner.contains("ok"),
-        "permissive fallback marker"
+        strict.contains("NOT_FOUND") && strict.contains("not_found"),
+        "strict fail-closed marker"
+    );
+    assert!(
+        !strict.contains(r#"{"items": [], "ok": true}"#)
+            && !strict.contains(r#"{"items":[],"ok":true}"#),
+        "permissive 200 fallback must be gone"
     );
 }
 

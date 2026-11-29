@@ -72,8 +72,19 @@ fn find_poller(value: &Value) -> Option<String> {
     {
         return Some(format!("poller {poller}"));
     }
-    if value.get("node.polling").is_some() {
-        return Some("polling assigned".to_owned());
+    if let Some(polling) = value.get("node.polling") {
+        // Honest assignment wording: a present section alone never proves
+        // assignment; only a non-null poller does. polled=false/poller=null
+        // (e.g. AB6B) must read unassigned, never assigned.
+        let assigned = polling.get("poller").is_some_and(|p| !p.is_null());
+        return Some(
+            if assigned {
+                "polling assigned"
+            } else {
+                "polling unassigned"
+            }
+            .to_owned(),
+        );
     }
     None
 }

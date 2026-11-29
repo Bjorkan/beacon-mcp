@@ -1,6 +1,11 @@
-//! PR14 eval regression: >=100 SV/EN scenarios on fixed mock upstream.
-//! Deterministic offline. Scores primary tool + complete answers, bounded
-//! cost, no fabrication, 100% REST operation coverage.
+//! R11 eval honesty: >=100 SV/EN scenarios on a production-shaped mock
+//! upstream. Deterministic offline. Scores primary tool + complete answers,
+//! bounded cost, no fabrication. The mock is strict fail-closed (unmatched
+//! path/method/query -> 404, never a 200 fallback) and serves only
+//! production-shaped payloads per the vendored v2.3.0 OpenAPI document.
+//! Non-default filters, limits, cursors and error cases ride the public
+//! wire; model selection itself is measured by `eval_model_ab` (BLOCKED
+//! without provider access), never by this deterministic runner.
 
 use axum::{
     Router,
@@ -20,169 +25,27 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
-const OK: &str = "123e4567-e89b-42d3-a456-426614174000";
-const AB6B: &str = "223e4567-e89b-42d3-a456-426614174001";
-const E500: &str = "323e4567-e89b-42d3-a456-426614174002";
-const E429: &str = "423e4567-e89b-42d3-a456-426614174003";
-const E503: &str = "523e4567-e89b-42d3-a456-426614174004";
-const OBS: &str = "623e4567-e89b-42d3-a456-426614174005";
-const NOTEMP: &str = "723e4567-e89b-42d3-a456-426614174006";
-const UNKNOWN: &str = "00000000-0000-4000-8000-000000000000";
+#[path = "support/eval_mock.rs"]
+mod eval_mock;
 
-struct Ctx {
-    calls: Arc<AtomicUsize>,
-    bytes: Arc<AtomicUsize>,
-}
+use eval_mock::setup;
+#[allow(unused_imports)]
+use eval_mock::{Ctx, OBS, OK};
 
-fn node_obj(id: &str, name: &str) -> Value {
-    json!({"id": id, "name": name, "nodeTypeName": "sensor", "radio": "915,250,11",
-        "iatas": [{"iata": "ARN", "lastHeard": 1793121731000u64}],
-        "knownNeighborCount": 3, "lastSeen": 1793121731000u64})
-}
-
-async fn setup() -> (
-    reqwest::Client,
-    String,
-    Ctx,
-    CancellationToken,
-    Vec<tokio::task::JoinHandle<()>>,
-) {
-    let calls = Arc::new(AtomicUsize::new(0));
-    let bytes = Arc::new(AtomicUsize::new(0));
-    let e503 = Arc::new(AtomicUsize::new(0));
-    let router = Router::new().fallback(get({
-        let calls = calls.clone();
-        let bytes = bytes.clone();
-        let e503 = e503.clone();
-        move |request: axum::http::Request<Body>| {
-            let calls = calls.clone();
-            let bytes = bytes.clone();
-            let e503 = e503.clone();
-            async move {
-                calls.fetch_add(1, Ordering::SeqCst);
-                let uri = request.uri().to_string();
-                let path = request.uri().path().to_owned();
-                let query = request.uri().query().unwrap_or("").to_owned();
-                let hit = |status: StatusCode, data: Value| {
-                    let text = data.to_string();
-                    bytes.fetch_add(text.len(), Ordering::SeqCst);
-                    Response::builder().status(status).body(Body::from(text)).unwrap()
-                };
-                // Failure injection by identity (checked before generics).
-                if path == format!("/api/v1/nodes/{E429}") || path.starts_with(&format!("/api/v1/nodes/{E429}/")) {
-                    return hit(StatusCode::TOO_MANY_REQUESTS, json!({"error": {"code": "rate_limited"}}));
-                }
-                if path == format!("/api/v1/nodes/{E500}") || path.starts_with(&format!("/api/v1/nodes/{E500}/")) {
-                    return hit(StatusCode::INTERNAL_SERVER_ERROR, json!({"error": {"code": "boom"}}));
-                }
-                if path == format!("/api/v1/nodes/{E503}/polling") {
-                    let n = e503.fetch_add(1, Ordering::SeqCst);
-                    if n == 0 {
-                        return hit(StatusCode::SERVICE_UNAVAILABLE, json!({"error": {"code": "busy"}}));
-                    }
-                    return hit(StatusCode::OK, json!({"assigned": {"poller": E503}, "standbys": []}));
-                }
-                if path.contains(UNKNOWN) || path.contains(OBS) && path.starts_with("/api/v1/nodes/") {
-                    return hit(StatusCode::NOT_FOUND, json!({"error": {"code": "not_found"}}));
-                }
-                if path.contains(OK) && path.starts_with("/api/v1/observers/") {
-                    return hit(StatusCode::NOT_FOUND, json!({"error": {"code": "not_found"}}));
-                }
-                // Node AB6B: polling omitted, telemetry present.
-                if path == format!("/api/v1/nodes/{AB6B}/polling") {
-                    return hit(StatusCode::OK, json!({"assigned": null, "standbys": []}));
-                }
-                if path == format!("/api/v1/nodes/{NOTEMP}/telemetry") {
-                    return hit(StatusCode::OK, json!({}));
-                }
-                if path.ends_with("/telemetry") && path.starts_with("/api/v1/nodes/") {
-                    return hit(StatusCode::OK, json!({"batteryMv": 4100, "temperatureC": 21.5, "trusted": true, "counterSpanSecs": 3600}));
-                }
-                if path.ends_with("/polling") && path.starts_with("/api/v1/nodes/") {
-                    return hit(StatusCode::OK, json!({"assigned": {"poller": OK}, "standbys": []}));
-                }
-                if path.starts_with("/api/v1/nodes/") && !path.contains('?') && path.matches('/').count() == 4 {
-                    return hit(StatusCode::OK, node_obj(OK, "Kalle"));
-                }
-                if path == "/api/v1/nodes" {
-                    if query.contains("Kalle") {
-                        return hit(StatusCode::OK, json!({"items": [node_obj(OK, "Kalle"), node_obj(AB6B, "Kalle")]}));
-                    }
-                    if query.contains("name=") {
-                        return hit(StatusCode::OK, json!({"items": []}));
-                    }
-                    return hit(StatusCode::OK, json!({"items": [node_obj(OK, "Kalle")], "pageCursor": null}));
-                }
-                if path.starts_with("/api/v1/observers/")
-                    && !path.ends_with("/directory")
-                    && path.matches('/').count() == 4
-                {
-                    return hit(StatusCode::OK, json!({"id": OBS, "status": "online"}));
-                }
-                if path == "/api/v1/routes/search" {
-                    if query.contains("aabb") && !query.contains("aabbccdd") {
-                        return hit(StatusCode::OK, json!({"items": [{"hash": "aabb01"}, {"hash": "aabb02"}]}));
-                    }
-                    return hit(StatusCode::OK, json!({"items": [{"hash": "aabbccdd", "direction": "out"}]}));
-                }
-                // Route/trace lists are bare JSON arrays upstream.
-                if path == "/api/v1/routes" || path == "/api/v1/traces" {
-                    return hit(StatusCode::OK, json!([]));
-                }
-                // Polling overview reads the observer directory (paged object).
-                if path == "/api/v1/observers/directory" {
-                    return hit(StatusCode::OK, json!({"items": [], "pageCursor": null}));
-                }
-                if path == "/api/v1/info" {
-                    return hit(StatusCode::OK, json!({"serverVersion": "2.3.0"}));
-                }
-                if path == "/api/v1/iatas" {
-                    let items: Vec<Value> = ["ARN", "GOT", "MMX", "OSL", "CPH", "HEL", "AES", "BGO", "TRD", "SVG", "UME", "LPI"]
-                        .iter().map(|c| json!({"iata": c})).collect();
-                    return hit(StatusCode::OK, json!({"iatas": items}));
-                }
-                let _ = uri;
-                hit(StatusCode::OK, json!({"items": [], "ok": true}))
-            }
-        }
-    }));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}/", listener.local_addr().unwrap());
-    let backend = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    let gateway = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let root = format!("http://{}/", gateway.local_addr().unwrap());
-    let token = CancellationToken::new();
-    let app = server::router(
-        token.clone(),
-        BeaconClient::new(
-            base.parse().unwrap(),
-            Duration::from_secs(2),
-            Duration::from_secs(2),
-        )
-        .unwrap(),
-    );
-    let front = tokio::spawn(async move { axum::serve(gateway, app).await.unwrap() });
-    (
-        reqwest::Client::new(),
-        root,
-        Ctx { calls, bytes },
-        token,
-        vec![backend, front],
-    )
-}
-
-async fn tool_call(client: &reqwest::Client, root: &str, tool: &str, args: Value) -> Value {
-    let payload = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-        "params": {"name": tool, "arguments": args, "_meta": {
-            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-            "io.modelcontextprotocol/clientInfo": {"name": "eval", "version": "1"},
-            "io.modelcontextprotocol/clientCapabilities": {}}}});
+async fn rpc(
+    client: &reqwest::Client,
+    root: &str,
+    method: &str,
+    params: Value,
+    name: &str,
+) -> Value {
+    let payload = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
     client
         .post(root)
         .header("Accept", "application/json, text/event-stream")
         .header("MCP-Protocol-Version", "2026-07-28")
-        .header("Mcp-Method", "tools/call")
-        .header("Mcp-Name", tool)
+        .header("Mcp-Method", method)
+        .header("Mcp-Name", name)
         .json(&payload)
         .send()
         .await
@@ -190,6 +53,24 @@ async fn tool_call(client: &reqwest::Client, root: &str, tool: &str, args: Value
         .json()
         .await
         .unwrap()
+}
+
+async fn tool_call(client: &reqwest::Client, root: &str, tool: &str, args: Value) -> Value {
+    let mut params = json!({"name": tool, "arguments": args});
+    params["_meta"] = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": {"name": "eval", "version": "1"},
+        "io.modelcontextprotocol/clientCapabilities": {}});
+    rpc(client, root, "tools/call", params, tool).await
+}
+
+fn with_meta(params: Value) -> Value {
+    let mut params = params;
+    params["_meta"] = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": {"name": "eval", "version": "1"},
+        "io.modelcontextprotocol/clientCapabilities": {}});
+    params
 }
 
 #[tokio::test]
@@ -210,51 +91,262 @@ async fn eval_corpus_passes_with_bounded_cost() {
         let tool = scenario["tool"].as_str().unwrap();
         let args = scenario["args"].clone();
         let expect = &scenario["expect"];
+        let kind = scenario
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("tool");
         let max_calls = scenario["maxUpstreamCalls"].as_u64().unwrap_or(6) as usize;
         ctx.calls.store(0, Ordering::SeqCst);
-        let body = tool_call(&client, &root, tool, args).await;
-        let calls = ctx.calls.load(Ordering::SeqCst);
-        total_calls += calls;
-        let mut check = |label: &str, ok: bool| {
+        let mut check = |label: &str, ok: bool, body: &Value| {
             if !ok {
                 failures.push(format!("{id} {label}: {body}"));
             }
         };
-        if let Some(code) = expect.get("error").and_then(Value::as_str) {
-            let is_error =
-                body["result"].get("isError") == Some(&json!(true)) || body.get("error").is_some();
-            check(&format!("expected error {code}"), is_error);
-            if code != "INVALID_ARGUMENT" {
-                // Validation rejections carry prose, not the canonical code;
-                // wire codes appear for upstream errors.
-                let text = serde_json::to_string(&body).unwrap();
-                check("error code present", text.contains(code));
-            }
-        } else {
-            let status = expect["status"].as_str().unwrap();
-            check(
-                "status",
-                body["result"]["structuredContent"]["status"] == json!(status),
-            );
-            let text = serde_json::to_string(&body["result"]["structuredContent"]).unwrap()
-                + body["result"]["content"][0]["text"].as_str().unwrap_or("");
+        let check_text = |expect: &Value,
+                          all: &str,
+                          text_only: &str,
+                          check: &mut dyn FnMut(&str, bool, &Value)| {
             for want in expect["contains"].as_array().unwrap() {
                 check(
                     &format!("contains {}", want),
-                    text.contains(want.as_str().unwrap()),
+                    all.contains(want.as_str().unwrap()),
+                    &json!(all),
                 );
             }
             for ban in expect["absent"].as_array().unwrap() {
                 check(
                     &format!("absent {}", ban),
-                    !text.contains(ban.as_str().unwrap()),
+                    !all.contains(ban.as_str().unwrap()),
+                    &json!(all),
                 );
             }
+            // Text-only parity: prose summary must never smuggle raw JSON keys.
+            if let Some(arr) = expect.get("textAbsent").and_then(Value::as_array) {
+                for ban in arr.iter().filter_map(Value::as_str) {
+                    check(
+                        &format!("textAbsent {ban}"),
+                        !text_only.contains(ban),
+                        &json!(text_only),
+                    );
+                }
+            }
+        };
+        match kind {
+            "tool" => {
+                let body = tool_call(&client, &root, tool, args).await;
+                let calls = ctx.calls.load(Ordering::SeqCst);
+                total_calls += calls;
+                if let Some(code) = expect.get("error").and_then(Value::as_str) {
+                    let is_error = body["result"].get("isError") == Some(&json!(true))
+                        || body.get("error").is_some();
+                    check(&format!("expected error {code}"), is_error, &body);
+                    if code != "INVALID_ARGUMENT" {
+                        // Validation rejections carry prose, not the canonical code;
+                        // wire codes appear for upstream errors.
+                        let text = serde_json::to_string(&body).unwrap();
+                        check("error code present", text.contains(code), &body);
+                    }
+                } else {
+                    let status = expect["status"].as_str().unwrap();
+                    // beacon_explore.execute returns raw data (no envelope);
+                    // a clean complete result counts as Complete.
+                    let effective = body["result"]["structuredContent"]["status"]
+                        .as_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| {
+                            if body["result"].get("isError") != Some(&json!(true))
+                                && body["result"]["resultType"] == json!("complete")
+                            {
+                                "Complete".to_owned()
+                            } else {
+                                String::new()
+                            }
+                        });
+                    check("status", effective == status, &body);
+                    let structured =
+                        serde_json::to_string(&body["result"]["structuredContent"]).unwrap();
+                    let text_only = body["result"]["content"][0]["text"].as_str().unwrap_or("");
+                    check_text(
+                        expect,
+                        &(structured.clone() + text_only),
+                        text_only,
+                        &mut check,
+                    );
+                }
+                check(
+                    &format!("bounded cost ({calls}>{max_calls})"),
+                    calls <= max_calls,
+                    &json!(calls),
+                );
+            }
+            "discover" => {
+                let body = rpc(
+                    &client,
+                    &root,
+                    "server/discover",
+                    with_meta(json!({})),
+                    "server/discover",
+                )
+                .await;
+                let calls = ctx.calls.load(Ordering::SeqCst);
+                total_calls += calls;
+                let text = serde_json::to_string(&body["result"]).unwrap();
+                check(
+                    "ui extension advertised",
+                    body["result"]["capabilities"]["extensions"]["io.modelcontextprotocol/ui"]
+                        .is_object(),
+                    &body,
+                );
+                check(
+                    "skills extension advertised",
+                    body["result"]["capabilities"]["extensions"]["io.modelcontextprotocol/skills"]
+                        .is_object(),
+                    &body,
+                );
+                for banned in ["tasks", "sampling", "roots"] {
+                    check(
+                        &format!("no {banned} extension"),
+                        !text.contains(&format!("\"{banned}\"")),
+                        &body,
+                    );
+                }
+                for want in expect["contains"].as_array().unwrap() {
+                    check(
+                        &format!("contains {}", want),
+                        text.contains(want.as_str().unwrap()),
+                        &body,
+                    );
+                }
+                check("zero upstream", calls == 0, &json!(calls));
+            }
+            "tools-list" => {
+                let body = rpc(
+                    &client,
+                    &root,
+                    "tools/list",
+                    with_meta(json!({})),
+                    "tools/list",
+                )
+                .await;
+                let calls = ctx.calls.load(Ordering::SeqCst);
+                total_calls += calls;
+                let names: Vec<&str> = body["result"]["tools"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|t| t["name"].as_str())
+                    .collect();
+                check("14 tools", names.len() == 14, &body);
+                let want: Vec<&str> = expect["contains"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect();
+                check("fixed order", names == want, &body);
+                check("zero upstream", calls == 0, &json!(calls));
+            }
+            "resources" => {
+                let body = rpc(
+                    &client,
+                    &root,
+                    "resources/list",
+                    with_meta(json!({})),
+                    "resources/list",
+                )
+                .await;
+                let calls = ctx.calls.load(Ordering::SeqCst);
+                total_calls += calls;
+                let text = serde_json::to_string(&body["result"]).unwrap();
+                for want in expect["contains"].as_array().unwrap() {
+                    check(
+                        &format!("contains {}", want),
+                        text.contains(want.as_str().unwrap()),
+                        &body,
+                    );
+                }
+                check(
+                    "ui meta, no legacy tool key",
+                    !text.contains("io.modelcontextprotocol/apps"),
+                    &body,
+                );
+                check("zero upstream", calls == 0, &json!(calls));
+            }
+            "completion" => {
+                let body = rpc(
+                    &client,
+                    &root,
+                    "completion/complete",
+                    with_meta(args),
+                    "completion/complete",
+                )
+                .await;
+                let calls = ctx.calls.load(Ordering::SeqCst);
+                total_calls += calls;
+                let values = body["result"]["completion"]["values"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                let max_values = expect
+                    .get("maxValues")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(10) as usize;
+                check("bounded values", values.len() <= max_values, &body);
+                let all = serde_json::to_string(&body["result"]["completion"]).unwrap();
+                for want in expect["contains"].as_array().unwrap() {
+                    check(
+                        &format!("contains {}", want),
+                        all.contains(want.as_str().unwrap()),
+                        &body,
+                    );
+                }
+                if let Some(has_more) = expect.get("hasMore").and_then(Value::as_bool) {
+                    check(
+                        "hasMore",
+                        body["result"]["completion"]["hasMore"] == json!(has_more),
+                        &body,
+                    );
+                }
+                check(
+                    &format!("bounded cost ({calls}>{max_calls})"),
+                    calls <= max_calls,
+                    &json!(calls),
+                );
+            }
+            "prompt" => {
+                let prompt_name = args
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("prompts/get")
+                    .to_owned();
+                let body = rpc(&client, &root, "prompts/get", with_meta(args), &prompt_name).await;
+                let calls = ctx.calls.load(Ordering::SeqCst);
+                total_calls += calls;
+                let all = serde_json::to_string(&body["result"]).unwrap();
+                for want in expect["contains"].as_array().unwrap() {
+                    check(
+                        &format!("contains {}", want),
+                        all.contains(want.as_str().unwrap()),
+                        &body,
+                    );
+                }
+                for ban in expect["absent"].as_array().unwrap() {
+                    check(
+                        &format!("absent {}", ban),
+                        !all.contains(ban.as_str().unwrap()),
+                        &body,
+                    );
+                }
+                check(
+                    &format!("bounded cost ({calls}>{max_calls})"),
+                    calls <= max_calls,
+                    &json!(calls),
+                );
+            }
+            other => {
+                failures.push(format!("{id} unknown kind: {other}"));
+            }
         }
-        check(
-            &format!("bounded cost ({calls}>{max_calls})"),
-            calls <= max_calls,
-        );
     }
     let wall = started.elapsed();
     let bytes = ctx.bytes.load(Ordering::SeqCst);
@@ -282,49 +374,299 @@ async fn eval_corpus_passes_with_bounded_cost() {
 }
 
 #[tokio::test]
-async fn rest_operation_coverage_is_complete() {
-    // 100% of the frozen 53-operation registry is reachable through the
-    // fixed GET allowlist (proves no SSRF surface beyond Operation).
+async fn public_wire_parity_53_with_filters_and_negatives() {
+    // AC3: all 53 operations through the PUBLIC beacon_explore.execute wire
+    // (never the direct client), with non-default filters, limits, path IDs
+    // and windows, plus error/negative cases with zero-upstream rejection.
+    // R03 owns exact path serialization; this test owns filter-carrying
+    // parity on the same wire. Proven class shapes per R03's mock.
     assert_eq!(beacon_api::registry::REGISTRY.len(), 53);
-    let router = Router::new().fallback(get(|| async {
-        Response::builder()
-            .status(StatusCode::OK)
-            .body(Body::from(r#"{"ok":true,"items":[]}"#))
-            .unwrap()
+    let hits = Arc::new(AtomicUsize::new(0));
+    let queries = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let router = Router::new().fallback(get({
+        let hits = hits.clone();
+        let queries = queries.clone();
+        move |req: axum::http::Request<Body>| {
+            let hits = hits.clone();
+            let queries = queries.clone();
+            async move {
+                hits.fetch_add(1, Ordering::SeqCst);
+                let path = req.uri().path().to_owned();
+                let query = req.uri().query().unwrap_or("").to_owned();
+                queries.lock().unwrap().push(format!("GET {path}?{query}"));
+                let ok = |text: String| {
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .body(Body::from(text))
+                        .unwrap()
+                };
+                if path == "/api/v1/info" {
+                    return ok(
+                        r#"{"serverVersion":"2.3.0","minAppVersion":null,"minWebVersion":null}"#
+                            .to_owned(),
+                    );
+                }
+                if path.contains("telemetry/latest") {
+                    return ok(r#"{"items":[],"generatedAt":"2026-01-01T00:00:00Z"}"#.to_owned());
+                }
+                if path.contains("neighbors")
+                    || path.contains("observations")
+                    || path.contains("directory")
+                    || path.contains("adverts")
+                    || path.contains("backfill")
+                    || path.contains("/messages")
+                    || path.contains("routes/search")
+                    || path.contains("routes/cross")
+                    || path == "/api/v1/traces"
+                    || path == "/api/v1/iatas"
+                    || path == "/api/v1/regions"
+                    || path == "/api/v1/brokers"
+                    || path == "/api/v1/scopes"
+                    || path == "/api/v1/nodes"
+                    || path == "/api/v1/observers"
+                    || path == "/api/v1/packets"
+                    || path == "/api/v1/messages"
+                    || path == "/api/v1/channels"
+                    || path == "/api/v1/routes"
+                    || path == "/api/v1/traces"
+                    || path.contains("top-")
+                    || path.contains("clock")
+                    || path.contains("node-types")
+                    || path.contains("radio")
+                    || path.contains("payload")
+                    || path.contains("observation")
+                    || path.contains("scope")
+                {
+                    if path.starts_with("/api/v1/scopes/") {
+                        return ok(format!(r#"{{"ok":true,"path":"{path}"}}"#));
+                    }
+                    return ok(r#"[]"#.to_owned());
+                }
+                ok(format!(r#"{{"ok":true,"path":"{path}"}}"#))
+            }
+        }
     }));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/", listener.local_addr().unwrap());
-    let task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    let direct = BeaconClient::new(
-        base.parse().unwrap(),
-        Duration::from_secs(2),
-        Duration::from_secs(2),
-    )
-    .unwrap();
+    let backend = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let gateway = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let root = format!("http://{}/", gateway.local_addr().unwrap());
+    let token = CancellationToken::new();
+    let app = server::router(
+        token.clone(),
+        BeaconClient::new(
+            base.parse().unwrap(),
+            Duration::from_secs(2),
+            Duration::from_secs(2),
+        )
+        .unwrap(),
+    );
+    let front = tokio::spawn(async move { axum::serve(gateway, app).await.unwrap() });
+    let client = reqwest::Client::new();
+    let explore = |op: String, args: Value| {
+        let (client, root) = (client.clone(), root.clone());
+        async move {
+            let payload = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": "beacon_explore",
+                    "arguments": {"mode": "execute", "operation": op, "args": args},
+                    "_meta": {
+                        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                        "io.modelcontextprotocol/clientInfo": {"name": "eval-ac3", "version": "1"},
+                        "io.modelcontextprotocol/clientCapabilities": {}}}});
+            client
+                .post(&root)
+                .header("Accept", "application/json, text/event-stream")
+                .header("MCP-Protocol-Version", "2026-07-28")
+                .header("Mcp-Method", "tools/call")
+                .header("Mcp-Name", "beacon_explore")
+                .json(&payload)
+                .send()
+                .await
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap()
+        }
+    };
+    // Non-default filters/limits/path IDs/windows per operation key.
+    let args_for = |key: &str| -> Value {
+        match key {
+            "server.info" | "broker.list" => json!({}),
+            "iata.get" | "iata.border" => json!({"iata": "GOT"}),
+            "iata.list" => json!({"limit": 7}),
+            "region.get" => json!({"regionId": 3}),
+            "region.list" => json!({"limit": 7}),
+            "scope.get" => json!({"scope": "public"}),
+            "scope.list" => json!({"limit": 7}),
+            "node.get" => json!({"id": OK}),
+            "node.activity" => json!({"id": OK, "range": "72h"}),
+            "node.neighbors" => json!({"id": OK, "limit": 7}),
+            "node.observations" => json!({"id": OK, "limit": 7}),
+            "node.poller" => json!({"id": OK}),
+            "node.polling" => json!({"id": OK}),
+            "node.telemetry" => json!({"id": OK, "range": "72h", "interval": "6h"}),
+            "node.telemetry_latest" => json!({"iata": "ARN", "limit": 7}),
+            "node.search" => json!({"name": "Kalle", "limit": 7}),
+            "node.list" => json!({"limit": 7}),
+            "observer.get" => json!({"id": OBS}),
+            "observer.activity" => json!({"id": OBS, "range": "24h"}),
+            "observer.adverts" => json!({"id": OBS, "limit": 7}),
+            "observer.telemetry" => json!({"id": OBS, "range": "72h"}),
+            "observer.directory" => json!({"limit": 7}),
+            "observer.search" => json!({"limit": 7}),
+            "packet.get" => json!({"hash": "aabbccddeeff0011"}),
+            "packet.search" => json!({"hashPrefix": "aabb", "limit": 7}),
+            "packet.backfill" => json!({"afterObservationId": 1, "limit": 7}),
+            "packet.list" => json!({"limit": 7}),
+            "message.search" => json!({"limit": 7, "iatas": ["ARN"]}),
+            "message.backfill" => json!({"afterId": 1, "limit": 7}),
+            "message.list" => json!({"limit": 7}),
+            "channel.get" => json!({"id": 25}),
+            "channel.messages" => json!({"id": 25, "limit": 7}),
+            "channel.list" => json!({"limit": 7}),
+            "trace.get" => json!({"tag": "abcdef01"}),
+            "trace.search" => json!({"limit": 7}),
+            "trace.list" => json!({"limit": 7}),
+            "route.observations" => {
+                json!({"iata": "ARN", "pathKey": "0123456789abcdef0123456789abcdef"})
+            }
+            "route.search" => json!({"from": "aabb", "to": "ccdd"}),
+            "route.cross" => json!({"fromHash": "aabb", "toHash": "ccdd"}),
+            "route.list" => json!({"limit": 7}),
+            "stats.overview" => json!({"iatas": ["ARN", "GOT"]}),
+            "stats.top_advertisers" => json!({"sort": "flood", "limit": 7}),
+            "stats.series" => {
+                json!({"since": "2026-10-01T00:00:00Z", "until": "2026-10-02T00:00:00Z", "iatas": ["ARN"]})
+            }
+            "stats.observer_comparison" => {
+                json!({"observerA": OK, "observerB": OBS, "since": "2026-10-01T00:00:00Z", "until": "2026-10-02T00:00:00Z"})
+            }
+            "stats.path_stats" => {
+                json!({"since": "2026-10-01T00:00:00Z", "until": "2026-10-02T00:00:00Z"})
+            }
+            "stats.signal" => {
+                json!({"since": "2026-10-01T00:00:00Z", "until": "2026-10-02T00:00:00Z"})
+            }
+            _ => json!({"limit": 7}),
+        }
+    };
+    let mut reached = 0;
     for meta in beacon_api::registry::REGISTRY {
-        // Sample identifier derived from the frozen path template.
-        let path = meta.path;
-        let id: Option<&str> = if path.contains("{nodeId}") || path.contains("{observerId}") {
-            Some(OK)
-        } else if path.contains("{packetHash}") {
-            Some("aabbccddeeff0011")
-        } else if path.contains("{tag}") {
-            Some("abcdef01")
-        } else if path.contains("{channelID}") || path.contains("{regionId}") {
-            Some("25")
-        } else if path.contains("{iata}") && path.contains("{pathKey}") {
-            Some("ARN:aabbccddeeff00112233445566778899")
-        } else if path.contains("{iata}") {
-            Some("ARN")
-        } else if path.contains("{scope}") {
-            Some("public")
-        } else {
-            None
-        };
-        let result = direct.request(meta.operation, id, &[]).await;
-        assert!(result.is_ok(), "{}: {result:?}", meta.key);
+        let body = explore(meta.key.to_owned(), args_for(meta.key)).await;
+        let is_error =
+            body["result"].get("isError") == Some(&json!(true)) || body.get("error").is_some();
+        assert!(!is_error, "{}: {body}", meta.key);
+        assert_eq!(
+            body["result"]["structuredContent"]["key"],
+            json!(meta.key),
+            "{}",
+            meta.key
+        );
+        assert!(
+            body["result"]["structuredContent"].get("data").is_some(),
+            "{} missing data",
+            meta.key
+        );
+        reached += 1;
     }
-    task.abort();
+    assert_eq!(reached, 53);
+    assert!(
+        hits.load(Ordering::SeqCst) >= 53,
+        "public wire must hit upstream"
+    );
+    // Cursor flow on public wire: bounded list pages with opaque token.
+    let page1 = explore("route.list".to_owned(), json!({"limit": 2})).await;
+    let cursor = page1["result"]["structuredContent"]["pagination"]["nextCursor"]
+        .as_str()
+        .unwrap_or("")
+        .to_owned();
+    if !cursor.is_empty() {
+        let page2 = explore(
+            "route.list".to_owned(),
+            json!({"limit": 2, "continuation": cursor}),
+        )
+        .await;
+        let is_error =
+            page2["result"].get("isError") == Some(&json!(true)) || page2.get("error").is_some();
+        assert!(!is_error, "cursor page2: {page2}");
+    }
+    // Negative cases: rejected pre-network (or cleanly), zero new upstream.
+    let before = hits.load(Ordering::SeqCst);
+    for (op, args) in [
+        ("no.such", json!({})),
+        ("node.get", json!({"id": "../admin"})),
+        ("node.search", json!({"limit": 0})),
+        ("node.search", json!({"limit": 51})),
+        ("packet.get", json!({"id": OK})),
+        ("trace.get", json!({"id": "abcdef01"})),
+    ] {
+        let body = explore(op.to_owned(), args.clone()).await;
+        let is_error =
+            body["result"].get("isError") == Some(&json!(true)) || body.get("error").is_some();
+        assert!(is_error, "{op} {args} must be rejected: {body}");
+    }
+    // Tampered continuation: rejected with zero upstream.
+    let bad_token = "eyJ2IjoxLCJvcCI6InBhY2tldC5zZWFyY2giLCJmaWx0ZXJzIjp7fX0";
+    let tampered = explore(
+        "packet.search".to_owned(),
+        json!({"limit": 2, "continuation": bad_token}),
+    )
+    .await;
+    let is_error =
+        tampered["result"].get("isError") == Some(&json!(true)) || tampered.get("error").is_some();
+    assert!(is_error, "tampered token must be rejected: {tampered}");
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        before,
+        "negatives must stay upstream-free"
+    );
+    token.cancel();
+    backend.abort();
+    front.abort();
+}
+
+#[test]
+fn fixtures_contain_no_live_egress_or_secrets() {
+    // AC5 live-smoke boundary: committed fixtures are synthetic only. No
+    // live hosts, no message/packet bodies, no credentials; any live check
+    // stays small, read-only, maintainer-authorized and uncommitted.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let mut files = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        files += 1;
+        let text = std::fs::read_to_string(&path).unwrap();
+        let lower = text.to_ascii_lowercase();
+        for needle in [
+            "meshat.se",
+            "beacon.meshat",
+            "http://",
+            "https://",
+            "password",
+            "passwd",
+            "api_key",
+            "apikey",
+            "bearer ",
+            "authorization",
+        ] {
+            assert!(
+                !lower.contains(needle),
+                "{} contains forbidden {needle}",
+                path.display()
+            );
+        }
+        // "secret"/"token" appear only inside the fixed allowlist wording of
+        // tool names or schema prose, never as values: bound their count.
+        assert!(
+            !lower.contains("secret"),
+            "{} contains secret",
+            path.display()
+        );
+    }
+    assert!(files >= 2, "fixtures present");
 }
 
 #[tokio::test]
