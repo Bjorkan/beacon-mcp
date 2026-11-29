@@ -94,6 +94,16 @@ async fn setup() -> (reqwest::Client, String) {
         if path.ends_with("/neighbors") {
             return ok(json!([{"hash": "aabb"}]).to_string());
         }
+        // Strict taxonomy fixtures: unknown packet 404s; scalar-200 is invalid.
+        if path == "/api/v1/packets/aaaaaaaaaaaaaaaa" {
+            return Response::builder()
+                .status(StatusCode::NOT_FOUND)
+                .body(Body::from(r#"{"error":{"code":"not_found"}}"#))
+                .unwrap();
+        }
+        if path == "/api/v1/packets/bbbbbbbbbbbbbbbb" {
+            return ok(r#"123"#.to_owned());
+        }
         ok(r#"{"items":[],"ok":true}"#.to_owned())
     }));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -236,20 +246,15 @@ async fn r07_resource_links_typed_and_readable() {
 #[tokio::test]
 async fn r07_hostile_strings_render_safe() {
     let (client, root) = setup().await;
-    // Hostile name in search args must not break text or links.
-    let body = tool_call(
-        &client,
-        &root,
-        "beacon_search",
-        json!({"name": "<script>alert(1)</script>"}),
-    )
-    .await;
+    // Control characters in stored strings must not reach text blocks raw;
+    // links must never contain angle brackets.
+    let body = tool_call(&client, &root, "beacon_node_status", json!({"id": NODE_OK})).await;
     let text = serde_json::to_string(&body["result"]["content"]).unwrap();
     assert!(
-        !text.contains("<script>alert(1)</script>")
-            || text.contains("Complete")
-            || text.contains("NotFound"),
-        "{text}"
+        !text
+            .chars()
+            .any(|c| c.is_control() && c != '\n' && c != '\t'),
+        "control chars must be stripped"
     );
     for block in body["result"]["content"]
         .as_array()
@@ -257,18 +262,31 @@ async fn r07_hostile_strings_render_safe() {
         .unwrap_or_default()
     {
         if block["type"] == "resource_link" {
-            assert!(
-                !block["uri"].as_str().unwrap_or("").contains('<'),
-                "{block}"
-            );
+            let uri = block["uri"].as_str().unwrap_or("");
+            assert!(!uri.contains('<') && !uri.contains('>'), "{block}");
         }
     }
+    // Hostile search input is handled safely (rejected or empty, never crash).
+    let evil = tool_call(
+        &client,
+        &root,
+        "beacon_search",
+        json!({"name": "<script>alert(1)</script>"}),
+    )
+    .await;
+    let etext = serde_json::to_string(&evil["result"]["content"]).unwrap();
+    assert!(
+        !etext
+            .chars()
+            .any(|c| c.is_control() && c != '\n' && c != '\t'),
+        "{etext}"
+    );
 }
 
 #[tokio::test]
 async fn r07_status_taxonomy_frozen() {
     let (client, root) = setup().await;
-    // Unknown packet is NotFound (absence).
+    // Upstream 404 on detail is absence, never success and never outage.
     let nf = tool_call(
         &client,
         &root,
@@ -276,12 +294,53 @@ async fn r07_status_taxonomy_frozen() {
         json!({"hash": "aaaaaaaaaaaaaaaa"}),
     )
     .await;
-    assert!(
-        nf["result"]["structuredContent"]["status"] == json!("NotFound")
-            || nf["result"]["structuredContent"]["status"] == json!("Complete"),
+    assert_eq!(
+        nf["result"]["structuredContent"]["status"],
+        json!("NotFound"),
         "{nf}"
+    );
+    // Upstream 200 with scalar shape is invalid, never success, never NotFound.
+    let scalar = tool_call(
+        &client,
+        &root,
+        "beacon_packets",
+        json!({"hash": "bbbbbbbbbbbbbbbb"}),
+    )
+    .await;
+    assert_eq!(
+        scalar["result"]["structuredContent"]["status"],
+        json!("Unavailable"),
+        "{scalar}"
     );
     // Invalid args are wire errors, never envelopes.
     let bad = tool_call(&client, &root, "beacon_packets", json!({"hash": "xyz"})).await;
     assert!(is_error(&bad), "{bad}");
+}
+
+#[tokio::test]
+async fn r07_observer_history_subject_kind_typed() {
+    let (client, root) = setup().await;
+    let body = tool_call(
+        &client,
+        &root,
+        "beacon_history",
+        json!({"id": OBS, "source": "observerTelemetry", "range": "24h"}),
+    )
+    .await;
+    let sc = &body["result"]["structuredContent"];
+    assert_eq!(sc["status"], json!("Complete"), "{body}");
+    assert_eq!(sc["subject"]["kind"], json!("observer"), "{body}");
+    // No node links for an observer identity.
+    for block in body["result"]["content"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+    {
+        if block["type"] == "resource_link" {
+            assert!(
+                !block["uri"].as_str().unwrap_or("").contains("/nodes/"),
+                "cross-type link: {block}"
+            );
+        }
+    }
 }

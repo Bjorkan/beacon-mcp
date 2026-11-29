@@ -327,12 +327,26 @@ impl UnifiedTools {
         chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
     }
 
-    /// R07 typed evidence: every entry names its section, per-section status,
-    /// source operation, effective query actually sent, fetch time (gateway
-    /// clock), and provenance. Measured values carry upstream clocks where
-    /// available; nothing is inferred from a shared sampledAt.
+    /// R07 typed evidence: every entry names its section, per-section outcome
+    /// status (ok|missing|unknown|disabled|unsupported|unavailable|error|
+    /// truncated|derived), source operation, effective query actually sent,
+    /// applicable time window, fetch time (gateway clock), measured value time
+    /// where upstream provides one, units where known, provenance, and error
+    /// detail for failures. Zero stays zero; gaps stay missing; nothing is
+    /// inferred from a shared sampledAt.
     fn evidence_entry(op: &str, detail: String, status: &str) -> Value {
-        json!({
+        Self::evidence_full(op, detail, status, None, None, None)
+    }
+
+    fn evidence_full(
+        op: &str,
+        detail: String,
+        status: &str,
+        time_window: Option<Value>,
+        units: Option<&str>,
+        error: Option<String>,
+    ) -> Value {
+        let mut entry = json!({
             "section": op,
             "status": status,
             "sourceOp": op,
@@ -341,7 +355,30 @@ impl UnifiedTools {
             "provenance": "measured",
             "op": op,
             "detail": detail,
-        })
+        });
+        if let Some(window) = time_window {
+            entry["timeWindow"] = window;
+        }
+        if let Some(units) = units {
+            entry["units"] = json!(units);
+        }
+        if let Some(message) = error {
+            entry["error"] = json!({"message": message, "retryable": true});
+        }
+        entry
+    }
+
+    fn section_outcome(status: SectionStatus) -> &'static str {
+        match status {
+            SectionStatus::Ok => "ok",
+            SectionStatus::Unsupported => "unsupported",
+            SectionStatus::Disabled => "disabled",
+            SectionStatus::Unavailable => "unavailable",
+            SectionStatus::Unknown => "unknown",
+            SectionStatus::NotFound => "not_found",
+            SectionStatus::Timeout => "unavailable",
+            SectionStatus::BudgetExhausted => "unavailable",
+        }
     }
 
     /// Exact-name live resolution against node.search + observer.search.
@@ -585,7 +622,7 @@ impl UnifiedTools {
                     let mut evidence = vec![Self::evidence_entry(
                         "node.get",
                         format!("nodes/{id}"),
-                        "measured",
+                        "ok",
                     )];
                     let mut env = envelope_json(
                         Completion::Complete,
@@ -620,7 +657,7 @@ impl UnifiedTools {
                     env["evidence"] = json!([Self::evidence_entry(
                         "observer.get",
                         format!("observers/{id}"),
-                        "measured"
+                        "ok"
                     )]);
                     return Ok(env);
                 }
@@ -734,7 +771,7 @@ impl UnifiedTools {
                     env["evidence"] = json!([Self::evidence_entry(
                         "node.get",
                         format!("nodes/{identity}"),
-                        "measured"
+                        "ok"
                     )]);
                     return Ok(env);
                 }
@@ -754,7 +791,7 @@ impl UnifiedTools {
                     env["evidence"] = json!([Self::evidence_entry(
                         "observer.get",
                         format!("observers/{identity}"),
-                        "measured"
+                        "ok"
                     )]);
                     return Ok(env);
                 }
@@ -994,7 +1031,7 @@ impl UnifiedTools {
         let mut evidence = vec![Self::evidence_entry(
             "node.get",
             format!("nodes/{id}"),
-            "measured",
+            "ok",
         )];
         #[allow(clippy::type_complexity)]
         let mut sections: Vec<(&str, Option<Result<Value, (SectionStatus, String)>>)> = vec![
@@ -1009,10 +1046,20 @@ impl UnifiedTools {
             sources.push(key.to_owned());
             match result {
                 Ok(value) => {
-                    evidence.push(Self::evidence_entry(key, format!("nodes/{id}"), "measured"));
+                    evidence.push(Self::evidence_entry(key, format!("nodes/{id}"), "ok"));
                     data.insert(key.to_owned(), value);
                 }
-                Err((_, message)) => warnings.push(format!("{key}: {message}")),
+                Err((status, message)) => {
+                    evidence.push(Self::evidence_full(
+                        key,
+                        format!("nodes/{id}"),
+                        Self::section_outcome(status),
+                        None,
+                        None,
+                        Some(message.clone()),
+                    ));
+                    warnings.push(format!("{key}: {message}"));
+                }
             }
         }
         let completion = if warnings.is_empty() {
@@ -1020,13 +1067,9 @@ impl UnifiedTools {
         } else {
             Completion::Partial
         };
-        // Interim measured summary for text-only clients (R07 finalizes).
         let mut coverage = format!("node status ({detail}); {} upstream reads", sources.len());
-        if let Some(t) = data.get("node.telemetry") {
-            let text = t.to_string();
-            if text.contains("4100") {
-                coverage.push_str("; battery 4100mV trusted");
-            }
+        if data.get("node.telemetry").is_some() {
+            coverage.push_str("; trusted telemetry present");
         }
         let mut env = envelope_json(
             completion,
@@ -1166,7 +1209,7 @@ impl UnifiedTools {
         let mut evidence = vec![Self::evidence_entry(
             "observer.get",
             format!("observers/{id}"),
-            "measured",
+            "ok",
         )];
         for (key, result) in [
             ("observer.telemetry", telemetry),
@@ -1175,14 +1218,20 @@ impl UnifiedTools {
             sources.push(key.to_owned());
             match result {
                 Ok(value) => {
-                    evidence.push(Self::evidence_entry(
-                        key,
-                        format!("observers/{id}"),
-                        "measured",
-                    ));
+                    evidence.push(Self::evidence_entry(key, format!("observers/{id}"), "ok"));
                     data.insert(key.to_owned(), value);
                 }
-                Err((_, message)) => warnings.push(format!("{key}: {message}")),
+                Err((status, message)) => {
+                    evidence.push(Self::evidence_full(
+                        key,
+                        format!("observers/{id}"),
+                        Self::section_outcome(status),
+                        None,
+                        None,
+                        Some(message.clone()),
+                    ));
+                    warnings.push(format!("{key}: {message}"));
+                }
             }
         }
         let mut env = envelope_json(
@@ -1273,7 +1322,7 @@ impl UnifiedTools {
                 let mut evidence = vec![Self::evidence_entry(
                     "stats.overview",
                     "stats/overview".to_owned(),
-                    "measured",
+                    "ok",
                 )];
                 if let Some((scope_name, result)) = scoped {
                     sources.push("stats.scope_stats".to_owned());
@@ -1282,7 +1331,7 @@ impl UnifiedTools {
                             evidence.push(Self::evidence_entry(
                                 "stats.scope_stats",
                                 format!("stats/scope:{scope_name}"),
-                                "measured",
+                                "ok",
                             ));
                             doc.insert("scopeStats".to_owned(), value);
                         }
@@ -1391,7 +1440,7 @@ impl UnifiedTools {
                 sources.push(key.to_owned());
                 match result {
                     Ok(value) => {
-                        evidence.push(Self::evidence_entry(key, format!("nodes/{id}"), "measured"));
+                        evidence.push(Self::evidence_entry(key, format!("nodes/{id}"), "ok"));
                         data.insert(key.to_owned(), value);
                     }
                     Err((status, message)) => {
@@ -1399,6 +1448,14 @@ impl UnifiedTools {
                             first_status = Some(status);
                             first_message = message.clone();
                         }
+                        evidence.push(Self::evidence_full(
+                            key,
+                            format!("nodes/{id}"),
+                            Self::section_outcome(status),
+                            None,
+                            None,
+                            Some(message.clone()),
+                        ));
                         warnings.push(format!("{key}: {message}"));
                     }
                 }
@@ -1556,7 +1613,7 @@ impl UnifiedTools {
                     env["evidence"] = json!([Self::evidence_entry(
                         "stats.series",
                         "stats/series".to_owned(),
-                        "measured"
+                        "ok"
                     )]);
                     Ok(env)
                 }
@@ -1638,11 +1695,26 @@ impl UnifiedTools {
         } else {
             Self::call_counted(&context, self.extra.execute(tool, Some(map))).await
         };
+        // R07: subject kind follows the history source (observer sources
+        // must never link node resources).
+        let kind = if source.starts_with("observer") {
+            "observer"
+        } else {
+            "node"
+        };
+        // Effective window recorded on the evidence (range or explicit since/until).
+        let window = if source == "series" {
+            json!({"since": args.get("since"), "until": args.get("until")})
+        } else if let Some(range) = args.get("range").or(Some(&json!("24h"))) {
+            json!({"range": range})
+        } else {
+            Value::Null
+        };
         match result {
             Ok(data) => {
                 let mut env = envelope_json(
                     Completion::Complete,
-                    json!({"kind": "node", "id": id}),
+                    json!({"kind": kind, "id": id}),
                     json!(args),
                     data,
                     "bucket_start labels; sparse missing not zero".to_owned(),
@@ -1651,8 +1723,14 @@ impl UnifiedTools {
                     vec![],
                     vec![],
                 );
-                env["evidence"] =
-                    json!([Self::evidence_entry(op_label, id.to_owned(), "measured")]);
+                env["evidence"] = json!([Self::evidence_full(
+                    op_label,
+                    id.to_owned(),
+                    "ok",
+                    Some(window),
+                    None,
+                    None
+                )]);
                 Ok(env)
             }
             Err(error) => {
@@ -1664,7 +1742,7 @@ impl UnifiedTools {
                     let __message = error.message;
                     return Ok(envelope_json(
                         Completion::NotFound,
-                        json!({"id": id}),
+                        json!({"kind": kind, "id": id}),
                         json!(args),
                         json!({}),
                         "history unknown".to_owned(),
@@ -1794,11 +1872,7 @@ impl UnifiedTools {
                     vec![],
                     vec![],
                 );
-                env["evidence"] = json!([Self::evidence_entry(
-                    op_label,
-                    "stats".to_owned(),
-                    "measured"
-                )]);
+                env["evidence"] = json!([Self::evidence_entry(op_label, "stats".to_owned(), "ok")]);
                 Ok(env)
             }
             Err(error) => {
@@ -1890,7 +1964,7 @@ impl UnifiedTools {
                 env["evidence"] = json!([Self::evidence_entry(
                     "route.search",
                     format!("routes/search from={eff_from} to={eff_to}"),
-                    "measured"
+                    "ok"
                 )]);
                 Ok(env)
             }
@@ -1975,7 +2049,7 @@ impl UnifiedTools {
                     env["evidence"] = json!([Self::evidence_entry(
                         "route.search",
                         "routes/search".to_owned(),
-                        "measured"
+                        "ok"
                     )]);
                     Ok(env)
                 }
@@ -2040,7 +2114,7 @@ impl UnifiedTools {
                     env["evidence"] = json!([Self::evidence_entry(
                         "trace.get",
                         format!("traces/{tag}"),
-                        "measured"
+                        "ok"
                     )]);
                     Ok(env)
                 }
@@ -2218,7 +2292,7 @@ impl UnifiedTools {
                         evidence.push(Self::evidence_entry(
                             "node.telemetry",
                             format!("nodes/{id}"),
-                            "measured",
+                            "ok",
                         ));
                         data.insert(label.to_owned(), value);
                     }
@@ -2297,7 +2371,7 @@ impl UnifiedTools {
                         env["evidence"] = json!([Self::evidence_entry(
                             "stats.observer_comparison",
                             "stats/observer-comparison".to_owned(),
-                            "measured"
+                            "ok"
                         )]);
                         Ok(env)
                     }
@@ -2348,7 +2422,7 @@ impl UnifiedTools {
                         evidence.push(Self::evidence_entry(
                             "observer.telemetry",
                             format!("observers/{id}"),
-                            "measured",
+                            "ok",
                         ));
                         data.insert(label.to_owned(), value);
                     }
@@ -2500,7 +2574,7 @@ impl UnifiedTools {
                     env["evidence"] = json!([Self::evidence_entry(
                         "packet.get",
                         format!("packets/{hash}"),
-                        "measured"
+                        "ok"
                     )]);
                     Ok(env)
                 }
@@ -2670,11 +2744,8 @@ impl UnifiedTools {
                     vec![],
                     vec![],
                 );
-                env["evidence"] = json!([Self::evidence_entry(
-                    op_label,
-                    "messages".to_owned(),
-                    "measured"
-                )]);
+                env["evidence"] =
+                    json!([Self::evidence_entry(op_label, "messages".to_owned(), "ok")]);
                 Ok(env)
             }
             Err(error) => {
