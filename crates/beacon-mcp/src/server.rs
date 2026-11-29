@@ -76,13 +76,12 @@ fn validate_field_with_root(
             }));
         }
     }
-    if let Some(branches) = schema.get("anyOf").and_then(Value::as_array) {
-        if !branches
+    if let Some(branches) = schema.get("anyOf").and_then(Value::as_array)
+        && !branches
             .iter()
             .any(|branch| validate_field_with_root(value, branch, schema_root, path).is_ok())
-        {
-            return Err(format!("{path}: Invalid input: does not match any schema"));
-        }
+    {
+        return Err(format!("{path}: Invalid input: does not match any schema"));
     }
     if let Some(negated) = schema.get("not")
         && validate_field_with_root(value, negated, schema_root, path).is_ok()
