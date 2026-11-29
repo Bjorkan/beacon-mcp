@@ -22,13 +22,23 @@ tool listings and from `beacon_explore`-style operation lists.
 ## Schemas
 
 Published contracts: `crates/beacon-workflows/src/*-tool-definitions.json`
-(draft 2020-12, `$schema` declared). Generated from typed Rust structures in
-that validation is performed by `crates/beacon-mcp/src/server.rs`
-(`validate_field_with_root`), which is 2020-12 compatible for the published
-keywords: `$ref`/`$defs`, `oneOf`/`anyOf`/`allOf`, nested objects/arrays,
-`type` arrays, `format` (uuid asserted via `Uuid::parse_str`, others pass),
-`if`/`then`/`else`, plus original flat bounds. Unknown input keys rejected;
-unknown upstream output fields retained raw.
+(draft 2020-12, `$schema` declared as identifier only — the gateway does NOT
+claim full 2020-12 compliance). Validation is performed by
+`crates/beacon-mcp/src/server.rs` (`validate_field_with_root`), which supports
+exactly: `$ref` (local `#/` only, depth ≤32, external/cyclic fail closed),
+`$defs`, `oneOf`/`anyOf`/`allOf`, `not`, `if`/`then`/`else`, nested
+objects/arrays, `type` arrays, `required`, `additionalProperties`
+(bool/schema), `properties`, `items`, `enum`/`const`, `format` (uuid asserted
+via `Uuid::parse_str`, others pass through), `min/maxLength`, `pattern`,
+`minimum`/`maximum`/`exclusiveMinimum`, `min/maxItems`. Explicitly NOT
+enforced (ignored, never change decisions): `multipleOf`,
+`exclusiveMaximum`, `prefixItems`, `contains`, `patternProperties`,
+`propertyNames`, `unevaluatedProperties`, `dependentRequired`,
+`dependentSchemas`, `contentMediaType`, `contentEncoding`, and any other
+2020-12 keyword not listed above. Unknown input keys rejected; unknown
+upstream output fields retained raw. Output schemas are typed per-state:
+`AmbiguousEntity` requires bounded `data.candidates` (≤10); `Partial`
+requires non-empty `warnings` (via `allOf` if/then).
 
 Generation method: contracts are checked in for review; `registry_schema_tokens`
 tests fail on unchecked drift (keys/paths/$schema) and on upstream mismatch

@@ -49,7 +49,14 @@
           "type": "object"
         },
         "data": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
         },
         "evidence": {
           "type": "array"
@@ -94,6 +101,42 @@
         "limitations",
         "warnings",
         "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
       ]
     },
     "title": "Capabilities",
@@ -224,7 +267,14 @@
           "type": "object"
         },
         "data": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
         },
         "evidence": {
           "type": "array"
@@ -269,6 +319,42 @@
         "limitations",
         "warnings",
         "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
       ]
     },
     "title": "Search",
@@ -364,7 +450,14 @@
           "type": "object"
         },
         "data": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
         },
         "evidence": {
           "type": "array"
@@ -409,6 +502,42 @@
         "limitations",
         "warnings",
         "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
       ]
     },
     "title": "Node status",
@@ -489,7 +618,14 @@
           "type": "object"
         },
         "data": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
         },
         "evidence": {
           "type": "array"
@@ -534,6 +670,42 @@
         "limitations",
         "warnings",
         "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
       ]
     },
     "title": "Observer status",
@@ -637,7 +809,14 @@
           "type": "object"
         },
         "data": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
         },
         "evidence": {
           "type": "array"
@@ -682,6 +861,42 @@
         "limitations",
         "warnings",
         "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
       ]
     },
     "title": "Network status",
@@ -776,7 +991,14 @@
           "type": "object"
         },
         "data": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
         },
         "evidence": {
           "type": "array"
@@ -821,6 +1043,42 @@
         "limitations",
         "warnings",
         "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
       ]
     },
     "title": "Polling",
@@ -948,7 +1206,14 @@
           "type": "object"
         },
         "data": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
         },
         "evidence": {
           "type": "array"
@@ -993,6 +1258,42 @@
         "limitations",
         "warnings",
         "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
       ]
     },
     "title": "History",
@@ -1108,7 +1409,14 @@
           "type": "object"
         },
         "data": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
         },
         "evidence": {
           "type": "array"
@@ -1153,6 +1461,42 @@
         "limitations",
         "warnings",
         "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
       ]
     },
     "title": "Analyze network",
@@ -1239,7 +1583,14 @@
           "type": "object"
         },
         "data": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
         },
         "evidence": {
           "type": "array"
@@ -1284,6 +1635,42 @@
         "limitations",
         "warnings",
         "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
       ]
     },
     "title": "Analyze link",
@@ -1384,7 +1771,14 @@
           "type": "object"
         },
         "data": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
         },
         "evidence": {
           "type": "array"
@@ -1429,6 +1823,42 @@
         "limitations",
         "warnings",
         "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
       ]
     },
     "title": "Routes",
@@ -1523,7 +1953,14 @@
           "type": "object"
         },
         "data": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
         },
         "evidence": {
           "type": "array"
@@ -1568,6 +2005,42 @@
         "limitations",
         "warnings",
         "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
       ]
     },
     "title": "Compare",
@@ -1678,7 +2151,14 @@
           "type": "object"
         },
         "data": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
         },
         "evidence": {
           "type": "array"
@@ -1723,6 +2203,42 @@
         "limitations",
         "warnings",
         "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
       ]
     },
     "title": "Packets",
@@ -1833,7 +2349,14 @@
           "type": "object"
         },
         "data": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
         },
         "evidence": {
           "type": "array"
@@ -1878,6 +2401,42 @@
         "limitations",
         "warnings",
         "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
       ]
     },
     "title": "Messages",
