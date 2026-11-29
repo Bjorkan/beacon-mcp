@@ -615,8 +615,7 @@ async fn mrtr_retry_is_stateless_across_replicas() {
 
 #[tokio::test]
 async fn extension_protocol_matrix_offline_verified() {
-    // Offline-verified cells (mock host, this binary): ui + skills
-    // extensions advertised, 14 tools, 5 ui views, tool-only fallback.
+    // Offline-verified cells: Skills, 14 tools, no UI extension.
     // Proprietary hosts and live peers stay UNVERIFIED (see 26-r11-evals.md);
     // this test pins the offline cells only.
     let (base, _tasks) = mock_router().await;
@@ -632,7 +631,7 @@ async fn extension_protocol_matrix_offline_verified() {
     .await;
     let caps = &disc["result"]["capabilities"];
     assert!(
-        caps["extensions"]["io.modelcontextprotocol/ui"].is_object(),
+        caps["extensions"]["io.modelcontextprotocol/ui"].is_null(),
         "{disc}"
     );
     assert!(
@@ -668,8 +667,8 @@ async fn extension_protocol_matrix_offline_verified() {
         .iter()
         .filter(|r| r["uri"].as_str().unwrap_or("").starts_with("ui://"))
         .count();
-    assert_eq!(views, 5, "{resources}");
-    // Tool-only fallback completes the same task without Apps.
+    assert_eq!(views, 0, "{resources}");
+    // Tool-only fallback completes the same task without Skills.
     let tool = call(
         &http,
         &root,
