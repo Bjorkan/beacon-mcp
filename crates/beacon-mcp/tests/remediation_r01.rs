@@ -110,6 +110,25 @@ async fn setup_permissive() -> (
                 },
             ),
         )
+        .route(
+            "/api/v1/nodes/{id}/poller",
+            get(
+                |axum::extract::Path(id): axum::extract::Path<String>| async move {
+                    if id == E500 {
+                        return Response::builder()
+                            .status(StatusCode::INTERNAL_SERVER_ERROR)
+                            .body(Body::from(r#"{"error":{"code":"boom"}}"#))
+                            .unwrap();
+                    }
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .body(Body::from(
+                            r#"{"nodeId":"x","claim":null,"targets":[],"slots":{}}"#,
+                        ))
+                        .unwrap()
+                },
+            ),
+        )
         .merge(router);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/", listener.local_addr().unwrap());
@@ -289,10 +308,11 @@ async fn r01_empty_evidence_documents_placeholder() {
         json!("Complete"),
         "{body}"
     );
-    assert_eq!(
-        body["result"]["structuredContent"]["evidence"],
-        json!([]),
-        "R01 documents F05: evidence is empty placeholder today"
+    assert!(
+        body["result"]["structuredContent"]["evidence"]
+            .as_array()
+            .is_some_and(|e| !e.is_empty()),
+        "R05 fills evidence for trusted node status: {body}"
     );
     token.cancel();
     for t in tasks {
@@ -302,12 +322,13 @@ async fn r01_empty_evidence_documents_placeholder() {
 
 #[tokio::test]
 async fn r01_polling_500_documents_false_notfound() {
-    // F06: upstream 500 on polling surfaces as NotFound envelope (should be Unavailable).
+    // F06 fixed in R05: upstream 500 on polling surfaces as Unavailable
+    // (was NotFound envelope). Historical buggy behavior retired.
     let (client, root, token, tasks) = setup_permissive().await;
     let body = tool_call(&client, &root, "beacon_polling", json!({"id": E500})).await;
     assert_eq!(
         body["result"]["structuredContent"]["status"],
-        json!("NotFound"),
+        json!("Unavailable"),
         "{body}"
     );
     token.cancel();
