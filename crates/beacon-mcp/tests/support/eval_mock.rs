@@ -34,6 +34,7 @@ pub const UNKNOWN: &str = "00000000-0000-4000-8000-000000000000";
 pub struct Ctx {
     pub calls: Arc<AtomicUsize>,
     pub bytes: Arc<AtomicUsize>,
+    pub base_url: String,
 }
 
 fn node_obj(id: &str, name: &str) -> Value {
@@ -305,6 +306,26 @@ pub async fn setup() -> (
             }
         }
     }));
+    // Test-only reset endpoint on the loopback mock, never on the gateway.
+    let router = router.route(
+        "/__eval_reset",
+        axum::routing::post({
+            let calls = calls.clone();
+            let bytes = bytes.clone();
+            let e503 = e503.clone();
+            move || {
+                let calls = calls.clone();
+                let bytes = bytes.clone();
+                let e503 = e503.clone();
+                async move {
+                    calls.store(0, Ordering::SeqCst);
+                    bytes.store(0, Ordering::SeqCst);
+                    e503.store(0, Ordering::SeqCst);
+                    StatusCode::NO_CONTENT
+                }
+            }
+        }),
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/", listener.local_addr().unwrap());
     let backend = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
@@ -324,7 +345,11 @@ pub async fn setup() -> (
     (
         reqwest::Client::new(),
         root,
-        Ctx { calls, bytes },
+        Ctx {
+            calls,
+            bytes,
+            base_url: base,
+        },
         token,
         vec![backend, front],
     )
