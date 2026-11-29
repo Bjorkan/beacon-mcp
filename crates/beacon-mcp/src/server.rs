@@ -997,11 +997,7 @@ impl ServerHandler for BeaconServer {
                     .replace('/', "-");
                 let mut link = rmcp::model::Resource::new(uri.clone(), name.clone());
                 link.title = Some(name);
-                link.mime_type = if uri.starts_with("ui://") {
-                    Some("text/html;profile=mcp-app".to_owned())
-                } else {
-                    Some("application/json".to_owned())
-                };
+                link.mime_type = Some("application/json".to_owned());
                 result
                     .content
                     .push(rmcp::model::ContentBlock::ResourceLink(link));
