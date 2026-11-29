@@ -2,7 +2,12 @@
 
 Refs #123, #127, epic #120. Base: `ai-first-fix/03-operation-parity` @ `b39b5d9`.
 Findings: F01 (generic schemas, ignored args) + F07 (pagination/schema end-to-end).
-Contract: R04 planner `ses_ddb1ce3f0ffebLSsCbjeeDEedN`.
+Contract: `docs/ai-first/contracts/r04-expectation-contract.md`
+(SHA-256 `a735a563c299a4d7cdbec2c6f566fd7b596fbe54a4dbd1747c49365e6f86b7bc`,
+reproducible via `sha256sum docs/ai-first/contracts/r04-expectation-contract.md`).
+Note: this hash pins the frozen expectation contract text, not the product
+`unified-tool-definitions.json` (whose hash changes intentionally as schemas
+are corrected).
 
 Upstream pin unchanged: `v2.3.0`; no delta adopted.
 
