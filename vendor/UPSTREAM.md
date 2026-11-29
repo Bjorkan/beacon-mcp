@@ -22,3 +22,8 @@ cargo test --workspace --locked
 The synchronization command refuses branches and moving tags; it requires a
 full 40-character commit SHA. Review the upstream handlers and update the
 checked-in Rust tool discovery contract deliberately if the API changes.
+
+## Handler/DTO comparison (2026-11-29, PR14, read-only, no adoption)
+- Vendor `paths` GET count: 70 total; non-admin 61. Excluded by gateway design (AGENTS §arch): `auth/*` (portal login, not public data), `me/*` (personal accounts/alerts/atlas/sessions/telemetry-requests, auth-required). Remainder maps 1:1 to the 53-entry `Operation` allowlist + internal `ws-ticket` (`client.rs` `Operation` enum only; no caller-controlled host/path).
+- DTO spot-check: `NodePolling {polled bool, poller nullable obj name/observerId, standbys[], latestReadingAt ms}`, `NodeTelemetry {interval, points[{t,batteryMv,temperatureC,uptimeSeconds,readings}], untrustedReadings}`, `PacketPage`, `StatsOverview`, observer companions, `/info` null-minimums quirk — all served production-shaped by strict mocks (`eval_mock.rs`, `remediation_r14.rs` D3 audit pins field names vs vendor).
+- Verdict: pin stays `v2.3.0` (`4c391b84…`, tag `7370576c…`, docs `6660c56b…`); no handler/DTO delta adopted.

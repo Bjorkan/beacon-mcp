@@ -892,6 +892,12 @@ impl ServerHandler for BeaconServer {
         });
         // Tier from detail arg (same vocabulary as workflows): summary 6/12s/3,
         // standard 12/20s/4, full 20/30s/4. Queue wait counts toward deadline.
+        // Worst-case attempt math (incl. shared 1×/info + 1 retry each):
+        // summary+isPoller: get+info+poller+polling+telemetry ≈ 5 +1 retry ≤ 6;
+        // standard: +activity+neighbors ≈ 8 +retries ≤ 12;
+        // full: all companions + search/verify (name paths) +1 retry ≤ 20.
+        // `tier_summary_ispoller_within_budget` pins summary; eval corpus
+        // pins per-scenario `maxUpstreamCalls` for standard/full.
         let (max_attempts, deadline, max_concurrent) = match request
             .arguments
             .as_ref()
