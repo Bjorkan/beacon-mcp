@@ -77,9 +77,10 @@ fn validate_field_with_root(
         }
     }
     if let Some(branches) = schema.get("anyOf").and_then(Value::as_array) {
-        if !branches.iter().any(|branch| {
-            validate_field_with_root(value, branch, schema_root, path).is_ok()
-        }) {
+        if !branches
+            .iter()
+            .any(|branch| validate_field_with_root(value, branch, schema_root, path).is_ok())
+        {
             return Err(format!("{path}: Invalid input: does not match any schema"));
         }
     }
@@ -1387,8 +1388,12 @@ mod schema_keyword_tests {
         });
         assert!(validate_field(&json!({"nested": {}}), &schema, "root").is_err());
         assert!(
-            validate_field(&json!({"nested": {"value": 1, "extra": 2}}), &schema, "root")
-                .is_err()
+            validate_field(
+                &json!({"nested": {"value": 1, "extra": 2}}),
+                &schema,
+                "root"
+            )
+            .is_err()
         );
         assert!(validate_field(&json!({"nested": {"value": 1}}), &schema, "root").is_ok());
         let schema = json!({"oneOf": [{"type":"string"}, {"type":"integer"}], "minLength": 2});
@@ -1402,5 +1407,4 @@ mod schema_keyword_tests {
         assert!(validate_field(&json!({"mode":"execute"}), &schema, "root").is_err());
         assert!(validate_field(&json!({"mode":"execute","args":{}}), &schema, "root").is_ok());
     }
-
 }
