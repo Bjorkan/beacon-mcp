@@ -29,6 +29,33 @@ async fn setup() -> (
                 async move {
                     calls.fetch_add(1, Ordering::SeqCst);
                     let path = request.uri().path().to_owned();
+                    let query = request.uri().query().unwrap_or("").to_owned();
+                    // Query-aware search fixtures for live MRTR resolution.
+                    if path == "/api/v1/nodes" && query.contains("unique") {
+                        let data =
+                            json!({"items": [{"id": UUID, "name": "Unique"}], "hasMore": false});
+                        return axum::response::Response::builder()
+                            .status(axum::http::StatusCode::OK)
+                            .body(axum::body::Body::from(data.to_string()))
+                            .unwrap();
+                    }
+                    if path == "/api/v1/nodes" && query.contains("kalle") {
+                        let data = json!({"items": [
+                            {"id": UUID, "name": "Kalle"},
+                            {"id": UUID2, "name": "Kalle"},
+                        ], "hasMore": false});
+                        return axum::response::Response::builder()
+                            .status(axum::http::StatusCode::OK)
+                            .body(axum::body::Body::from(data.to_string()))
+                            .unwrap();
+                    }
+                    if path == "/api/v1/nodes" || path == "/api/v1/observers" {
+                        let data = json!({"items": [], "hasMore": false});
+                        return axum::response::Response::builder()
+                            .status(axum::http::StatusCode::OK)
+                            .body(axum::body::Body::from(data.to_string()))
+                            .unwrap();
+                    }
                     let (status, data) = match path.as_str() {
                         "/api/v1/iatas" => (
                             axum::http::StatusCode::OK,

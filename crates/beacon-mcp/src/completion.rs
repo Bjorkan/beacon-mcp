@@ -209,8 +209,8 @@ async fn complete_iata(client: &BeaconClient, prefix: &str) -> Result<Completion
         return Ok(empty_completion());
     }
     let upper = prefix.to_ascii_uppercase();
-    // Short deadline: reuse the client's own timeout via a bounded fetch.
-    // On any upstream failure, degrade honestly to empty rather than hang.
+    // Bounded fetch inside the request budget. Upstream timeout/failure is a
+    // transport error (distinct from zero matches), never a silent empty.
     let data = match tokio::time::timeout(
         Duration::from_secs(2),
         client.request(Operation::Iatas, None, &[]),
@@ -218,7 +218,18 @@ async fn complete_iata(client: &BeaconClient, prefix: &str) -> Result<Completion
     .await
     {
         Ok(Ok(value)) => value,
-        _ => return Ok(empty_completion()),
+        Ok(Err(e)) => {
+            return Err(McpError::internal_error(
+                format!("upstream temporarily unavailable: {}", e.code.as_str()),
+                None,
+            ));
+        }
+        Err(_) => {
+            return Err(McpError::internal_error(
+                "upstream completion timed out",
+                None,
+            ));
+        }
     };
     let mut all: Vec<String> = Vec::new();
     if let Some(items) = data
@@ -264,7 +275,18 @@ async fn complete_regions(client: &BeaconClient, prefix: &str) -> Result<Complet
     .await
     {
         Ok(Ok(value)) => value,
-        _ => return Ok(empty_completion()),
+        Ok(Err(e)) => {
+            return Err(McpError::internal_error(
+                format!("upstream temporarily unavailable: {}", e.code.as_str()),
+                None,
+            ));
+        }
+        Err(_) => {
+            return Err(McpError::internal_error(
+                "upstream completion timed out",
+                None,
+            ));
+        }
     };
     let mut all: Vec<String> = Vec::new();
     let push = |all: &mut Vec<String>, v: &Value| {
