@@ -7,7 +7,7 @@ MCP spec reference: `2026-07-28` (verify negotiated revisions before integration
 
 | Revision | SDK (`KNOWN_VERSIONS`, oldest first) | Gateway | Evidence |
 |----------|--------------------------------------|---------|----------|
-| `2024-10-07` | **not** in SDK list | manual stateless fallback in `server.rs::initialize` | `rust/tests/protocol_parity.rs` negotiates legacy |
+| `2024-10-07` | **not** in SDK list | honest SDK fallback, never a spoofed handshake (R08) | `rust/tests/protocol_parity.rs` asserts fallback |
 | `2024-11-05` | known | supported | SDK `model.rs:204-210`, parity tests |
 | `2025-03-26` | known | supported | SDK + parity tests |
 | `2025-06-18` | known | supported | SDK + parity tests |

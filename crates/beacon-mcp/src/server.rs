@@ -339,13 +339,11 @@ impl ServerHandler for BeaconServer {
         context: RequestContext<RoleServer>,
     ) -> Result<InitializeResult, McpError> {
         context.peer.set_peer_info(request.clone());
+        // R08: no version spoofing. rmcp 3.10.0 does not list 2024-10-07 among
+        // its built-in revisions; unknown/legacy revisions fall back honestly
+        // per SDK negotiation instead of a rewritten fake-success handshake.
+        // 2024-11-05 is the oldest fully served revision.
         let mut info = self.negotiate_initialize(&request)?;
-        // rmcp 3.10.0 no longer lists 2024-10-07 among its built-in revisions,
-        // but the existing gateway still serves its stateless initialize.
-        if request.protocol_version.as_str() == "2024-10-07" {
-            info.protocol_version = serde_json::from_str("\"2024-10-07\"")
-                .map_err(|_| McpError::internal_error("Legacy protocol unavailable", None))?;
-        }
         // subscribe in the legacy capability means resources/subscribe, not
         // the modern subscriptions/listen stream supported by this gateway.
         if let Some(resources) = info.capabilities.resources.as_mut() {
@@ -414,8 +412,21 @@ impl ServerHandler for BeaconServer {
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
         // Fixed 14-tool AI-first catalog in required order.
+        // R08: bidirectional Apps association — tools that render a ui://
+        // view carry _meta[apps]{resourceUri,version} (resource->tool already
+        // exists via resource_meta; this closes the loop).
         let mut ordered = Vec::new();
-        for tool in self.unified_tools.list() {
+        for mut tool in self.unified_tools.list() {
+            if let Some(uri) = crate::apps::view_for_tool(tool.name.as_ref())
+                && let Ok(apps_meta) =
+                    serde_json::from_value::<rmcp::model::MetaObject>(crate::apps::tool_meta(uri))
+            {
+                let mut merged = tool.meta.unwrap_or_default();
+                for (key, value) in apps_meta.0 {
+                    merged.0.insert(key, value);
+                }
+                tool.meta = Some(merged);
+            }
             ordered.push(tool);
         }
         for tool in self.explore_tools.list() {

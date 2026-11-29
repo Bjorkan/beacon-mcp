@@ -528,8 +528,14 @@ async fn legacy_initialize_does_not_advertise_resource_subscribe() {
             }})).send().await.unwrap();
         assert_eq!(response.status(), 200);
         let body = response.text().await.unwrap();
+        // R08: SDK-unknown 2024-10-07 honestly falls back (never spoofed).
+        let expected = if revision == "2024-10-07" {
+            "2025-11-25"
+        } else {
+            revision
+        };
         assert!(
-            body.contains(&format!("\"protocolVersion\":\"{revision}\"")),
+            body.contains(&format!("\"protocolVersion\":\"{expected}\"")),
             "{body}"
         );
         assert!(body.contains("resources"), "{body}");

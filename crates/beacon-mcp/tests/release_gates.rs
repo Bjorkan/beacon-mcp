@@ -85,8 +85,8 @@ async fn call(
 async fn fourteen_tools_in_fixed_order_modern_and_legacy() {
     let (client, root, token, tasks) = setup().await;
     // Fixed order across the full transport-supported range. 2024-10-07 is
-    // handshake-only (transport rejects it past initialize); 2024-11-05 is
-    // the oldest fully served revision.
+    // SDK-unknown and honestly negotiates to a supported revision (never a
+    // spoofed handshake); 2024-11-05 is the oldest fully served revision.
     for protocol in ["2026-07-28", "2024-11-05"] {
         let body = call(
             &client,
@@ -102,7 +102,8 @@ async fn fourteen_tools_in_fixed_order_modern_and_legacy() {
         let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(names, EXPECTED_ORDER, "{protocol}");
     }
-    // Legacy handshake still answers cleanly with the release version.
+    // Legacy 2024-10-07 is SDK-unknown: honest negotiation falls back to a
+    // supported revision instead of a rewritten fake-success handshake (R08).
     let init: Value = client
         .post(&root)
         .header("Accept", "application/json, text/event-stream")
@@ -118,7 +119,10 @@ async fn fourteen_tools_in_fixed_order_modern_and_legacy() {
         .json()
         .await
         .unwrap();
-    assert_eq!(init["result"]["protocolVersion"], "2024-10-07", "{init}");
+    assert_ne!(
+        init["result"]["protocolVersion"], "2024-10-07",
+        "no spoofed handshake: {init}"
+    );
     assert_eq!(init["result"]["serverInfo"]["version"], "3.0.0", "{init}");
     assert!(
         init["result"]["capabilities"].to_string().contains("tools"),

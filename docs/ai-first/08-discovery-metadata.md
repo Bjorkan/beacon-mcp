@@ -9,8 +9,9 @@ Upstream re-verified 2026-11-28: latest published release still `v2.3.0`
 ## Instructions
 
 Single source: `SERVER_INSTRUCTIONS` in `crates/beacon-mcp/src/server.rs`,
-served identically via `server/discover` and legacy `initialize` (all six
-negotiated revisions including `2024-10-07`). Covers task-first selection,
+served identically via `server/discover` and legacy `initialize` (all
+SDK-supported negotiated revisions; unknown `2024-10-07` honestly falls back
+instead of a spoofed handshake). Covers task-first selection,
 ambiguity handling, missing-vs-zero, domain-vs-transport errors, evidence
 limits, polling semantics, time windows, read-only bounds, untrusted external
 data. Legacy clients that ignore `instructions` still get expanded per-tool

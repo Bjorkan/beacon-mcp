@@ -59,9 +59,9 @@ baseline asserted by `baseline_inventory`. Headline moves:
 
 ## Protocol and client support matrix
 
-| Surface | Modern (`2026-07-28`) | Supported legacy (`2024-11-05`+) | Oldest handshake (`2024-10-07`) |
+| Surface | Modern (`2026-07-28`) | Supported legacy (`2024-11-05`+) | Unknown `2024-10-07` |
 |---|---|---|---|
-| 14 tools + envelope | wire-verified | wire-verified, fixed order | `initialize` answers cleanly; past-`initialize` requests are transport-rejected — upgrade the client |
+| 14 tools + envelope | wire-verified | wire-verified, fixed order | honestly falls back to a supported revision (no spoofed handshake) — upgrade the client |
 | Skills (no directory read) | lists/gets; files via `resources/read` | same; tool-only fallback | — (handshake only) |
 | Apps (`ui://beacon/v1/*`) | 5 views + `apps` extension | same; tool-only fallback | — |
 | Completion | prompt/template args, ≤10 | same | — |
