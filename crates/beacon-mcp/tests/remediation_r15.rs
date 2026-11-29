@@ -419,7 +419,7 @@ async fn r15_messages_two_pages_distinct() {
 // History series + observer comparison: explicit windows reach upstream verbatim.
 #[tokio::test]
 async fn r15_windows_reach_upstream_verbatim() {
-    let (h, _t) = setup_with(|path, query, _, _| {
+    let (h, _t) = setup_with(|path, _query, _, _| {
         if path == "/api/v1/stats/series" {
             return ok(json!({"items": [], "hasMore": false}));
         }
