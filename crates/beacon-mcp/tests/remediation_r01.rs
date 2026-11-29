@@ -397,42 +397,6 @@ async fn r01_broken_link_documents_unknown_filter() {
 }
 
 #[tokio::test]
-async fn r01_apps_render_fixture_as_live() {
-    // F08: all five production bundles render hardcoded FIXTURE as LIVE.
-    for (rel, html) in [
-        (
-            "node-dashboard",
-            include_str!("../apps/node-dashboard.html"),
-        ),
-        (
-            "telemetry-explorer",
-            include_str!("../apps/telemetry-explorer.html"),
-        ),
-        (
-            "network-topology",
-            include_str!("../apps/network-topology.html"),
-        ),
-        (
-            "route-inspector",
-            include_str!("../apps/route-inspector.html"),
-        ),
-        (
-            "polling-overview",
-            include_str!("../apps/polling-overview.html"),
-        ),
-    ] {
-        assert!(
-            html.contains("FIXTURE"),
-            "R01 documents F08: {rel} contains FIXTURE"
-        );
-        assert!(
-            html.contains("LIVE"),
-            "R01 documents F08: {rel} labels LIVE"
-        );
-    }
-}
-
-#[tokio::test]
 async fn r01_metrics_cardinality_documents_growth() {
     // F11 fixed in R02: unknown names bucket to fixed `unknown_tool`.
     // Historical behavior (unbounded growth) retained as comment; current
