@@ -262,7 +262,7 @@ async fn r01_ignored_iata_documents_global_query() {
         json!({"iata": "ARN"}),
     )
     .await;
-    // Call succeeds today but with global data labelled as local query (the defect).
+    // R04 fixed F01 for area: upstream query must contain the requested IATA.
     assert_eq!(
         body["result"]["structuredContent"]["status"],
         json!("Complete"),
@@ -270,8 +270,8 @@ async fn r01_ignored_iata_documents_global_query() {
     );
     let queries = seen.lock().unwrap().join("\n");
     assert!(
-        !queries.contains("ARN"),
-        "R01 documents F01: upstream query has no ARN today:\n{queries}"
+        queries.contains("ARN"),
+        "R04 fixed F01: upstream query must carry ARN:\n{queries}"
     );
     token.cancel();
     for t in [backend, front] {
@@ -356,8 +356,8 @@ async fn r01_broken_link_documents_unknown_filter() {
         "R01 documents F06 broken link path must be error: {body}"
     );
     assert!(
-        text.contains("unknown filter"),
-        "R01 documents F06 broken link path: {body}"
+        text.contains("unknown filter") || text.contains("Unrecognized key"),
+        "R04 removed single-hash contract (schema rejection pre-upstream): {body}"
     );
     token.cancel();
     for t in tasks {
