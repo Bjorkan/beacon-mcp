@@ -122,15 +122,57 @@ async fn cross_replica_calls_are_identical_without_shared_state() {
             "2026-07-28",
         )
         .await;
-        // Compare semantic results, not per-request transport timestamps or
-        // the completion order of independent concurrent upstream reads.
+        // Compare semantic results: normalize per-request transport
+        // timestamps/order, but require same semantic reads (same op keys +
+        // effective queries + outcomes). Dropping all evidence would hide
+        // divergence; timestamps are the only excluded fields.
+        fn normalize(value: &mut Value) {
+            if let Some(evidence) = value.get_mut("evidence").and_then(Value::as_array_mut) {
+                for entry in evidence.iter_mut() {
+                    if let Some(obj) = entry.as_object_mut() {
+                        for key in ["fetchedAt", "startedAtMs", "endedAtMs", "timestamp"] {
+                            obj.remove(key);
+                        }
+                    }
+                }
+                // Order-independent: concurrent companions may complete in
+                // either order; semantic set must match.
+                evidence.sort_by(|a, b| {
+                    serde_json::to_string(a)
+                        .unwrap_or_default()
+                        .cmp(&serde_json::to_string(b).unwrap_or_default())
+                });
+            }
+            // Coverage strings embed operation counts, not times; keep as-is.
+        }
         let mut left = ra["result"]["structuredContent"].clone();
         let mut right = rb["result"]["structuredContent"].clone();
         for value in [&mut left, &mut right] {
-            if let Some(object) = value.as_object_mut() {
-                object.remove("evidence");
-            }
+            normalize(value);
         }
+        // Same semantic reads: same evidence op keys + outcomes.
+        fn semantic_keys(value: &Value) -> Vec<String> {
+            value
+                .get("evidence")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+                .iter()
+                .map(|e| {
+                    format!(
+                        "{}:{}:{}",
+                        e.get("section").and_then(Value::as_str).unwrap_or("?"),
+                        e.get("sourceOp").and_then(Value::as_str).unwrap_or("?"),
+                        e.get("status").and_then(Value::as_str).unwrap_or("?")
+                    )
+                })
+                .collect()
+        }
+        assert_eq!(
+            semantic_keys(&left),
+            semantic_keys(&right),
+            "{tool} evidence reads diverge"
+        );
         assert_eq!(left, right, "{tool}");
     }
     token_a.cancel();

@@ -53,19 +53,38 @@ fn validate_field_with_root(
     schema_root: &Value,
     path: &str,
 ) -> Result<(), String> {
+    validate_field_with_root_depth(value, schema, schema_root, path, 0)
+}
+
+fn validate_field_with_root_depth(
+    value: &Value,
+    schema: &Value,
+    schema_root: &Value,
+    path: &str,
+    depth: usize,
+) -> Result<(), String> {
+    // Bound recursion: malicious/cyclic $ref or deeply nested combinators
+    // must fail closed, never overflow the stack.
+    if depth > 32 {
+        return Err(format!("{path}: Schema validation depth exceeded"));
+    }
     if schema == &Value::Bool(false) {
         return Err(format!("{path}: Rejected by schema"));
     }
     if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
+        // Only local refs; unknown/external refs fail closed.
+        if !reference.starts_with("#/") {
+            return Err(format!("{path}: Invalid schema reference"));
+        }
         let target = resolve_local_ref(schema_root, reference)
             .ok_or_else(|| format!("{path}: Invalid local schema reference"))?;
-        validate_field_with_root(value, target, schema_root, path)?;
+        validate_field_with_root_depth(value, target, schema_root, path, depth + 1)?;
     }
     if let Some(branches) = schema.get("oneOf").and_then(Value::as_array) {
         let mut failures = Vec::new();
         let mut matched = 0;
         for branch in branches {
-            match validate_field_with_root(value, branch, schema_root, path) {
+            match validate_field_with_root_depth(value, branch, schema_root, path, depth + 1) {
                 Ok(()) => matched += 1,
                 Err(message) => failures.push(message),
             }
@@ -77,29 +96,30 @@ fn validate_field_with_root(
         }
     }
     if let Some(branches) = schema.get("anyOf").and_then(Value::as_array)
-        && !branches
-            .iter()
-            .any(|branch| validate_field_with_root(value, branch, schema_root, path).is_ok())
+        && !branches.iter().any(|branch| {
+            validate_field_with_root_depth(value, branch, schema_root, path, depth + 1).is_ok()
+        })
     {
         return Err(format!("{path}: Invalid input: does not match any schema"));
     }
     if let Some(negated) = schema.get("not")
-        && validate_field_with_root(value, negated, schema_root, path).is_ok()
+        && validate_field_with_root_depth(value, negated, schema_root, path, depth + 1).is_ok()
     {
         return Err(format!("{path}: Invalid input: prohibited schema"));
     }
     if let Some(branches) = schema.get("allOf").and_then(Value::as_array) {
         for branch in branches {
-            validate_field_with_root(value, branch, schema_root, path)?;
+            validate_field_with_root_depth(value, branch, schema_root, path, depth + 1)?;
         }
     }
     if let Some(condition) = schema.get("if") {
-        let condition_holds = validate_field_with_root(value, condition, schema_root, path).is_ok();
+        let condition_holds =
+            validate_field_with_root_depth(value, condition, schema_root, path, depth + 1).is_ok();
         if condition_holds && let Some(then_schema) = schema.get("then") {
-            validate_field_with_root(value, then_schema, schema_root, path)?;
+            validate_field_with_root_depth(value, then_schema, schema_root, path, depth + 1)?;
         }
         if !condition_holds && let Some(else_schema) = schema.get("else") {
-            validate_field_with_root(value, else_schema, schema_root, path)?;
+            validate_field_with_root_depth(value, else_schema, schema_root, path, depth + 1)?;
         }
     }
     let kind_value = &schema["type"];
@@ -239,11 +259,12 @@ fn validate_field_with_root(
             return Err(format!("{path}: Invalid array length"));
         }
         for (index, item) in values.iter().enumerate() {
-            validate_field_with_root(
+            validate_field_with_root_depth(
                 item,
                 &schema["items"],
                 schema_root,
                 &format!("{path}.{index}"),
+                depth + 1,
             )?;
         }
     }
@@ -264,22 +285,27 @@ fn validate_field_with_root(
         let properties = schema.get("properties").and_then(Value::as_object);
         for (field, field_value) in object {
             if let Some(rule) = properties.and_then(|p| p.get(field)) {
-                validate_field_with_root(
+                validate_field_with_root_depth(
                     field_value,
                     rule,
                     schema_root,
                     &format!("{path}.{field}"),
+                    depth + 1,
                 )?;
             } else if let Some(additional) = schema.get("additionalProperties") {
-                validate_field_with_root(
+                validate_field_with_root_depth(
                     field_value,
                     additional,
                     schema_root,
                     &format!("{path}.{field}"),
+                    depth + 1,
                 )?;
             }
         }
     }
+    // Unknown keywords (e.g. unknown formats) are ignored per contract:
+    // only uuid format is asserted, others pass through. Unknown $ref kinds
+    // already fail closed above.
     Ok(())
 }
 

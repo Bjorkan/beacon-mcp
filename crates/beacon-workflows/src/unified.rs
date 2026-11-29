@@ -48,6 +48,32 @@ fn tier_for(args: &Map<String, Value>) -> Tier {
     }
 }
 
+/// Uniform identity-selector rule for status/history/polling paths:
+/// pure listing (no identifier) is only valid where documented; otherwise
+/// exactly one of id/name is required. pubkey/prefix must be resolved via
+/// beacon_search first and are rejected here pre-upstream. Returns the
+/// single selector kind or a validation error.
+fn single_identity<'a>(
+    args: &'a Map<String, Value>,
+    tool: &str,
+) -> Result<Option<&'a str>, GatewayError> {
+    let has_id = args.get("id").and_then(Value::as_str).is_some();
+    let has_name = args.get("name").and_then(Value::as_str).is_some();
+    let has_key = args.get("pubkey").and_then(Value::as_str).is_some()
+        || args.get("prefix").and_then(Value::as_str).is_some();
+    if has_key {
+        return Err(invalid(format!(
+            "{tool} requires a UUID or exact name; resolve public keys via beacon_search first"
+        )));
+    }
+    match (has_id, has_name) {
+        (true, true) => Err(invalid("provide exactly one identity selector")),
+        (true, false) => Ok(Some("id")),
+        (false, true) => Ok(Some("name")),
+        (false, false) => Ok(None),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn envelope_json(
     status: Completion,
@@ -445,6 +471,25 @@ impl UnifiedTools {
         );
         let mut candidates: Vec<crate::resolver::Candidate> = Vec::new();
         let mut truncated = false;
+        // Whole-list IATA match: an item matches the area filter iff ANY of
+        // its advertised IATA codes equals the filter (case-insensitive).
+        // Missing area info never matches when a filter is given.
+        fn item_iatas(item: &Value) -> Vec<String> {
+            let mut out = Vec::new();
+            if let Some(arr) = item.get("iatas").and_then(Value::as_array) {
+                for entry in arr {
+                    if let Some(code) = entry.get("iata").or(Some(entry)).and_then(Value::as_str) {
+                        out.push(code.to_ascii_uppercase());
+                    }
+                }
+            }
+            if let Some(code) = item.get("iata").and_then(Value::as_str) {
+                out.push(code.to_ascii_uppercase());
+            }
+            out.sort();
+            out.dedup();
+            out
+        }
         let mut collect = |result: Option<Result<Value, GatewayError>>,
                            entity: EntityType,
                            out: &mut Vec<crate::resolver::Candidate>|
@@ -458,12 +503,20 @@ impl UnifiedTools {
                     Err(e) if e.code == ErrorCode::NotFound => return Ok(()),
                     Err(e) => return Err(e),
                 };
-                let items = data
-                    .get("items")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .or_else(|| data.as_array().cloned())
-                    .unwrap_or_default();
+                // Unexpected page shape is never silent empty/NotFound.
+                // Valid shapes: {"items": [...]} or bare [...]. Anything else
+                // (e.g. 200 with {unexpected:true}) is an honest upstream
+                // error, not proof of absence.
+                let items = if let Some(arr) = data.get("items").and_then(Value::as_array) {
+                    arr.clone()
+                } else if let Some(arr) = data.as_array() {
+                    arr.clone()
+                } else {
+                    return Err(GatewayError::new(
+                        ErrorCode::Unavailable,
+                        "invalid search page shape",
+                    ));
+                };
                 if items.len() > 10
                     || data["pagination"]["hasMore"].as_bool() == Some(true)
                     || data["pagination"]["truncated"].as_bool() == Some(true)
@@ -482,26 +535,22 @@ impl UnifiedTools {
                     {
                         continue;
                     }
-                    let item_iata = item
-                        .get("iatas")
-                        .and_then(Value::as_array)
-                        .and_then(|a| a.first())
-                        .and_then(|v| v.get("iata").or(Some(v)))
-                        .and_then(Value::as_str)
-                        .map(str::to_owned)
-                        .or_else(|| item.get("iata").and_then(Value::as_str).map(str::to_owned));
-                    if let Some(area) = iata
-                        && item_iata
-                            .as_deref()
-                            .is_some_and(|c| !c.eq_ignore_ascii_case(area))
-                    {
-                        continue;
+                    // Whole-list area check: match iff ANY advertised code
+                    // equals the filter. No advertised area + active filter
+                    // never matches (conservative, no guessing).
+                    let codes = item_iatas(&item);
+                    let first_code = codes.first().cloned();
+                    if let Some(area) = iata {
+                        let want = area.to_ascii_uppercase();
+                        if !codes.iter().any(|c| c == &want) {
+                            continue;
+                        }
                     }
                     out.push(crate::resolver::Candidate {
                         identity,
                         entity,
                         name: item_name,
-                        iata: item_iata,
+                        iata: first_code,
                     });
                 }
             }
@@ -526,7 +575,25 @@ impl UnifiedTools {
                     EntityType::Node => {
                         if let Some(node) = NodeId::parse(&only.identity) {
                             match self.verify_node(context, &only.identity).await {
-                                Ok(_) => Ok(Resolved::Node(node)),
+                                Ok(detail) => {
+                                    // Verified identity must match the
+                                    // requested UUID and, for name paths, the
+                                    // normalized name. Wrong identity never
+                                    // becomes Complete.
+                                    let id_ok = detail
+                                        .get("id")
+                                        .and_then(Value::as_str)
+                                        .is_some_and(|id| id == only.identity);
+                                    let name_ok = detail
+                                        .get("name")
+                                        .and_then(Value::as_str)
+                                        .is_none_or(|n| n.eq_ignore_ascii_case(&normalized));
+                                    if id_ok && name_ok {
+                                        Ok(Resolved::Node(node))
+                                    } else {
+                                        Ok(Resolved::NotFound)
+                                    }
+                                }
                                 Err(e) if e.code == ErrorCode::NotFound => Ok(Resolved::NotFound),
                                 Err(e) => Err(e),
                             }
@@ -537,7 +604,21 @@ impl UnifiedTools {
                     EntityType::Observer => {
                         if let Some(observer) = ObserverId::parse(&only.identity) {
                             match self.verify_observer(context, &only.identity).await {
-                                Ok(_) => Ok(Resolved::Observer(observer)),
+                                Ok(detail) => {
+                                    let id_ok = detail
+                                        .get("id")
+                                        .and_then(Value::as_str)
+                                        .is_some_and(|id| id == only.identity);
+                                    let name_ok = detail
+                                        .get("name")
+                                        .and_then(Value::as_str)
+                                        .is_none_or(|n| n.eq_ignore_ascii_case(&normalized));
+                                    if id_ok && name_ok {
+                                        Ok(Resolved::Observer(observer))
+                                    } else {
+                                        Ok(Resolved::NotFound)
+                                    }
+                                }
                                 Err(e) if e.code == ErrorCode::NotFound => Ok(Resolved::NotFound),
                                 Err(e) => Err(e),
                             }
@@ -911,6 +992,9 @@ impl UnifiedTools {
 
     async fn node_status(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         let context = self.context_for(args);
+        // Uniform selector rule: exactly one of id/name; pubkey/prefix must
+        // go via beacon_search. Rejected pre-upstream with zero calls.
+        single_identity(args, "beacon_node_status")?;
         // R05: id OR exact name. Names resolve live (verified, bounded).
         let mut owned_id: Option<String> =
             args.get("id").and_then(Value::as_str).map(str::to_owned);
@@ -1165,6 +1249,33 @@ impl UnifiedTools {
                 }
             }
         }
+        // C7: skipped companions stay visible (never silent). Summary tier
+        // omits redundant reads; polling_skip omits capability-gated reads.
+        // Suppressed sections carry evidence with reason, not data.
+        if !want_activity {
+            evidence.push(Self::evidence_entry(
+                "node.activity",
+                "summary tier omits activity read".to_owned(),
+                "suppressed",
+            ));
+        }
+        if !want_neighbors {
+            evidence.push(Self::evidence_entry(
+                "node.neighbors",
+                "summary tier omits redundant neighbors read (detail carries neighbors)".to_owned(),
+                "suppressed",
+            ));
+        }
+        if !want_poller {
+            evidence.push(Self::evidence_entry(
+                "node.poller",
+                "summary tier omits redundant poller read".to_owned(),
+                "suppressed",
+            ));
+        }
+        // C6: failed /info alone never flips Complete→Partial. Completion
+        // derives from section warnings only; /info incapability is carried
+        // in coverage text, not in completion.
         let completion = if warnings.is_empty() {
             Completion::Complete
         } else {
@@ -1172,7 +1283,14 @@ impl UnifiedTools {
         };
         sources.push("server.info".to_owned());
         if let Some((status, reason)) = polling_skip {
-            for op in ["node.polling", "node.telemetry"] {
+            // Capability-gated reads share one visible skip reason.
+            // node.poller is included when it was wanted but gated off;
+            // otherwise its summary-suppressed evidence above applies.
+            let mut gated = vec!["node.polling", "node.telemetry"];
+            if want_poller {
+                gated.push("node.poller");
+            }
+            for op in gated {
                 evidence.push(Self::evidence_entry(op, reason.to_owned(), status));
             }
         }
@@ -1221,6 +1339,7 @@ impl UnifiedTools {
 
     async fn observer_status(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         let context = self.context_for(args);
+        single_identity(args, "beacon_observer_status")?;
         // R05: id OR exact name (verified live against observer.search).
         let mut owned_id: Option<String> =
             args.get("id").and_then(Value::as_str).map(str::to_owned);
