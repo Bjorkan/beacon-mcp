@@ -246,7 +246,7 @@ async fn version_and_extensions_coherent() {
     );
     let caps = &disc["result"]["capabilities"];
     assert!(
-        caps["extensions"]["io.modelcontextprotocol/apps"].is_object(),
+        caps["extensions"]["io.modelcontextprotocol/ui"].is_object(),
         "{caps}"
     );
     assert!(

@@ -116,7 +116,7 @@ coverage, limitations and next actions. Domain absence is a successful
 call, not a transport error. Ten embedded Agent Skills
 (`crates/beacon-mcp/skills/*`, `skills/list`+`skills/get`, no directory
 read) and five embedded MCP App views (`crates/beacon-mcp/apps/*.html`,
-`ui://beacon/v1/*`, `io.modelcontextprotocol/apps`) name only the 14 tools
+`ui://beacon/v1/*`, `io.modelcontextprotocol/ui`) name only the 14 tools
 and complete every task tool-only when the client lacks extension support.
 `completion/complete` serves prompt/resource-template args only (≤10,
 honest `hasMore`); genuine identity ambiguity on a `2026-07-28`+ peer with

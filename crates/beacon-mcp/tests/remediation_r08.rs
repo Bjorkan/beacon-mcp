@@ -143,7 +143,7 @@ async fn r08_tools_carry_apps_association() {
     for tool in &tools {
         if let Some(meta) = tool
             .get("_meta")
-            .and_then(|m| m.get("io.modelcontextprotocol/apps"))
+            .and_then(|m| m.get("io.modelcontextprotocol/ui"))
         {
             assert!(
                 meta.get("resourceUri")

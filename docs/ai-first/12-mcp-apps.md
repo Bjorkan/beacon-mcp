@@ -36,18 +36,19 @@ the CSP can stay `default-src 'none'`.
 
 ## Official metadata (verified `rmcp 3.10.0`)
 
-- Server advertises `extensions: {"io.modelcontextprotocol/apps": {}}`
+- Server advertises `extensions: {"io.modelcontextprotocol/ui": {}}`
   (generic `ExtensionCapabilities` map; `enable_extensions_with` before the
-  feature toggles per typestate). Verified against
-  `model/capabilities.rs` server/client examples.
-- Client counterpart is `io.modelcontextprotocol/ui` with
-  `mimeTypes: ["text/html;profile=mcp-app"]`; clients without it get the
-  ordinary tool fallback (documented, tested).
-- Association is resource-side `_meta`
-  (`apps: {version: "v1", tool: "<primary>"}`) on each `ui://` listing;
-  tools are unchanged (frozen 14-tool JSON untouched). No invented wire
-  shapes; host support beyond the extension advertisement is unverified
-  and never claimed as universal.
+  feature toggles per typestate; SEP-1865 `ext-apps` stable `2026-01-26`).
+  Verified against `model/capabilities.rs` server/client examples.
+- Clients negotiate `ui` with `mimeTypes: ["text/html;profile=mcp-app"]`;
+  clients without it get the ordinary tool fallback (documented, tested).
+- Association (R10, SEP-1865): resources carry `_meta`
+  (`ui: {csp, permissions, domain, prefersBorder}`) on each `ui://` listing;
+  tools that render a view carry `_meta`
+  (`ui: {resourceUri, visibility: ["model", "app"]}`). No invented wire
+  shapes. Host behavior is verified with a spec-conformant mock host
+  (headless Chromium harness, `remediation_r10.rs`); proprietary-host
+  behavior stays `UNVERIFIED` until executed.
 
 ## Security
 
@@ -57,8 +58,12 @@ img-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'`),
 zero `http://`/`https://`, no `fetch(`/`XMLHttpRequest`/`WebSocket`, no
 `innerHTML` (all rendering via `textContent`), no `cdn`/`analytics`, no
 `password`/`secret`/`token` strings. Host interaction only via
-`postMessage({type:'mcp/callTool',...})` with an in-bundle `ALLOWED_TOOLS`
-check (read-only tools only). Malicious names render as inert text.
+spec-conformant JSON-RPC 2.0 over `postMessage` (`ui/initialize`,
+`tools/call`, `resources/read` outbound; `ui/notifications/tool-result`,
+`tool-input`, `tool-cancelled` inbound; hand-rolled `BeaconBridge`, no SDK)
+with an in-bundle `ALLOWED_TOOLS` check (read-only tools only) and
+`toolCallId` stale-drop. Malicious names render as inert text. No fixtures
+in production bundles; initial feed badge is honest `WAITING`, never `LIVE`.
 
 ## States and honesty
 
@@ -72,8 +77,15 @@ tool-only clients complete every task.
 
 ## Tests
 
-`crates/beacon-mcp/tests/mcp_apps.rs` (6): listing shape (5 URIs, MIME,
-`_meta` tool/version), read round-trip byte-identical + unknown rejected,
-CSP/primitive scan, allowlist audit, malicious-name inertness, extension
-advertised + tool fallback. `resources_prompts.rs` discovery counts updated
+`crates/beacon-mcp/tests/mcp_apps.rs` (7): listing shape (5 URIs, MIME,
+spec `_meta` csp/permissions/domain/prefersBorder, no legacy tool/version),
+tool `_meta` (`ui: {resourceUri, visibility}`), read round-trip
+byte-identical + unknown rejected, CSP/primitive scan (bridge tokens,
+no `FIXTURE`/ad-hoc dialect/hard `LIVE`/`ARN`, `WAITING` initial),
+allowlist audit, malicious-name inertness, extension advertised + tool
+fallback. `crates/beacon-mcp/tests/remediation_r10.rs` (3): shared-bridge
+byte-identity + no-fixture protocol tokens, spec metadata + fixed 14-tool
+order, headless-Chromium mock-host roundtrip per view (handshake, two
+distinct envelopes, stale drop, hostile inert, Apply path; skips cleanly
+with no browser binary). `resources_prompts.rs` discovery counts updated
 as reviewed contract change (14 resources: 9 docs + 5 views; 15 templates).

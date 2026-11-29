@@ -53,7 +53,7 @@ baseline asserted by `baseline_inventory`. Headline moves:
 3. Replace removed names per the table above; `AmbiguousEntity` and
    `NotFound` are successful domain results — only `isError` means retry.
 4. Extension clients: Skills (`io.modelcontextprotocol/skills`) and Apps
-   (`io.modelcontextprotocol/apps`, `ui://beacon/v1/*`) degrade to plain
+   (`io.modelcontextprotocol/ui`, `ui://beacon/v1/*`) degrade to plain
    tool calls when unsupported; completion covers prompt/template args
    only; MRTR elicitation appears only on `2026-07-28`+ with form support.
 

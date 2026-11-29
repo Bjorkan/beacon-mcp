@@ -2,7 +2,9 @@
 //! Served immutably from the binary via `ui://beacon/v1/*`; never upstream.
 //! Design follows beacon-web: dark tokens, dense mono tables, filter bar,
 //! detail panel, empty/loading/error states, explicit uncertainty notes.
-//! Interaction is host-bridge only (`mcp/callTool` via postMessage).
+//! Interaction is host-bridge only: spec-conformant JSON-RPC 2.0 over
+//! postMessage (`ui/initialize`, `tools/call`, `ui/notifications/tool-result`;
+//! hand-rolled, no SDK). No fixtures in production bundles.
 
 /// (view id, uri, title, primary tool, allowlisted host tools)
 const VIEWS: &[(&str, &str, &str, &str, &[&str])] = &[
@@ -47,7 +49,7 @@ const VIEWS: &[(&str, &str, &str, &str, &[&str])] = &[
     ),
 ];
 
-pub const APPS_EXTENSION_ID: &str = "io.modelcontextprotocol/apps";
+pub const APPS_EXTENSION_ID: &str = "io.modelcontextprotocol/ui";
 pub const APPS_MIME: &str = "text/html;profile=mcp-app";
 pub const APPS_VERSION: &str = "v1";
 
@@ -103,22 +105,40 @@ pub fn allowed_tools(view: &str) -> &'static [&'static str] {
         .unwrap_or(&[])
 }
 
-/// Association metadata for a `ui://` resource: version + primary tool.
-pub fn resource_meta(primary_tool: &str) -> serde_json::Value {
+/// Association metadata for a `ui://` resource: presentation and sandbox
+/// prefs under `_meta.ui` (SEP-1865 `ext-apps`, stable 2026-01-26).
+/// No tool name is carried here; the tool->view link lives in `tool_meta`.
+/// `primary_tool` is kept as a parameter for call-site stability and is
+/// intentionally unused.
+pub fn resource_meta(_primary_tool: &str) -> serde_json::Value {
     serde_json::json!({
         APPS_EXTENSION_ID: {
-            "version": APPS_VERSION,
-            "tool": primary_tool,
+            "csp": {
+                "default-src": ["'none'"],
+                "script-src": ["'unsafe-inline'"],
+                "style-src": ["'unsafe-inline'"],
+                "img-src": ["'none'"],
+                "connect-src": ["'none'"],
+            },
+            "permissions": {
+                "clipboard": false,
+                "camera": false,
+                "microphone": false,
+                "geolocation": false,
+            },
+            "domain": "beacon.local",
+            "prefersBorder": false,
         }
     })
 }
 
-/// Association metadata for a tool: the `ui://` view rendering it.
+/// Association metadata for a tool: the `ui://` view rendering it, with
+/// model/app visibility (SEP-1865 `ext-apps`, stable 2026-01-26).
 pub fn tool_meta(view_uri: &str) -> serde_json::Value {
     serde_json::json!({
         APPS_EXTENSION_ID: {
             "resourceUri": view_uri,
-            "version": APPS_VERSION,
+            "visibility": ["model", "app"],
         }
     })
 }

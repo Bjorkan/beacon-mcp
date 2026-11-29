@@ -388,7 +388,10 @@ async fn r01_broken_link_documents_unknown_filter() {
 
 #[tokio::test]
 async fn r01_apps_render_fixture_as_live() {
-    // F08: all five production bundles render hardcoded FIXTURE as LIVE.
+    // F08 fixed in R10: production bundles no longer render hardcoded
+    // FIXTURE as LIVE. Historical behavior (fixture-as-LIVE) retained as
+    // comment; current assertion proves the fix: no FIXTURE, no hard LIVE
+    // badge, spec-conformant host bridge starting at WAITING.
     for (rel, html) in [
         (
             "node-dashboard",
@@ -412,12 +415,20 @@ async fn r01_apps_render_fixture_as_live() {
         ),
     ] {
         assert!(
-            html.contains("FIXTURE"),
-            "R01 documents F08: {rel} contains FIXTURE"
+            !html.contains("FIXTURE"),
+            "R10 fixed F08: {rel} must not contain FIXTURE"
         );
         assert!(
-            html.contains("LIVE"),
-            "R01 documents F08: {rel} labels LIVE"
+            !html.contains(">LIVE<"),
+            "R10 fixed F08: {rel} must not hardcode LIVE"
+        );
+        assert!(
+            html.contains("ui/initialize"),
+            "R10 fixed F08: {rel} must perform ui/initialize"
+        );
+        assert!(
+            html.contains("WAITING"),
+            "R10 fixed F08: {rel} must start at WAITING"
         );
     }
 }

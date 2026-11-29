@@ -412,9 +412,9 @@ impl ServerHandler for BeaconServer {
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
         // Fixed 14-tool AI-first catalog in required order.
-        // R08: bidirectional Apps association — tools that render a ui://
-        // view carry _meta[apps]{resourceUri,version} (resource->tool already
-        // exists via resource_meta; this closes the loop).
+        // R10: Apps association per SEP-1865 ext-apps — tools that render a
+        // ui:// view carry _meta["io.modelcontextprotocol/ui"]{resourceUri,
+        // visibility}; resources carry {csp,permissions,domain,prefersBorder}.
         let mut ordered = Vec::new();
         for mut tool in self.unified_tools.list() {
             if let Some(uri) = crate::apps::view_for_tool(tool.name.as_ref())

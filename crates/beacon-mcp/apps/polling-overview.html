@@ -63,8 +63,8 @@ footer{display:flex;align-items:center;padding:6px 16px;background:var(--palette
 <svg class="mark" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="2.4" fill="#3B82F6" class="core-pulse"/><circle cx="10" cy="10" r="5" stroke="#3B82F6" stroke-width="1.2" class="ring ring-1"/><circle cx="10" cy="10" r="7.4" stroke="#3B82F6" stroke-width="1" class="ring ring-2"/><circle cx="10" cy="10" r="9.2" stroke="#3B82F6" stroke-width=".8" class="ring ring-3"/></svg>
 BEACON
 </span>
-<span class="iata">ARN</span>
-<span class="live" role="status" aria-label="Live"><span class="dot" aria-hidden="true"></span>LIVE</span>
+<span class="iata" id="areaChip">—</span>
+<span class="live" role="status" aria-label="Feed status"><span class="dot" aria-hidden="true"></span><span id="liveLabel">WAITING</span></span>
 </header>
 <nav class="tabs" aria-label="Views"><span>Node Dashboard</span><span>Telemetry</span><span>Topology</span><span>Routes</span><span class="on">Polling</span></nav>
 <div class="toolbar" role="toolbar" aria-label="Polling filters">
@@ -85,58 +85,166 @@ BEACON
 </div>
 <aside class="detail" aria-label="Poller detail"><h2>Poller</h2><div class="kv" id="kv"></div><p class="muted">Assignment differs from live claim. Polled means a stored reading exists. Latest reading is the newest trusted value.</p></aside>
 </main>
-<p class="note">Coverage: polling assignment vs claims. Read-only; no writes.</p>
+<p class="note" id="cov">Coverage: polling assignment vs claims. Read-only; no writes.</p>
 <footer><span>BEACON v3.0.0 · read-only</span></footer>
 <script>
+/*BEACON-BRIDGE-START*/
 "use strict";
+/* Beacon MCP App host bridge — JSON-RPC 2.0 over postMessage, no SDK.
+   Spec: ui/initialize handshake, ui/notifications/initialized,
+   ui/notifications/tool-input | tool-result | tool-cancelled inbound,
+   tools/call + resources/read outbound. No network, no storage, no fixtures.
+   Outbound targetOrigin "*" is required: ui:// has an opaque origin, so no
+   narrower origin exists. Inbound trust comes from strict validation:
+   event.source must be window.parent, message must be a JSON-RPC 2.0 object
+   with a known method or a correlated id; everything else is dropped.
+   Stale responses (id below the last completed id) are dropped. */
+var BeaconBridge = (function(){
+  var nextId = 1;
+  var pending = {};
+  var lastToolId = 0;
+  var ready = false;
+  var resultHandlers = [];
+  var inputHandlers = [];
+  var cancelHandlers = [];
+  function isHost(src){ try { return !!src && src === window.parent && window.parent !== window; } catch(e){ return false; } }
+  function post(obj){ if(window.parent && window.parent !== window){ window.parent.postMessage(obj, "*"); } }
+  function gc(){ var now = Date.now(); for(var k in pending){ if(Object.prototype.hasOwnProperty.call(pending, k) && now - pending[k].ts > 15000){ try { pending[k].reject(new Error("host timeout")); } catch(e){} delete pending[k]; } } }
+  if(typeof setInterval === "function"){ setInterval(gc, 5000); }
+  function onMessage(ev){
+    if(!isHost(ev.source)) return;
+    var m = ev.data;
+    if(!m || typeof m !== "object" || m.jsonrpc !== "2.0") return;
+    if(m.id !== undefined && m.id !== null && (m.result !== undefined || m.error !== undefined)){
+      var p = pending[m.id];
+      if(!p) return;
+      delete pending[m.id];
+      if(m.error !== undefined){ p.reject(new Error("host error")); } else { p.resolve(m.result); }
+      return;
+    }
+    var method = m.method, params = (m.params && typeof m.params === "object") ? m.params : {};
+    if(method === "ui/notifications/tool-input"){ inputHandlers.slice().forEach(function(f){ try { f(params); } catch(e){} }); }
+    else if(method === "ui/notifications/tool-result"){
+      var tid = params.toolCallId;
+      if(tid !== undefined && tid !== null && typeof tid === "number" && tid < lastToolId) return;
+      if(typeof tid === "number" && tid > lastToolId) lastToolId = tid;
+      resultHandlers.slice().forEach(function(f){ try { f(params); } catch(e){} });
+    }
+    else if(method === "ui/notifications/tool-cancelled"){ cancelHandlers.slice().forEach(function(f){ try { f(params); } catch(e){} }); }
+  }
+  if(typeof window !== "undefined" && window.addEventListener){ window.addEventListener("message", onMessage); }
+  function callTool(name, args){
+    var id = nextId++;
+    return new Promise(function(resolve, reject){
+      pending[id] = {resolve: resolve, reject: reject, ts: Date.now()};
+      post({jsonrpc:"2.0", id:id, method:"tools/call", params:{name:name, arguments:args||{}}});
+    });
+  }
+  function readResource(uri){
+    var id = nextId++;
+    return new Promise(function(resolve, reject){
+      pending[id] = {resolve: resolve, reject: reject, ts: Date.now()};
+      post({jsonrpc:"2.0", id:id, method:"resources/read", params:{uri:uri}});
+    });
+  }
+  function initialize(appName){
+    var id = nextId++;
+    return new Promise(function(resolve, reject){
+      pending[id] = {resolve: resolve, reject: reject, ts: Date.now()};
+      post({jsonrpc:"2.0", id:id, method:"ui/initialize", params:{appInfo:{name:appName, version:"v1"}, capabilities:{}}});
+    }).then(function(result){
+      ready = true;
+      post({jsonrpc:"2.0", method:"ui/notifications/initialized", params:{}});
+      return result;
+    });
+  }
+  function isReady(){ return ready; }
+  return {callTool:callTool, readResource:readResource, initialize:initialize, isReady:isReady,
+    onResult:function(f){ resultHandlers.push(f); }, onInput:function(f){ inputHandlers.push(f); }, onCancelled:function(f){ cancelHandlers.push(f); }};
+})();
+function setText(el, v){ el.textContent = (v === null || v === undefined || v === "") ? "\u2014" : String(v); }
+function showState(which){
+  var map = {loading:"loading", empty:"empty", data:"grid", error:"errbox"};
+  ["loading","empty","grid","errbox"].forEach(function(id){
+    var el = document.getElementById(id); if(el){ el.hidden = (id !== map[which]); }
+  });
+}
+function setFeed(label){ var el = document.getElementById("liveLabel"); if(el){ setText(el, label); } }
+function setArea(label){ var el = document.getElementById("areaChip"); if(el){ setText(el, label || "\u2014"); } }
+/*BEACON-BRIDGE-END*/
+
 var PRIMARY_TOOL = "beacon_polling";
 var ALLOWED_TOOLS = ["beacon_polling","beacon_search","beacon_capabilities"];
-function hostCallTool(name, args){
-if(ALLOWED_TOOLS.indexOf(name) < 0){ throw new Error("tool not allowed"); }
-var msg = { type: "mcp/callTool", tool: name, arguments: args || {} };
-if(typeof window !== "undefined" && window.parent && window.parent !== window){ window.parent.postMessage(msg, "*"); }
-return msg;
+function callTool(name, args){
+  if(ALLOWED_TOOLS.indexOf(name) < 0){ return Promise.reject(new Error("tool not allowed")); }
+  return BeaconBridge.callTool(name, args);
 }
-function setText(el, v){ el.textContent = (v === null || v === undefined || v === "") ? "—" : String(v); }
-function showState(which){
-document.getElementById("loading").hidden = which !== "loading";
-document.getElementById("empty").hidden = which !== "empty";
-document.getElementById("grid").hidden = which !== "data";
-document.getElementById("errbox").hidden = which !== "error";
+function rowsOf(env){
+  var d = (env && env.data) || {};
+  if(d.items && Array.isArray(d.items)) return d.items;
+  if(d["node.polling"] || d["node.poller"]) return [d];
+  return [];
 }
-var FIXTURE = [
-{id:"123e4567-e89b-42d3-a456-426614174000",assigned:"yes",claim:"alive",latest:"2026-11-20 14:02:11"}
-];
+function shortId(n){ return String(n.id || n.nodeId || "").slice(0, 8).toUpperCase() || "\u2014"; }
 function renderRows(items){
-var tb = document.getElementById("rows"); while(tb.firstChild){ tb.removeChild(tb.firstChild); }
-(items || []).forEach(function(n, i){
-var tr = document.createElement("tr"); tr.setAttribute("aria-selected", i === 0 ? "true" : "false");
-var c0 = document.createElement("td"); setText(c0, String(n.id).slice(0,8).toUpperCase()); tr.appendChild(c0);
-var c1 = document.createElement("td"); var p = document.createElement("span"); p.className = "pill"; setText(p, n.assigned); c1.appendChild(p); tr.appendChild(c1);
-var c2 = document.createElement("td"); setText(c2, n.claim); tr.appendChild(c2);
-var c3 = document.createElement("td"); setText(c3, n.latest); tr.appendChild(c3);
-tr.addEventListener("click", function(){ hostCallTool(PRIMARY_TOOL, { id: n.id }); });
-tb.appendChild(tr);
-});
+  var tb = document.getElementById("rows"); while(tb.firstChild){ tb.removeChild(tb.firstChild); }
+  (items || []).forEach(function(n, i){
+    var polling = n["node.polling"] || n;
+    var poller = n["node.poller"] || {};
+    var tr = document.createElement("tr"); tr.setAttribute("aria-selected", i === 0 ? "true" : "false");
+    var c0 = document.createElement("td"); setText(c0, shortId(n) === "\u2014" ? shortId(polling) : shortId(n)); tr.appendChild(c0);
+    var c1 = document.createElement("td"); var p = document.createElement("span"); p.className = "pill"; setText(p, polling.assigned ? "assigned" : (polling.poller ? "assigned" : "unassigned")); c1.appendChild(p); tr.appendChild(c1);
+    var c2 = document.createElement("td"); setText(c2, poller.claim === null || poller.claim === undefined ? "no live claim (assignment differs from claim)" : poller.claim); tr.appendChild(c2);
+    var c3 = document.createElement("td"); setText(c3, polling.latestReadingAt || polling.latest || "missing"); tr.appendChild(c3);
+    (function(id){ tr.addEventListener("click", function(){ if(id){ showState("loading"); callTool(PRIMARY_TOOL, {id: id}).then(function(r){ handleEnvelope(r.structuredContent || r); }).catch(showFailure); } }); })(n.id || polling.poller);
+    tb.appendChild(tr);
+  });
 }
 function renderDetail(n){
-var kv = document.getElementById("kv"); while(kv.firstChild){ kv.removeChild(kv.firstChild); }
-[["Node", n.id],["Assignment", n.assigned],["Live claim", n.claim],["Latest trusted reading", n.latest]].forEach(function(pair){
-var k = document.createElement("span"); k.className = "dim"; setText(k, pair[0]); kv.appendChild(k);
-var v = document.createElement("span"); v.className = "bright"; setText(v, pair[1]); kv.appendChild(v);
-});
+  n = n || {};
+  var polling = n["node.polling"] || n;
+  var poller = n["node.poller"] || {};
+  var kv = document.getElementById("kv"); while(kv.firstChild){ kv.removeChild(kv.firstChild); }
+  var targets = poller.targets ? poller.targets.join(", ") : "missing";
+  var slots = poller.slots ? JSON.stringify(poller.slots) : "missing";
+  [["Node", n.id || polling.poller || "\u2014"],["Assignment (stored reading, not live proof)", polling.assigned ? "assigned" : (polling.poller ? "assigned" : "unassigned")],["Live claim (differs from assignment)", (poller.claim === null || poller.claim === undefined) ? "no live claim" : poller.claim],["Targets", targets],["Slots", slots],["Latest trusted reading", polling.latestReadingAt || polling.latest || "missing"]].forEach(function(pair){
+    var k = document.createElement("span"); k.className = "dim"; setText(k, pair[0]); kv.appendChild(k);
+    var v = document.createElement("span"); v.className = "bright"; setText(v, pair[1]); kv.appendChild(v);
+  });
 }
+function handleEnvelope(env){
+  if(!env || typeof env !== "object"){ showFailure(); return; }
+  var status = env.status;
+  if(status === "Complete" || status === "Partial"){
+    var items = rowsOf(env);
+    if(items.length === 0){ setFeed("EMPTY"); showState("empty"); return; }
+    renderRows(items); renderDetail(items[0]);
+    setFeed(status === "Partial" ? "HOST \u00b7 PARTIAL" : "HOST");
+    var cov = document.getElementById("cov");
+    if(cov && env.coverage){ setText(cov, "Coverage: " + env.coverage); }
+    showState("data");
+  } else if(status === "AmbiguousEntity" || status === "NotFound"){
+    setFeed("EMPTY"); showState("empty");
+  } else {
+    showFailure();
+  }
+}
+function showFailure(){ setFeed("ERROR"); showState("error"); }
+BeaconBridge.onResult(function(p){ var r = p.result || p; if(r && (r.structuredContent || r.status || r.data)){ handleEnvelope(r.structuredContent || r); } });
+BeaconBridge.onCancelled(function(){ showFailure(); });
 document.getElementById("apply").addEventListener("click", function(){
-var q = document.getElementById("q").value || "";
-hostCallTool(PRIMARY_TOOL, { id: q });
-renderRows(FIXTURE); renderDetail(FIXTURE[0]); showState("data");
+  var q = document.getElementById("q").value || "";
+  if(!q){ setFeed("EMPTY"); showState("empty"); return; }
+  showState("loading"); setFeed("WAITING");
+  callTool(PRIMARY_TOOL, {id: q}).then(function(r){ handleEnvelope(r.structuredContent || r); }).catch(showFailure);
 });
 document.getElementById("clear").addEventListener("click", function(){
-document.getElementById("q").value = "";
-hostCallTool(PRIMARY_TOOL, {});
-renderRows(FIXTURE); renderDetail(FIXTURE[0]); showState("data");
+  document.getElementById("q").value = "";
+  setFeed("EMPTY"); showState("empty");
 });
-renderRows(FIXTURE); renderDetail(FIXTURE[0]); showState("data");
+BeaconBridge.initialize("polling-overview").then(function(){ setFeed("HOST"); }, function(){ setFeed("WAITING"); });
+showState("loading"); setFeed("WAITING");
+
 </script>
 </body>
 </html>

@@ -1,4 +1,7 @@
-//! PR12: five embedded MCP Apps views, security scan, fallback.
+//! R10: five real MCP Apps views — spec-conformant host bridge, no fixtures.
+//! Static scans (protocol tokens, CSP, allowlist) + metadata shape. Dynamic
+//! host behavior (handshake, two-result DOM update, stale drop, hostile
+//! inert) lives in `remediation_r10.rs` with a headless-browser harness.
 use beacon_api::client::BeaconClient;
 use beacon_mcp::server;
 use serde_json::{Value, json};
@@ -6,6 +9,8 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 const UUID: &str = "123e4567-e89b-42d3-a456-426614174000";
+
+const UI_EXT: &str = "io.modelcontextprotocol/ui";
 
 const VIEWS: &[(&str, &str)] = &[
     ("ui://beacon/v1/node-dashboard", "beacon_node_status"),
@@ -77,17 +82,56 @@ async fn five_views_listed_with_mime_and_meta() {
     uris.sort_unstable();
     uris.dedup();
     assert_eq!(uris.len(), 5);
-    for (uri, tool) in VIEWS {
+    for (uri, _tool) in VIEWS {
         let view = views
             .iter()
             .find(|v| v["uri"].as_str().unwrap() == *uri)
             .expect(uri);
         assert_eq!(view["mimeType"], "text/html;profile=mcp-app");
-        assert_eq!(view["_meta"]["io.modelcontextprotocol/apps"]["tool"], *tool);
-        assert_eq!(
-            view["_meta"]["io.modelcontextprotocol/apps"]["version"],
-            "v1"
+        let ui = &view["_meta"][UI_EXT];
+        assert!(ui.is_object(), "{uri} missing {UI_EXT} meta: {view}");
+        // SEP-1865 resource prefs; no legacy tool/version keys.
+        assert!(ui.get("csp").is_some(), "{uri} missing csp");
+        assert!(ui.get("permissions").is_some(), "{uri} missing permissions");
+        assert!(ui.get("domain").is_some(), "{uri} missing domain");
+        assert!(
+            ui.get("prefersBorder").is_some(),
+            "{uri} missing prefersBorder"
         );
+        assert!(
+            ui.get("tool").is_none(),
+            "{uri} must not carry legacy tool key"
+        );
+        assert!(
+            ui.get("version").is_none(),
+            "{uri} must not carry legacy version key"
+        );
+    }
+    token.cancel();
+    for task in tasks {
+        task.abort();
+    }
+}
+
+#[tokio::test]
+async fn tools_carry_ui_association() {
+    let (client, root, token, tasks) = setup().await;
+    let mut params = json!({});
+    params["_meta"] = meta();
+    let body = call(&client, &root, "tools/list", params, "tools/list").await;
+    let tools = body["result"]["tools"].as_array().unwrap();
+    for (uri, tool_name) in VIEWS {
+        let tool = tools
+            .iter()
+            .find(|t| t["name"].as_str().unwrap() == *tool_name)
+            .expect(tool_name);
+        let ui = &tool["_meta"][UI_EXT];
+        assert!(ui.is_object(), "{tool_name} missing {UI_EXT} meta: {tool}");
+        assert_eq!(ui["resourceUri"], *uri, "{tool_name}");
+        let vis = ui["visibility"].as_array().cloned().unwrap_or_default();
+        let vis: Vec<&str> = vis.iter().filter_map(Value::as_str).collect();
+        assert!(vis.contains(&"model"), "{tool_name} visibility: {ui}");
+        assert!(vis.contains(&"app"), "{tool_name} visibility: {ui}");
     }
     token.cancel();
     for task in tasks {
@@ -160,12 +204,31 @@ async fn static_scan_strict_csp_no_primitives() {
         for needle in ["password", "secret", "token"] {
             assert!(!lower.contains(needle), "{uri} contains {needle}");
         }
-        // Safe rendering + host bridge only.
-        assert!(html.contains("textContent"), "{uri}");
-        assert!(html.contains("postMessage"), "{uri}");
-        assert!(html.contains("mcp/callTool"), "{uri}");
+        // Spec-conformant bridge: handshake + typed notifications + bridge.
+        for needle in [
+            "ui/initialize",
+            "ui/notifications/initialized",
+            "ui/notifications/tool-result",
+            "ui/notifications/tool-cancelled",
+            "tools/call",
+            "BeaconBridge",
+            "textContent",
+            "postMessage",
+        ] {
+            assert!(html.contains(needle), "{uri} missing {needle}");
+        }
+        // No fixture-as-LIVE: no mock data, no ad-hoc dialect, no hard LIVE/ARN.
+        for banned in ["FIXTURE", "mcp/callTool", ">LIVE<", ">ARN<"] {
+            assert!(!html.contains(banned), "{uri} contains banned {banned}");
+        }
+        // Initial feed state is honest WAITING, never LIVE on load.
+        assert!(html.contains("WAITING"), "{uri} must start WAITING");
         // Accessible labels and uncertainty notes.
         assert!(html.contains("aria-label"), "{uri}");
+        assert!(
+            lower.contains("missing"),
+            "{uri} must carry missing-means-missing notes"
+        );
     }
     token.cancel();
     for task in tasks {
@@ -191,7 +254,7 @@ async fn host_calls_allowlisted_read_only() {
         let body = call(&client, &root, "resources/read", params, uri).await;
         let html = body["result"]["contents"][0]["text"].as_str().unwrap();
         assert!(html.contains(primary), "{uri} must reference {primary}");
-        // Every tool literal referenced via hostCallTool must be allowlisted.
+        // Every tool literal referenced via the bridge must be allowlisted.
         // PRIMARY_TOOL + ALLOWED_TOOLS array are the only quoted tool names.
         for tool in [
             "beacon_node_status",
@@ -252,10 +315,7 @@ async fn apps_advertised_and_tools_work_without_apps() {
     params["_meta"] = meta();
     let disc = call(&client, &root, "server/discover", params, "server/discover").await;
     let caps = &disc["result"]["capabilities"];
-    assert!(
-        caps["extensions"]["io.modelcontextprotocol/apps"].is_object(),
-        "{disc}"
-    );
+    assert!(caps["extensions"][UI_EXT].is_object(), "{disc}");
     // Tool-only client completes the same task without Apps.
     let mut tool_params = json!({"name": "beacon_node_status", "arguments": {"id": UUID}});
     tool_params["_meta"] = meta();

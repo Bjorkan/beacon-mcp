@@ -28,7 +28,7 @@ because only modern `subscriptions/listen` is supported.
 | Resource links / embedded content | **absent** (plain text + structured content only) | planned PR 09 |
 | Prompts (3) | **wire-verified** | `prompts.rs`, `resources/prompts` tests |
 | Skills extension (SEP-2640 beta, `io.modelcontextprotocol/skills`) | **wire-verified** (skills/list, skills/get, resources/read; NO directory read) | rmcp 3.10.0 `enable_skills()`; see `10-agent-skills.md`; tool-only fallback tested |
-| MCP Apps | **wire-verified** (5 embedded ui:// views, `text/html;profile=mcp-app`, `io.modelcontextprotocol/apps`; tool-only fallback tested) | rmcp 3.10.0 generic extensions; see `12-mcp-apps.md`; client `ui` support unverified |
+| MCP Apps | **wire-verified** (5 embedded ui:// views, `text/html;profile=mcp-app`, `io.modelcontextprotocol/ui`; R10 host-driven, no fixtures; tool-only fallback tested) | rmcp 3.10.0 generic extensions; see `12-mcp-apps.md` + `25-r10-real-mcp-apps.md`; proprietary-host behavior unverified |
 | Completion (`completion/complete`) | **wire-verified** (prompt + template args only, ≤10, honest hasMore) | rmcp 3.10.0 `CompleteResult`; see `11-completion-mrtr.md`; tool args never completed |
 | MRTR / elicitation (`input_required`) | **wire-verified** (prompts only, 2026-07-28+ + form elicitation; legacy fallback) | stateless retry with revalidation; see `11-completion-mrtr.md` |
 | Sampling, Roots | **absent** | never advertised |

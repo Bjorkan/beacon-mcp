@@ -1,0 +1,19 @@
+# Expectation Contract — remediation R10
+Base branch: ai-first-fix/09-completion-mrtr
+Base SHA: 36cb3016cc6250d46cf32b044ef07e2d8f3a4cdf
+Issues: #132 #129 (epic #120; original PR #147)
+Finding IDs: F08
+Upstream: MeshCore-Beacon/beacon-server v2.3.0 (pinned). No new endpoints; Apps are binary-embedded, never upstream.
+Spec: SEP-1865 ext-apps stable 2026-01-26 (extension id io.modelcontextprotocol/ui, ui:// scheme, MIME text/html;profile=mcp-app, _meta.ui {resourceUri, visibility} on tools + {csp, permissions, domain, prefersBorder} on resources); app<->host JSON-RPC 2.0 over postMessage (ui/initialize, tool-input/tool-result/tool-cancelled inbound; tools/call, resources/read outbound). Hand-rolled bridge, no SDK.
+## Defects (base): FIXTURE-as-LIVE in all five bundles; ad-hoc mcp/callTool dialect (no id/response/validation/handshake/stale-guard); no ui/initialize/result handling; wrong association metadata (io.modelcontextprotocol/apps, resource {tool,version}, tool {resourceUri,version}); incomplete CSP posture; five drifted script copies; tests prove nothing host-real.
+## AC1 official protocol: each view performs ui/initialize -> initialized, honors hostCapabilities/hostContext, renders only from tool-input/tool-result + tools/call via host. No mcp/callTool in production bundles.
+## AC2 real data all five: dashboard identity/status/assignment; telemetry series mV/C sparse [since,until); topology real nodes + directional evidence (inferred marked, never fabricated); routes path/segments + ambiguity, inclusive until; polling claim-vs-targets/slots, assigned-vs-live. Loading/empty/partial/error honest; missing never zero; no hardcoded ARN/LIVE; fixtures only in test harness.
+## AC3 states/freshness: real responses update DOM after completion; stale/out-of-order dropped (toolCallId sequence); host rejection/cancel/unavailable/disabled-extension render error, never LIVE; text fallback unchanged.
+## AC4 shared safe renderer: one typed envelope parser + textContent-only DOM reused by all five (byte-identical bridge, drift-tested); hostile strings inert; no innerHTML/fetch/XHR/WebSocket; no external loads; no credential words; read-only allowlisted tools/call.
+## AC5 reproducible embed: assets in binary, resources/read byte-identical, content-addressed ui:// URIs + digest manifest; resources/list + template ui://beacon/v1/{view} consistent.
+## AC6 catalog/fallback: still 14 tools fixed order, 53 reads reachable, tool-only path unchanged; extension advertised truthfully; unverified proprietary host claims recorded unverified.
+## AC7 a11y/layout: keyboard-operable, responsive, aria-labels retained, prefers-reduced-motion honored.
+## Negative controls: old bundles fail (a) two-distinct-envelope DOM update incl. Apply path, (b) handshake + tool-call roundtrip via reference mock host, (c) stale notification drop, (d) hostile-name XSS in real DOM. Static scans (MIME/CSP/allowlist/textContent) remain as floor.
+## Gates: fmt/clippy/test/build/container; new host integration reproducible offline (headless Chromium via vendored playwright-core + cached binaries, or graceful SKIP with zero chrome; no proprietary host for green CI). Record host name/version; unverified compatibility stays unverified.
+## Preserved: one server/endpoint/binary/image; fixed 14-tool order; 10 skills; 5 ui:// views; no writes/auth/persistence/sessions/cache/Tasks/Events/Sampling; bounded lengths; one jittered retry only transient/502/503/504 without Retry-After; no payload/auth logging; ephemeral UI state.
+## Unknowns: SDK pin vs hand-rolled (implementer records; R10 chose hand-rolled with rationale: zero-dep CSP-friendly, exact-protocol, drift-tested); legacy apps-alias transitional need (none: spec id only); host matrix (mock-host harness verified; proprietary hosts UNVERIFIED).
