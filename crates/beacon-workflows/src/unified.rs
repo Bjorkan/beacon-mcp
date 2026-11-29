@@ -2973,7 +2973,20 @@ impl UnifiedTools {
     async fn packets(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         Self::check_time_window(args)?;
         let context = self.context_for(args);
+        // R15: region vs regionId mutually exclusive everywhere (packets mirrors messages).
+        if args.get("region").is_some() && args.get("regionId").is_some() {
+            return Err(invalid("region and regionId are mutually exclusive"));
+        }
         if let Some(hash) = args.get("hash").and_then(Value::as_str) {
+            // Single-packet get: pagination/window args are meaningless here.
+            // Rejected pre-upstream, never silently dropped (hash-mode precedence documented).
+            for key in ["continuation", "limit", "since", "until"] {
+                if args.get(key).is_some() {
+                    return Err(invalid(format!(
+                        "packet hash lookup does not take {key}; remove it or use search mode"
+                    )));
+                }
+            }
             let mut map = Map::new();
             map.insert("hash".to_owned(), json!(hash));
             match Self::call_counted(

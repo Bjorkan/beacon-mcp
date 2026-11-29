@@ -40,3 +40,5 @@ Frozen, behavior-preserving baseline. No catalog change.
 - [15-release-migration.md](15-release-migration.md) — 3.0.0 release: fixed catalog, old→new mapping, client refresh, canary/smoke/rollback.
 
 - Real model evaluation: WAIVED by maintainer decision (see `release-evidence.json`; historical `28-real-model-gate.md` removed).
+
+- [param-matrix.md](param-matrix.md) — R15 checked-in parameter-to-execution matrix: every advertised argument on all 14 tools (applied / consumed / normalized / rejected).
