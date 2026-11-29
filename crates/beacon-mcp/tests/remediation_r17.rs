@@ -179,7 +179,10 @@ async fn r17_output_schemas_typed() {
 async fn r17_identity_no_guess_polling_history() {
     let (client, root, hits) = setup_with(|_, _| err(StatusCode::NOT_FOUND)).await;
     for (tool, args) in [
-        ("beacon_polling", json!({"id": "123e4567-e89b-42d3-a456-426614174000", "name": "Kalle"})),
+        (
+            "beacon_polling",
+            json!({"id": "123e4567-e89b-42d3-a456-426614174000", "name": "Kalle"}),
+        ),
         (
             "beacon_history",
             json!({"id": "123e4567-e89b-42d3-a456-426614174000", "source": "nodeTelemetry", "name": "Kalle"}),

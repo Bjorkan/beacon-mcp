@@ -124,16 +124,37 @@ const OBSERVER: &str = "623e4567-e89b-42d3-a456-426614174005";
 async fn unsupported_parameters_do_not_contact_upstream() {
     let (h, _tasks) = setup_with(|_, _, _, _| err(StatusCode::NOT_FOUND)).await;
     for (tool, args) in [
-        ("beacon_history", json!({"id":OBSERVER,"source":"observerTelemetry","since":"2026-10-01T00:00:00Z","until":"2026-10-02T00:00:00Z"})),
-        ("beacon_history", json!({"id":NODE,"source":"nodeActivity","until":"2026-10-02T00:00:00Z"})),
-        ("beacon_history", json!({"id":OBSERVER,"source":"observerActivity","since":"2026-10-01T00:00:00Z"})),
-        ("beacon_history", json!({"source":"series","since":"2026-10-01T00:00:00Z","until":"2026-10-02T00:00:00Z","range":"24h"})),
-        ("beacon_analyze_network", json!({"mode":"topNodes","iata":"JKG","range":"24h"})),
+        (
+            "beacon_history",
+            json!({"id":OBSERVER,"source":"observerTelemetry","since":"2026-10-01T00:00:00Z","until":"2026-10-02T00:00:00Z"}),
+        ),
+        (
+            "beacon_history",
+            json!({"id":NODE,"source":"nodeActivity","until":"2026-10-02T00:00:00Z"}),
+        ),
+        (
+            "beacon_history",
+            json!({"id":OBSERVER,"source":"observerActivity","since":"2026-10-01T00:00:00Z"}),
+        ),
+        (
+            "beacon_history",
+            json!({"source":"series","since":"2026-10-01T00:00:00Z","until":"2026-10-02T00:00:00Z","range":"24h"}),
+        ),
+        (
+            "beacon_analyze_network",
+            json!({"mode":"topNodes","iata":"JKG","range":"24h"}),
+        ),
         ("beacon_polling", json!({"id":NODE,"iata":"JKG"})),
         ("beacon_polling", json!({"id":NODE,"scope":"se-jkp"})),
         ("beacon_polling", json!({"id":NODE,"limit":1})),
-        ("beacon_compare", json!({"iataA":"JKG","iataB":"ARN","range":"24h"})),
-        ("beacon_packets", json!({"hash":"abcdef12","scope":"se-jkp"})),
+        (
+            "beacon_compare",
+            json!({"iataA":"JKG","iataB":"ARN","range":"24h"}),
+        ),
+        (
+            "beacon_packets",
+            json!({"hash":"abcdef12","scope":"se-jkp"}),
+        ),
     ] {
         let response = tool_call(&h.client, &h.root, tool, args).await;
         assert_eq!(response["result"]["isError"], true, "{response}");
@@ -178,8 +199,14 @@ async fn names_resolve_to_correct_entity_and_upstream_id() {
         json!({"name":"R19 repeater","iata":"JKG"}),
     )
     .await;
-    assert_eq!(polling["result"]["structuredContent"]["status"], "Complete", "{polling}");
-    assert_eq!(polling["result"]["structuredContent"]["subject"]["id"], NODE);
+    assert_eq!(
+        polling["result"]["structuredContent"]["status"], "Complete",
+        "{polling}"
+    );
+    assert_eq!(
+        polling["result"]["structuredContent"]["subject"]["id"],
+        NODE
+    );
     assert!(h.hits.load(Ordering::SeqCst) <= 6);
     let history = tool_call(
         &h.client,
@@ -188,12 +215,27 @@ async fn names_resolve_to_correct_entity_and_upstream_id() {
         json!({"name":"R19 observer","source":"observerTelemetry","range":"24h","iata":"JKG"}),
     )
     .await;
-    assert_eq!(history["result"]["structuredContent"]["status"], "Complete", "{history}");
-    assert_eq!(history["result"]["structuredContent"]["subject"]["id"], OBSERVER);
-    assert_eq!(history["result"]["structuredContent"]["data"]["points"][0]["batteryMv"], 3720);
+    assert_eq!(
+        history["result"]["structuredContent"]["status"], "Complete",
+        "{history}"
+    );
+    assert_eq!(
+        history["result"]["structuredContent"]["subject"]["id"],
+        OBSERVER
+    );
+    assert_eq!(
+        history["result"]["structuredContent"]["data"]["points"][0]["batteryMv"],
+        3720
+    );
     let queries = h.queries.lock().unwrap();
-    assert!(queries.iter().any(|q| q.contains(&format!("/nodes/{NODE}/polling?"))));
-    assert!(queries.iter().any(|q| q.contains(&format!("/observers/{OBSERVER}/telemetry?")) && q.contains("range=24h")));
+    assert!(
+        queries
+            .iter()
+            .any(|q| q.contains(&format!("/nodes/{NODE}/polling?")))
+    );
+    assert!(queries.iter().any(
+        |q| q.contains(&format!("/observers/{OBSERVER}/telemetry?")) && q.contains("range=24h")
+    ));
 }
 
 #[tokio::test]
@@ -213,9 +255,22 @@ async fn ambiguous_names_never_read_an_arbitrary_entity() {
     .await;
     for tool in ["beacon_polling", "beacon_history"] {
         let response = tool_call(&h.client, &h.root, tool, json!({"name":"Duplicate"})).await;
-        assert_eq!(response["result"]["structuredContent"]["status"], "AmbiguousEntity", "{response}");
-        assert_eq!(response["result"]["structuredContent"]["data"]["candidates"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            response["result"]["structuredContent"]["status"], "AmbiguousEntity",
+            "{response}"
+        );
+        assert_eq!(
+            response["result"]["structuredContent"]["data"]["candidates"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
     }
     let queries = h.queries.lock().unwrap();
-    assert!(queries.iter().all(|q| q.contains("/api/v1/nodes?") || q.contains("/api/v1/info?")));
+    assert!(
+        queries
+            .iter()
+            .all(|q| q.contains("/api/v1/nodes?") || q.contains("/api/v1/info?"))
+    );
 }

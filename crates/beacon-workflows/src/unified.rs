@@ -1806,11 +1806,11 @@ impl UnifiedTools {
                 }
             }
             if selector == Some("id") && args.contains_key("iata") {
-                return Err(invalid("polling by UUID does not take iata; use name resolution"));
+                return Err(invalid(
+                    "polling by UUID does not take iata; use name resolution",
+                ));
             }
-            if selector == Some("id")
-                && args["id"].as_str().and_then(NodeId::parse).is_none()
-            {
+            if selector == Some("id") && args["id"].as_str().and_then(NodeId::parse).is_none() {
                 return Err(invalid("invalid node UUID"));
             }
         }
@@ -2065,7 +2065,9 @@ impl UnifiedTools {
                     "series requires explicit since + until (UTC, since < until)",
                 ));
             }
-            for key in ["id", "name", "metric", "limit", "scope", "range", "interval"] {
+            for key in [
+                "id", "name", "metric", "limit", "scope", "range", "interval",
+            ] {
                 if args.get(key).is_some() {
                     return Err(invalid(format!(
                         "series does not support {key}; remove it or use an id-based source"
@@ -2131,13 +2133,17 @@ impl UnifiedTools {
         // Preserve legacy time-window validation first (adapter errors for bad
         // dates/reversed windows, as pinned by http tests).
         Self::check_time_window(args)?;
-        if args.contains_key("since") || (source != "observerActivity" && args.contains_key("until")) {
+        if args.contains_key("since")
+            || (source != "observerActivity" && args.contains_key("until"))
+        {
             return Err(invalid(format!(
                 "{source} uses a trailing range; explicit since/until is unsupported (observerActivity supports until only)"
             )));
         }
         if source == "nodeActivity" && args.contains_key("interval") {
-            return Err(invalid("nodeActivity uses hourly buckets; interval is unsupported"));
+            return Err(invalid(
+                "nodeActivity uses hourly buckets; interval is unsupported",
+            ));
         }
         let (tool, op_label) = match source {
             "nodeTelemetry" => {
@@ -2174,7 +2180,9 @@ impl UnifiedTools {
             }
         }
         if selector == "id" && args.contains_key("iata") {
-            return Err(invalid("history by UUID does not take iata; use name resolution"));
+            return Err(invalid(
+                "history by UUID does not take iata; use name resolution",
+            ));
         }
         // R15: metric selection is applied locally (filter points), never
         // silently ignored. Unknown metrics rejected pre-upstream.
@@ -2450,10 +2458,14 @@ impl UnifiedTools {
             "topNodes" | "topObservers" | "topTalkers" | "scopeStats" | "payload"
         );
         if !bounded_array && args.contains_key("limit") {
-            return Err(invalid(format!("network analysis mode {mode} does not support limit")));
+            return Err(invalid(format!(
+                "network analysis mode {mode} does not support limit"
+            )));
         }
         if bounded_array && args.contains_key("until") {
-            return Err(invalid(format!("network analysis mode {mode} does not support until")));
+            return Err(invalid(format!(
+                "network analysis mode {mode} does not support until"
+            )));
         }
         let mut map = Map::new();
         if bounded_array {
@@ -3036,8 +3048,14 @@ impl UnifiedTools {
                 "node comparison uses range, not since/until; remove the window or use observer comparison",
             ));
         }
-        if has_iata && ["range", "since", "until"].iter().any(|key| args.contains_key(*key)) {
-            return Err(invalid("IATA comparison uses fixed snapshots; time filters are unsupported"));
+        if has_iata
+            && ["range", "since", "until"]
+                .iter()
+                .any(|key| args.contains_key(*key))
+        {
+            return Err(invalid(
+                "IATA comparison uses fixed snapshots; time filters are unsupported",
+            ));
         }
         if has_obs {
             let has_since = args.get("since").is_some();
@@ -3045,7 +3063,9 @@ impl UnifiedTools {
             // Both present → observer_comparison below; neither → dual
             // telemetry with range; exactly one → invalid single-sided.
             if has_since && has_until && args.contains_key("range") {
-                return Err(invalid("observer comparison cannot combine range with since/until"));
+                return Err(invalid(
+                    "observer comparison cannot combine range with since/until",
+                ));
             }
             if has_since != has_until {
                 return Err(invalid(
@@ -3350,8 +3370,17 @@ impl UnifiedTools {
             // Single-packet get: pagination/window args are meaningless here.
             // Rejected pre-upstream, never silently dropped (hash-mode precedence documented).
             for key in [
-                "continuation", "limit", "since", "until", "iata", "iatas", "region",
-                "regionId", "scope", "payloadType", "routeType",
+                "continuation",
+                "limit",
+                "since",
+                "until",
+                "iata",
+                "iatas",
+                "region",
+                "regionId",
+                "scope",
+                "payloadType",
+                "routeType",
             ] {
                 if args.get(key).is_some() {
                     return Err(invalid(format!(
