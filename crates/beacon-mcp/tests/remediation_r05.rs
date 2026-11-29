@@ -27,7 +27,7 @@ const E500: &str = "323e4567-e89b-42d3-a456-426614174002";
 const NAME: &str = "SE-JKG-UGORptr-AB6B";
 
 fn node_obj(id: &str, name: &str) -> Value {
-    json!({"id": id, "name": name, "nodeTypeName": "repeater",
+    json!({"id": id, "name": name, "publicKey": "ab".repeat(32), "nodeTypeName": "repeater",
         "iatas": [{"iata": "JKG", "lastHeard": 1793121731000u64}],
         "knownNeighborCount": 2, "lastSeen": 1793121731000u64})
 }
@@ -81,6 +81,9 @@ async fn setup() -> (Harness, Vec<tokio::task::JoinHandle<()>>) {
                     return ok(r#"{"serverVersion":"2.3.0"}"#.to_owned());
                 }
                 if path == "/api/v1/nodes" {
+                    if query.contains("pubkey=") && !query.contains(&"ab".repeat(32)) {
+                        return ok(r#"{"items":[],"hasMore":false}"#.to_owned());
+                    }
                     if query.contains("SE-JKG-UGORptr-AB6B") || query.contains("Kalle") {
                         // Exact-name search hits; observer search empty.
                         return ok(json!({"items": [node_obj(NODE_AB6B, NAME)], "hasMore": false}).to_string());
@@ -367,4 +370,27 @@ async fn r05_observer_role_and_history_sources() {
         json!("Complete"),
         "{act}"
     );
+}
+
+#[tokio::test]
+async fn exact_public_key_requires_a_real_match() {
+    let (h, _t) = setup().await;
+    let known = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_search",
+        json!({"pubkey":"ab".repeat(32)}),
+    )
+    .await;
+    let sc = &known["result"]["structuredContent"];
+    assert_eq!(sc["status"], "Complete", "{known}");
+    assert_eq!(sc["data"]["resolved"], true, "{known}");
+    let missing = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_search",
+        json!({"pubkey":"cd".repeat(32)}),
+    )
+    .await;
+    assert_eq!(missing["result"]["structuredContent"]["status"], "NotFound", "{missing}");
 }

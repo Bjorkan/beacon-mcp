@@ -399,7 +399,10 @@ impl BeaconClient {
             let mut permit = crate::budget::acquire_attempt()
                 .await
                 .map_err(budget_error)?;
-            if let Some(meta) = crate::registry::REGISTRY.iter().find(|m| m.operation == operation) {
+            if let Some(meta) = crate::registry::REGISTRY
+                .iter()
+                .find(|m| m.operation == operation)
+            {
                 permit.record_request(meta.key, id, query);
             }
             let response = crate::budget::within(
@@ -538,7 +541,10 @@ impl BeaconClient {
             let mut permit = crate::budget::acquire_attempt()
                 .await
                 .map_err(budget_error)?;
-            if let Some(meta) = crate::registry::REGISTRY.iter().find(|m| m.operation == operation) {
+            if let Some(meta) = crate::registry::REGISTRY
+                .iter()
+                .find(|m| m.operation == operation)
+            {
                 permit.record_request(meta.key, id, query);
             }
             let response = crate::budget::within(

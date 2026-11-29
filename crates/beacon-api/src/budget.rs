@@ -120,12 +120,7 @@ fn unix_ms() -> Option<u64> {
 }
 
 impl AttemptPermit {
-    pub fn record_request(
-        &mut self,
-        operation: &str,
-        id: Option<&str>,
-        query: &[(&str, String)],
-    ) {
+    pub fn record_request(&mut self, operation: &str, id: Option<&str>, query: &[(&str, String)]) {
         if self.reads.is_some() {
             self.record = Some(serde_json::json!({
                 "section": operation,

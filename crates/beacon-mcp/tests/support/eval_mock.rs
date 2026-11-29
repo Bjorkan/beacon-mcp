@@ -37,7 +37,7 @@ pub struct Ctx {
 }
 
 fn node_obj(id: &str, name: &str) -> Value {
-    json!({"id": id, "name": name, "nodeTypeName": "sensor", "radio": "915,250,11",
+    json!({"id": id, "name": name, "publicKey": format!("ab{}", "00".repeat(31)), "nodeTypeName": "sensor", "radio": "915,250,11",
         "iatas": [{"iata": "ARN", "lastHeard": 1793121731000u64}],
         "knownNeighborCount": 3, "lastSeen": 1793121731000u64})
 }

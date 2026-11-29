@@ -18,7 +18,7 @@
         "Traceback"
       ]
     },
-    "maxUpstreamCalls": 3,
+    "maxUpstreamCalls": 4,
     "equivalent": [
       "beacon_explore"
     ]
@@ -42,7 +42,7 @@
         "Traceback"
       ]
     },
-    "maxUpstreamCalls": 3,
+    "maxUpstreamCalls": 4,
     "equivalent": [
       "beacon_explore"
     ]

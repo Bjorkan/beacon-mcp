@@ -876,7 +876,10 @@ impl ServerHandler for BeaconServer {
                     unified.execute(name.as_str(), arguments).await
                 };
                 result.map(|value| {
-                    crate::result::attach_read_evidence(value, beacon_api::budget::completed_reads())
+                    crate::result::attach_read_evidence(
+                        value,
+                        beacon_api::budget::completed_reads(),
+                    )
                 })
             },
         );

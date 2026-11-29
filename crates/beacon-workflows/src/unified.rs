@@ -428,15 +428,20 @@ impl UnifiedTools {
         let mut truncated = false;
         let mut collect = |result: Option<Result<Value, GatewayError>>,
                            entity: EntityType,
-                           out: &mut Vec<crate::resolver::Candidate>| {
-            if let Some(Ok(data)) = result {
+                           out: &mut Vec<crate::resolver::Candidate>|
+         -> Result<(), GatewayError> {
+            if let Some(result) = result {
+                let data = result?;
                 let items = data
                     .get("items")
                     .and_then(Value::as_array)
                     .cloned()
                     .or_else(|| data.as_array().cloned())
                     .unwrap_or_default();
-                if items.len() > 10 {
+                if items.len() > 10
+                    || data["pagination"]["hasMore"].as_bool() == Some(true)
+                    || data["pagination"]["truncated"].as_bool() == Some(true)
+                {
                     truncated = true;
                 }
                 for item in items.into_iter().take(10) {
@@ -474,10 +479,17 @@ impl UnifiedTools {
                     });
                 }
             }
+            Ok(())
         };
-        collect(node_res, EntityType::Node, &mut candidates);
-        collect(obs_res, EntityType::Observer, &mut candidates);
+        collect(node_res, EntityType::Node, &mut candidates)?;
+        collect(obs_res, EntityType::Observer, &mut candidates)?;
         candidates.truncate(10);
+        if truncated {
+            return Ok(Resolved::Ambiguous {
+                candidates,
+                coverage: "incomplete search page; uniqueness cannot be established".to_owned(),
+            });
+        }
         match candidates.len() {
             0 => Ok(Resolved::NotFound),
             1 => {
@@ -553,10 +565,19 @@ impl UnifiedTools {
             }
         }
         // Broad listing when no identifier given; otherwise resolve first.
-        let has_identifier = input.name.is_some()
-            || input.id.is_some()
-            || input.pubkey.is_some()
-            || input.prefix.is_some();
+        let selector_count = [
+            input.name.is_some(),
+            input.id.is_some(),
+            input.pubkey.is_some(),
+            input.prefix.is_some(),
+        ]
+        .into_iter()
+        .filter(|present| *present)
+        .count();
+        if selector_count > 1 {
+            return Err(invalid("provide exactly one identity selector"));
+        }
+        let has_identifier = selector_count == 1;
         if !has_identifier {
             let mut query = Map::new();
             for key in [
@@ -669,77 +690,113 @@ impl UnifiedTools {
                 Err(e) => return Err(e),
             }
         }
-        // R05: full pubkey verified by shape here; prefix via live search.
-        if let Some(key) = input.pubkey.clone() {
-            match PublicKey::parse(&key) {
-                Some(_) => {
-                    return Ok(envelope_json(
-                        Completion::Complete,
-                        json!({"input": args}),
-                        json!(args),
-                        json!({"resolved": true, "pubkey": key}),
-                        "full public key accepted".to_owned(),
-                        vec!["resolver".to_owned()],
-                        vec![],
-                        vec![],
-                        vec![],
-                    ));
-                }
-                None => return Err(invalid("invalid public key")),
-            }
-        }
-        if let Some(prefix_text) = input.prefix.clone() {
-            if HashPrefix::parse(&prefix_text).is_none() {
-                return Err(invalid("invalid prefix"));
+        // Exact keys and prefixes are public node-search filters, not proof
+        // of a node's existence. Verify a unique complete-page match by UUID.
+        if let Some(key) = input.pubkey.as_ref().or(input.prefix.as_ref()) {
+            let exact = input.pubkey.is_some();
+            if (exact && PublicKey::parse(key).is_none())
+                || (!exact && HashPrefix::parse(key).is_none())
+            {
+                return Err(invalid("invalid public key or prefix"));
             }
             let mut query = Map::new();
-            query.insert("pubkeyPrefix".to_owned(), json!(prefix_text));
+            query.insert(
+                if exact { "pubkey" } else { "pubkeyPrefix" }.to_owned(),
+                json!(key),
+            );
             query.insert("limit".to_owned(), json!(11));
-            match Self::call_counted(
+            for field in ["iata", "iatas", "region", "regionId", "scope"] {
+                if let Some(value) = args.get(field) {
+                    query.insert(field.to_owned(), value.clone());
+                }
+            }
+            let page = Self::call_counted(
                 &context,
                 self.core.execute("beacon_search_nodes", Some(query)),
             )
-            .await
-            {
-                Ok(data) => {
-                    let items = data
-                        .get("items")
-                        .and_then(Value::as_array)
-                        .cloned()
-                        .or_else(|| data.as_array().cloned())
-                        .unwrap_or_default();
-                    if items.is_empty() {
-                        return Ok(envelope_json(
-                            Completion::NotFound,
-                            json!({"input": args}),
-                            json!(args),
-                            json!({}),
-                            "no prefix match".to_owned(),
-                            vec!["node.search".to_owned()],
-                            vec![],
-                            vec![],
-                            vec!["refine prefix".to_owned()],
-                        ));
-                    }
-                    return Ok(envelope_json(
-                        Completion::Complete,
-                        json!({"input": args}),
-                        json!(args),
-                        data,
-                        "prefix matches; exact key required on collision".to_owned(),
-                        vec!["node.search".to_owned()],
-                        vec![],
-                        vec![],
-                        vec!["verify exact identity".to_owned()],
-                    ));
-                }
-                Err(error) => {
-                    if Self::is_validation(&error) {
-                        return Err(error);
-                    }
-                    return Err(error);
-                }
+            .await?;
+            let items = page
+                .get("items")
+                .and_then(Value::as_array)
+                .ok_or_else(|| {
+                    GatewayError::new(ErrorCode::Unavailable, "invalid node search page")
+                })?;
+            let truncated = items.len() > 10
+                || page["pagination"]["hasMore"].as_bool() == Some(true)
+                || page["pagination"]["truncated"].as_bool() == Some(true);
+            let normalized = key.to_ascii_lowercase();
+            let matches_key = |node: &Value| {
+                node.get("publicKey")
+                    .and_then(Value::as_str)
+                    .is_some_and(|candidate| {
+                        let candidate = candidate.to_ascii_lowercase();
+                        if exact {
+                            candidate == normalized
+                        } else {
+                            candidate.starts_with(&normalized)
+                        }
+                    })
+            };
+            // A malformed or inconsistent upstream page must not become
+            // NotFound or a supposedly verified identity.
+            if items.iter().any(|item| !matches_key(item)) {
+                return Err(GatewayError::new(
+                    ErrorCode::Unavailable,
+                    "node search returned an unverified public-key match",
+                ));
             }
+            if truncated || items.len() > 1 {
+                return Ok(envelope_json(
+                    Completion::AmbiguousEntity,
+                    json!({"input": args}),
+                    json!(args),
+                    json!({"candidates": items.iter().take(10).collect::<Vec<_>>(),
+                           "truncated": truncated, "resolved": false}),
+                    "multiple or incomplete key matches; canonical identity required".to_owned(),
+                    vec!["node.search".to_owned()],
+                    vec!["prefix collisions and incomplete pages do not establish identity".to_owned()],
+                    vec![],
+                    vec!["retry with a canonical UUID".to_owned()],
+                ));
+            }
+            let Some(candidate) = items.first() else {
+                return Ok(envelope_json(
+                    Completion::NotFound,
+                    json!({"input": args}),
+                    json!(args),
+                    json!({"resolved": false}),
+                    "no key match in the complete returned search page".to_owned(),
+                    vec!["node.search".to_owned()],
+                    vec![],
+                    vec![],
+                    vec![],
+                ));
+            };
+            let id = candidate
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|id| NodeId::parse(id).is_some())
+                .ok_or_else(|| {
+                    GatewayError::new(ErrorCode::Unavailable, "invalid node identity in search")
+                })?;
+            let node = self.verify_node(&context, id).await?;
+            if !matches_key(&node) || node.get("id").and_then(Value::as_str) != Some(id) {
+                return Err(GatewayError::new(
+                    ErrorCode::Unavailable,
+                    "node identity changed or did not match the key",
+                ));
+            }
+            return Ok(envelope_json(
+                Completion::Complete,
+                json!({"kind":"node", "id":id}),
+                json!(args),
+                json!({"identity": id, "entity":"node", "resolved":true, "node":node}),
+                "node identity verified by search and detail".to_owned(),
+                vec!["node.search".to_owned(), "node.get".to_owned()],
+                vec![],
+                vec![],
+                vec![],
+            ));
         }
         // R05: exact-name live resolution with verification.
         if let Some(name) = input.name.clone() {
@@ -936,11 +993,29 @@ impl UnifiedTools {
                 ));
             }
         };
+        // The advertised feature flag is authoritative when present. An
+        // unknown/unavailable info endpoint does not prove that polling is disabled.
+        let info = Self::call_counted(
+            &context,
+            self.core.execute("beacon_get_server_info", Some(Map::new())),
+        )
+        .await;
+        let polling_skip = match &info {
+            Ok(value) if value.pointer("/features/polling").and_then(Value::as_bool) == Some(false) => {
+                Some(("disabled", "polling explicitly disabled by server"))
+            }
+            Ok(value) if !crate::context::capabilities_from_info(value).polling_v23
+                && value.get("serverVersion").and_then(Value::as_str).is_some() =>
+            {
+                Some(("unsupported", "polling requires a compatible upstream version"))
+            }
+            _ => None,
+        };
         // Tiered companions, genuinely parallel. Summary skips the redundant
         // separate neighbors read (node.get detail already carries neighbors).
         let want_activity = detail != "summary";
         let want_neighbors = detail != "summary";
-        let want_poller = detail != "summary";
+        let want_poller = detail != "summary" || node.get("isPoller").and_then(Value::as_bool) == Some(true);
         let id_c = id.clone();
         let activity_range_c = activity_range.clone();
         let telemetry_range_c = telemetry_range.clone();
@@ -978,6 +1053,9 @@ impl UnifiedTools {
                 }
             },
             async {
+                if polling_skip.is_some() {
+                    return None;
+                }
                 let mut map = Map::new();
                 map.insert("id".to_owned(), json!(id));
                 Some(
@@ -989,7 +1067,7 @@ impl UnifiedTools {
                 )
             },
             async {
-                if want_poller {
+                if want_poller && polling_skip.is_none() {
                     let mut map = Map::new();
                     map.insert("id".to_owned(), json!(id));
                     Some(
@@ -1004,6 +1082,9 @@ impl UnifiedTools {
                 }
             },
             async {
+                if polling_skip.is_some() {
+                    return None;
+                }
                 let mut map = Map::new();
                 map.insert("id".to_owned(), json!(id));
                 map.insert("range".to_owned(), json!(telemetry_range_c));
@@ -1059,14 +1140,31 @@ impl UnifiedTools {
         } else {
             Completion::Partial
         };
-        let mut coverage = format!("node status ({detail}); {} upstream reads", sources.len());
+        sources.push("server.info".to_owned());
+        if let Some((status, reason)) = polling_skip {
+            for op in ["node.polling", "node.telemetry"] {
+                evidence.push(Self::evidence_entry(op, reason.to_owned(), status));
+            }
+        }
+        let mut coverage = format!("node status ({detail}); {} source operations", sources.len());
+        if let Some((_, reason)) = polling_skip {
+            coverage.push_str("; ");
+            coverage.push_str(reason);
+        } else if info.is_err() {
+            coverage.push_str("; server capabilities unavailable, endpoint results as reported");
+        }
         if let Some(telemetry) = data.get("node.telemetry") {
             if telemetry
                 .get("points")
                 .and_then(Value::as_array)
-                .is_some_and(|points| points.iter().any(|point| {
-                    point.get("readings").and_then(Value::as_u64).is_some_and(|n| n > 0)
-                }))
+                .is_some_and(|points| {
+                    points.iter().any(|point| {
+                        point
+                            .get("readings")
+                            .and_then(Value::as_u64)
+                            .is_some_and(|n| n > 0)
+                    })
+                })
             {
                 coverage.push_str("; trusted telemetry readings present in requested range");
             } else {
@@ -1390,8 +1488,22 @@ impl UnifiedTools {
                 .execute("beacon_get_server_info", Some(Map::new())),
         )
         .await;
-        if let Ok(info_value) = info {
+        let info_value = info?;
+        {
             let caps = crate::context::capabilities_from_info(&info_value);
+            if info_value.pointer("/features/polling").and_then(Value::as_bool) == Some(false) {
+                return Ok(envelope_json(
+                    Completion::Unsupported,
+                    json!(args),
+                    json!(args),
+                    json!({}),
+                    "polling explicitly disabled by Beacon server".to_owned(),
+                    vec!["server.info".to_owned()],
+                    vec!["feature disabled; no polling reads attempted".to_owned()],
+                    vec![],
+                    vec![],
+                ));
+            }
             if !caps.polling_v23 {
                 return Ok(envelope_json(
                     Completion::Unsupported,
