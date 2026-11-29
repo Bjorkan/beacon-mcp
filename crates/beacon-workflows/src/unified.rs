@@ -662,10 +662,45 @@ impl UnifiedTools {
 
     async fn network_status(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         let context = self.context_for(args);
+        // R04: area selectors are required (schema oneOf) and forwarded;
+        // scope-filtered coverage is deferred to R06 (explicit Unsupported,
+        // never silent global). No argless global success.
+        if args.get("scope").is_some() {
+            return Ok(envelope_json(
+                Completion::Unsupported,
+                json!(args),
+                json!(args),
+                json!({}),
+                "scope-filtered coverage is not implemented in R04 (tracked blocker until R06)"
+                    .to_owned(),
+                vec![],
+                vec!["scope coverage deferred".to_owned()],
+                vec![],
+                vec!["beacon_explore: stats.overview with area".to_owned()],
+            ));
+        }
+        let mut map = Map::new();
+        if let Some(iata) = args.get("iata").and_then(Value::as_str) {
+            map.insert("iatas".to_owned(), json!([iata.to_ascii_uppercase()]));
+        }
+        if let Some(iatas) = args.get("iatas") {
+            map.insert("iatas".to_owned(), iatas.clone());
+        }
+        if let Some(region) = args.get("region") {
+            map.insert("region".to_owned(), region.clone());
+        }
+        if let Some(region_id) = args.get("regionId") {
+            map.insert("regionId".to_owned(), region_id.clone());
+        }
+        if map.is_empty() {
+            return Err(invalid(
+                "area selector is required: one of iata, iatas, region, regionId",
+            ));
+        }
         let overview = Self::call_counted(
             &context,
             self.analytics
-                .execute("beacon_get_network_overview", Some(Map::new())),
+                .execute("beacon_get_network_overview", Some(map)),
         )
         .await;
         match overview {
@@ -814,17 +849,51 @@ impl UnifiedTools {
 
     async fn history(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         let context = self.context_for(args);
+        // R04: source is explicit; only nodeTelemetry is wired. All other
+        // sources fail explicitly (Unsupported + blocker ref) instead of
+        // silently using node telemetry. Explicit since/until windows are
+        // rejected for node telemetry (range only); series windows belong to R06.
+        let source = args
+            .get("source")
+            .and_then(Value::as_str)
+            .unwrap_or("nodeTelemetry");
+        if source != "nodeTelemetry" {
+            return Ok(envelope_json(
+                Completion::Unsupported,
+                json!(args),
+                json!(args),
+                json!({}),
+                format!(
+                    "history source {source} is not implemented in R04 (tracked blocker until R06)"
+                ),
+                vec![],
+                vec![format!("{source} deferred")],
+                vec![],
+                vec!["beacon_explore with source operation".to_owned()],
+            ));
+        }
         let id = args
             .get("id")
             .and_then(Value::as_str)
             .ok_or_else(|| invalid("id is required"))?;
+        // Preserve legacy time-window validation first (adapter errors for bad
+        // dates/reversed windows, as pinned by http tests), then reject valid
+        // explicit windows for node telemetry (range only; honest, no silent drop).
         Self::check_time_window(args)?;
+        if args.get("since").is_some() || args.get("until").is_some() {
+            return Err(invalid(
+                "nodeTelemetry uses range, not since/until; series windows arrive in R06",
+            ));
+        }
         let mut map = Map::new();
         map.insert("id".to_owned(), json!(id));
         map.insert(
             "range".to_owned(),
             args.get("range").cloned().unwrap_or(json!("24h")),
         );
+        if let Some(interval) = args.get("interval") {
+            map.insert("interval".to_owned(), interval.clone());
+        }
         match Self::call_counted(
             &context,
             self.extra.execute("beacon_get_node_telemetry", Some(map)),
@@ -864,11 +933,41 @@ impl UnifiedTools {
 
     async fn analyze_network(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         let context = self.context_for(args);
+        // R04: mode is explicit; only topNodes is wired. All other modes fail
+        // explicitly instead of silently returning global top-nodes. Area
+        // filters are forwarded when present (no silent global mislabel).
+        let mode = args
+            .get("mode")
+            .and_then(Value::as_str)
+            .unwrap_or("topNodes");
+        if mode != "topNodes" {
+            return Ok(envelope_json(
+                Completion::Unsupported,
+                json!(args),
+                json!(args),
+                json!({}),
+                format!(
+                    "analyze_network mode {mode} is not implemented in R04 (tracked blocker until R06)"
+                ),
+                vec![],
+                vec![format!("{mode} deferred")],
+                vec![],
+                vec!["beacon_explore with stats operation".to_owned()],
+            ));
+        }
         let mut map = Map::new();
         map.insert(
             "limit".to_owned(),
             args.get("limit").cloned().unwrap_or(json!(20)),
         );
+        for key in ["iatas", "region", "regionId"] {
+            if let Some(value) = args.get(key) {
+                map.insert(key.to_owned(), value.clone());
+            }
+        }
+        if let Some(iata) = args.get("iata").and_then(Value::as_str) {
+            map.insert("iatas".to_owned(), json!([iata.to_ascii_uppercase()]));
+        }
         match Self::call_counted(
             &context,
             self.extra.execute("beacon_get_top_nodes", Some(map)),
@@ -907,60 +1006,40 @@ impl UnifiedTools {
     }
 
     async fn analyze_link(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
-        let context = self.context_for(args);
-        let hash = args.get("hash").and_then(Value::as_str).unwrap_or("");
-        if hash.is_empty() {
-            return Err(invalid("hash is required"));
-        }
-        let mut map = Map::new();
-        map.insert("hash".to_owned(), json!(hash));
-        // Use route search for hop evidence (segments, collisions ambiguous).
-        match Self::call_counted(
-            &context,
-            self.routing.execute(
-                "beacon_search_routes",
-                Some({
-                    let mut inner = Map::new();
-                    inner.insert("hash".to_owned(), json!(hash));
-                    inner
-                }),
-            ),
-        )
-        .await
-        {
-            Ok(data) => Ok(envelope_json(
-                Completion::Complete,
-                json!({"hash": hash}),
-                json!(args),
-                data,
-                "segments trimmed to span; collisions ambiguous".to_owned(),
-                vec!["route.search".to_owned()],
-                vec!["advert does not prove bidirectional link".to_owned()],
-                vec![],
-                vec![],
-            )),
-            Err(error) => {
-                if Self::is_validation(&error) {
-                    return Err(error);
-                }
-                let __message = error.message;
-                Ok(envelope_json(
-                    Completion::NotFound,
-                    json!({"hash": hash}),
-                    json!(args),
-                    json!({}),
-                    "no evidence".to_owned(),
-                    vec![],
-                    vec![],
-                    vec![__message],
-                    vec![],
-                ))
-            }
-        }
+        // R04: single-hash contract removed (was always rejected pre-upstream).
+        // Pair/hop modes are deferred to R06 with explicit Unsupported.
+        // Use beacon_explore route.search with explicit from/to until then.
+        Ok(envelope_json(
+            Completion::Unsupported,
+            json!(args),
+            json!(args),
+            json!({}),
+            "analyze_link pair/hop modes arrive in R06; single-hash mode removed (use beacon_explore route.search with explicit from/to)".to_owned(),
+            vec![],
+            vec!["link analysis deferred".to_owned()],
+            vec![],
+            vec!["beacon_explore: route.search with from/to".to_owned()],
+        ))
     }
 
     async fn routes(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         let context = self.context_for(args);
+        // R04: mode explicit; list + observations wired, search/trace deferred.
+        if let Some(mode) = args.get("mode").and_then(Value::as_str)
+            && (mode == "search" || mode == "trace")
+        {
+            return Ok(envelope_json(
+                Completion::Unsupported,
+                json!(args),
+                json!(args),
+                json!({}),
+                format!("routes mode {mode} arrives in R06 (tracked blocker)"),
+                vec![],
+                vec![format!("{mode} deferred")],
+                vec![],
+                vec!["beacon_explore: route.search / trace.get".to_owned()],
+            ));
+        }
         if let (Some(iata), Some(path_key)) = (
             args.get("iata").and_then(Value::as_str),
             args.get("pathKey").and_then(Value::as_str),
@@ -1048,6 +1127,24 @@ impl UnifiedTools {
 
     async fn compare(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         let context = self.context_for(args);
+        // R04: regions wired; node/observer modes deferred with explicit Unsupported.
+        if args.get("nodeA").is_some()
+            || args.get("nodeB").is_some()
+            || args.get("observerA").is_some()
+            || args.get("observerB").is_some()
+        {
+            return Ok(envelope_json(
+                Completion::Unsupported,
+                json!(args),
+                json!(args),
+                json!({}),
+                "node/observer comparison arrives in R06 (tracked blocker)".to_owned(),
+                vec![],
+                vec!["entity comparison deferred".to_owned()],
+                vec![],
+                vec!["beacon_explore: stats.observer_comparison".to_owned()],
+            ));
+        }
         // Preserve both old composites: region comparison (overview x2) and observer comparison.
         if let (Some(a), Some(b)) = (
             args.get("iataA").and_then(Value::as_str),
@@ -1165,6 +1262,24 @@ impl UnifiedTools {
                 "limit".to_owned(),
                 args.get("limit").cloned().unwrap_or(json!(20)),
             );
+            // R04: forward search filters instead of silently dropping them.
+            for key in [
+                "iatas",
+                "region",
+                "regionId",
+                "scope",
+                "since",
+                "until",
+                "payloadType",
+                "routeType",
+            ] {
+                if let Some(value) = args.get(key) {
+                    map.insert(key.to_owned(), value.clone());
+                }
+            }
+            if let Some(iata) = args.get("iata").and_then(Value::as_str) {
+                map.insert("iatas".to_owned(), json!([iata.to_ascii_uppercase()]));
+            }
             match Self::call_counted(
                 &context,
                 self.packet.execute("beacon_search_packets", Some(map)),
@@ -1206,13 +1321,36 @@ impl UnifiedTools {
     async fn messages(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         Self::check_time_window(args)?;
         let context = self.context_for(args);
+        // R04: enforce region/channel mutual exclusions; forward real filters.
+        if args.get("region").is_some() && args.get("regionId").is_some() {
+            return Err(invalid("region and regionId are mutually exclusive"));
+        }
+        if args.get("channel").is_some() && args.get("channelHash").is_some() {
+            return Err(invalid("channel and channelHash are mutually exclusive"));
+        }
         let mut map = Map::new();
         map.insert(
             "limit".to_owned(),
             args.get("limit").cloned().unwrap_or(json!(20)),
         );
-        if let Some(channel) = args.get("channel") {
-            map.insert("channel".to_owned(), channel.clone());
+        if let Some(channel) = args.get("channel").and_then(Value::as_u64) {
+            map.insert("channelId".to_owned(), json!(channel));
+        }
+        for key in [
+            "channelHash",
+            "iatas",
+            "region",
+            "regionId",
+            "scope",
+            "since",
+            "until",
+        ] {
+            if let Some(value) = args.get(key) {
+                map.insert(key.to_owned(), value.clone());
+            }
+        }
+        if let Some(iata) = args.get("iata").and_then(Value::as_str) {
+            map.insert("iatas".to_owned(), json!([iata.to_ascii_uppercase()]));
         }
         match Self::call_counted(
             &context,

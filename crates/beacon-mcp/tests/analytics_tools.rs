@@ -129,13 +129,13 @@ async fn analytics_covered_by_unified_tools() {
     .await;
     assert_eq!(result["result"]["isError"], false, "{result}");
     assert_eq!(result["result"]["structuredContent"]["status"], "Complete");
-    // beacon_network_status delegates to overview upstream.
+    // beacon_network_status delegates to overview upstream (area required, forwarded).
     let overview = rpc(
         &client,
         &root,
         "tools/call",
         Some("beacon_network_status"),
-        json!({}),
+        json!({"iata": "ARN"}),
     )
     .await;
     assert_eq!(overview["result"]["isError"], false);

@@ -13,61 +13,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "id": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "name": {
-          "type": "string",
-          "maxLength": 256
-        },
-        "pubkey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "prefix": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "iata": {
-          "type": "string",
-          "maxLength": 3
-        },
-        "iatas": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "maxItems": 20
-        },
-        "region": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "regionId": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "scope": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "since": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "until": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "range": {
-          "type": "string",
-          "maxLength": 16
-        },
-        "metric": {
-          "type": "string",
-          "maxLength": 64
-        },
         "detail": {
           "type": "string",
           "enum": [
@@ -75,46 +20,8 @@
             "standard",
             "full"
           ]
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 50
-        },
-        "hash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "tag": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "pathKey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "afterId": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "channel": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "channelHash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "iataA": {
-          "type": "string",
-          "maxLength": 3
-        },
-        "iataB": {
-          "type": "string",
-          "maxLength": 3
         }
-      },
-      "required": []
+      }
     },
     "outputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -239,21 +146,10 @@
           "type": "string",
           "maxLength": 128
         },
-        "since": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "until": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "range": {
-          "type": "string",
-          "maxLength": 16
-        },
-        "metric": {
-          "type": "string",
-          "maxLength": 64
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
         },
         "detail": {
           "type": "string",
@@ -263,45 +159,35 @@
             "full"
           ]
         },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 50
-        },
-        "hash": {
+        "sort": {
           "type": "string",
-          "maxLength": 64
+          "enum": [
+            "lastSeen",
+            "name",
+            "type",
+            "neighbors"
+          ]
         },
-        "tag": {
+        "order": {
           "type": "string",
-          "maxLength": 64
+          "enum": [
+            "asc",
+            "desc"
+          ]
         },
-        "pathKey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "afterId": {
+        "cursor": {
           "type": "integer",
           "minimum": 0
         },
-        "channel": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "channelHash": {
+        "pageCursor": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 512
         },
-        "iataA": {
+        "continuation": {
           "type": "string",
-          "maxLength": 3
-        },
-        "iataB": {
-          "type": "string",
-          "maxLength": 3
+          "maxLength": 4096
         }
-      },
-      "required": []
+      }
     },
     "outputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -391,57 +277,6 @@
           "type": "string",
           "maxLength": 128
         },
-        "name": {
-          "type": "string",
-          "maxLength": 256
-        },
-        "pubkey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "prefix": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "iata": {
-          "type": "string",
-          "maxLength": 3
-        },
-        "iatas": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "maxItems": 20
-        },
-        "region": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "regionId": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "scope": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "since": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "until": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "range": {
-          "type": "string",
-          "maxLength": 16
-        },
-        "metric": {
-          "type": "string",
-          "maxLength": 64
-        },
         "detail": {
           "type": "string",
           "enum": [
@@ -450,45 +285,34 @@
             "full"
           ]
         },
-        "limit": {
+        "activityRange": {
+          "type": "string",
+          "enum": [
+            "1h",
+            "24h",
+            "72h",
+            "168h",
+            "720h"
+          ]
+        },
+        "telemetryRange": {
+          "type": "string",
+          "enum": [
+            "24h",
+            "72h",
+            "168h",
+            "720h"
+          ]
+        },
+        "neighborLimit": {
           "type": "integer",
           "minimum": 1,
           "maximum": 50
-        },
-        "hash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "tag": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "pathKey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "afterId": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "channel": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "channelHash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "iataA": {
-          "type": "string",
-          "maxLength": 3
-        },
-        "iataB": {
-          "type": "string",
-          "maxLength": 3
         }
       },
-      "required": []
+      "required": [
+        "id"
+      ]
     },
     "outputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -578,57 +402,6 @@
           "type": "string",
           "maxLength": 128
         },
-        "name": {
-          "type": "string",
-          "maxLength": 256
-        },
-        "pubkey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "prefix": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "iata": {
-          "type": "string",
-          "maxLength": 3
-        },
-        "iatas": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "maxItems": 20
-        },
-        "region": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "regionId": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "scope": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "since": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "until": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "range": {
-          "type": "string",
-          "maxLength": 16
-        },
-        "metric": {
-          "type": "string",
-          "maxLength": 64
-        },
         "detail": {
           "type": "string",
           "enum": [
@@ -637,45 +410,19 @@
             "full"
           ]
         },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 50
-        },
-        "hash": {
+        "telemetryRange": {
           "type": "string",
-          "maxLength": 64
-        },
-        "tag": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "pathKey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "afterId": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "channel": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "channelHash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "iataA": {
-          "type": "string",
-          "maxLength": 3
-        },
-        "iataB": {
-          "type": "string",
-          "maxLength": 3
+          "enum": [
+            "24h",
+            "72h",
+            "168h",
+            "720h"
+          ]
         }
       },
-      "required": []
+      "required": [
+        "id"
+      ]
     },
     "outputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -749,7 +496,7 @@
   },
   "beacon_network_status": {
     "name": "beacon_network_status",
-    "description": "Regional network snapshot and coverage from the most recent rolled 24h. Not synchronized across regions; sparse buckets are missing, not zero.",
+    "description": "Area selectors are required; argless global is rejected. Scope-filtered coverage is a deferred mode (Unsupported until R06). Regional network snapshot and coverage from the most recent rolled 24h. Not synchronized across regions; sparse buckets are missing, not zero.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -761,22 +508,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "id": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "name": {
-          "type": "string",
-          "maxLength": 256
-        },
-        "pubkey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "prefix": {
-          "type": "string",
-          "maxLength": 64
-        },
         "iata": {
           "type": "string",
           "maxLength": 3
@@ -800,22 +531,6 @@
           "type": "string",
           "maxLength": 128
         },
-        "since": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "until": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "range": {
-          "type": "string",
-          "maxLength": 16
-        },
-        "metric": {
-          "type": "string",
-          "maxLength": 64
-        },
         "detail": {
           "type": "string",
           "enum": [
@@ -823,46 +538,30 @@
             "standard",
             "full"
           ]
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 50
-        },
-        "hash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "tag": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "pathKey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "afterId": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "channel": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "channelHash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "iataA": {
-          "type": "string",
-          "maxLength": 3
-        },
-        "iataB": {
-          "type": "string",
-          "maxLength": 3
         }
       },
-      "required": []
+      "oneOf": [
+        {
+          "required": [
+            "iata"
+          ]
+        },
+        {
+          "required": [
+            "iatas"
+          ]
+        },
+        {
+          "required": [
+            "region"
+          ]
+        },
+        {
+          "required": [
+            "regionId"
+          ]
+        }
+      ]
     },
     "outputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -952,18 +651,6 @@
           "type": "string",
           "maxLength": 128
         },
-        "name": {
-          "type": "string",
-          "maxLength": 256
-        },
-        "pubkey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "prefix": {
-          "type": "string",
-          "maxLength": 64
-        },
         "iata": {
           "type": "string",
           "maxLength": 3
@@ -987,21 +674,10 @@
           "type": "string",
           "maxLength": 128
         },
-        "since": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "until": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "range": {
-          "type": "string",
-          "maxLength": 16
-        },
-        "metric": {
-          "type": "string",
-          "maxLength": 64
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
         },
         "detail": {
           "type": "string",
@@ -1011,45 +687,11 @@
             "full"
           ]
         },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 50
-        },
-        "hash": {
+        "continuation": {
           "type": "string",
-          "maxLength": 64
-        },
-        "tag": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "pathKey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "afterId": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "channel": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "channelHash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "iataA": {
-          "type": "string",
-          "maxLength": 3
-        },
-        "iataB": {
-          "type": "string",
-          "maxLength": 3
+          "maxLength": 4096
         }
-      },
-      "required": []
+      }
     },
     "outputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1139,17 +781,54 @@
           "type": "string",
           "maxLength": 128
         },
-        "name": {
+        "source": {
           "type": "string",
-          "maxLength": 256
+          "enum": [
+            "nodeTelemetry",
+            "observerTelemetry",
+            "nodeActivity",
+            "observerActivity",
+            "series"
+          ]
         },
-        "pubkey": {
+        "metric": {
           "type": "string",
           "maxLength": 64
         },
-        "prefix": {
+        "range": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "since": {
           "type": "string",
           "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "interval": {
+          "type": "string",
+          "enum": [
+            "5m",
+            "15m",
+            "1h",
+            "6h",
+            "24h"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
         },
         "iata": {
           "type": "string",
@@ -1173,67 +852,6 @@
         "scope": {
           "type": "string",
           "maxLength": 128
-        },
-        "since": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "until": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "range": {
-          "type": "string",
-          "maxLength": 16
-        },
-        "metric": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "detail": {
-          "type": "string",
-          "enum": [
-            "summary",
-            "standard",
-            "full"
-          ]
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 50
-        },
-        "hash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "tag": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "pathKey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "afterId": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "channel": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "channelHash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "iataA": {
-          "type": "string",
-          "maxLength": 3
-        },
-        "iataB": {
-          "type": "string",
-          "maxLength": 3
         }
       },
       "required": []
@@ -1322,21 +940,18 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "id": {
+        "mode": {
           "type": "string",
-          "maxLength": 128
-        },
-        "name": {
-          "type": "string",
-          "maxLength": 256
-        },
-        "pubkey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "prefix": {
-          "type": "string",
-          "maxLength": 64
+          "enum": [
+            "topNodes",
+            "topObservers",
+            "topTalkers",
+            "series",
+            "signal",
+            "path",
+            "scopeStats",
+            "payload"
+          ]
         },
         "iata": {
           "type": "string",
@@ -1357,10 +972,6 @@
           "type": "integer",
           "minimum": 1
         },
-        "scope": {
-          "type": "string",
-          "maxLength": 128
-        },
         "since": {
           "type": "string",
           "maxLength": 64
@@ -1373,9 +984,18 @@
           "type": "string",
           "maxLength": 16
         },
-        "metric": {
+        "interval": {
           "type": "string",
-          "maxLength": 64
+          "enum": [
+            "1h",
+            "6h",
+            "24h"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
         },
         "detail": {
           "type": "string",
@@ -1384,46 +1004,8 @@
             "standard",
             "full"
           ]
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 50
-        },
-        "hash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "tag": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "pathKey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "afterId": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "channel": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "channelHash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "iataA": {
-          "type": "string",
-          "maxLength": 3
-        },
-        "iataB": {
-          "type": "string",
-          "maxLength": 3
         }
-      },
-      "required": []
+      }
     },
     "outputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1497,7 +1079,7 @@
   },
   "beacon_analyze_link": {
     "name": "beacon_analyze_link",
-    "description": "Directional link evidence with collision handling. Route search returns segments trimmed to span, never full routes; hash matches may be ambiguous; advert data never proves bidirectional links.",
+    "description": "Single-hash mode removed; use from+to pair or hashes. Deferred modes return Unsupported until R06; see beacon_explore route.search with from/to. Directional link evidence with collision handling. Route search returns segments trimmed to span, never full routes; hash matches may be ambiguous; advert data never proves bidirectional links.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -1509,60 +1091,28 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "id": {
+        "from": {
           "type": "string",
           "maxLength": 128
         },
-        "name": {
+        "to": {
           "type": "string",
-          "maxLength": 256
+          "maxLength": 128
         },
-        "pubkey": {
+        "direction": {
           "type": "string",
-          "maxLength": 64
+          "enum": [
+            "out",
+            "in",
+            "either"
+          ]
         },
-        "prefix": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "iata": {
-          "type": "string",
-          "maxLength": 3
-        },
-        "iatas": {
+        "hashes": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "maxItems": 20
-        },
-        "region": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "regionId": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "scope": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "since": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "until": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "range": {
-          "type": "string",
-          "maxLength": 16
-        },
-        "metric": {
-          "type": "string",
-          "maxLength": 64
+          "maxItems": 8
         },
         "detail": {
           "type": "string",
@@ -1576,41 +1126,8 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50
-        },
-        "hash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "tag": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "pathKey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "afterId": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "channel": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "channelHash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "iataA": {
-          "type": "string",
-          "maxLength": 3
-        },
-        "iataB": {
-          "type": "string",
-          "maxLength": 3
         }
-      },
-      "required": []
+      }
     },
     "outputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1696,60 +1213,39 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "id": {
+        "mode": {
           "type": "string",
-          "maxLength": 128
-        },
-        "name": {
-          "type": "string",
-          "maxLength": 256
-        },
-        "pubkey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "prefix": {
-          "type": "string",
-          "maxLength": 64
+          "enum": [
+            "list",
+            "search",
+            "trace",
+            "observations"
+          ]
         },
         "iata": {
           "type": "string",
           "maxLength": 3
         },
-        "iatas": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "maxItems": 20
-        },
-        "region": {
+        "pathKey": {
           "type": "string",
-          "maxLength": 128
+          "maxLength": 64
         },
-        "regionId": {
+        "tag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "hash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "limit": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 50
         },
-        "scope": {
+        "continuation": {
           "type": "string",
-          "maxLength": 128
-        },
-        "since": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "until": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "range": {
-          "type": "string",
-          "maxLength": 16
-        },
-        "metric": {
-          "type": "string",
-          "maxLength": 64
+          "maxLength": 4096
         },
         "detail": {
           "type": "string",
@@ -1758,46 +1254,8 @@
             "standard",
             "full"
           ]
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 50
-        },
-        "hash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "tag": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "pathKey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "afterId": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "channel": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "channelHash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "iataA": {
-          "type": "string",
-          "maxLength": 3
-        },
-        "iataB": {
-          "type": "string",
-          "maxLength": 3
         }
-      },
-      "required": []
+      }
     },
     "outputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1883,42 +1341,27 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "id": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "name": {
-          "type": "string",
-          "maxLength": 256
-        },
-        "pubkey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "prefix": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "iata": {
+        "iataA": {
           "type": "string",
           "maxLength": 3
         },
-        "iatas": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "maxItems": 20
+        "iataB": {
+          "type": "string",
+          "maxLength": 3
         },
-        "region": {
+        "nodeA": {
           "type": "string",
           "maxLength": 128
         },
-        "regionId": {
-          "type": "integer",
-          "minimum": 1
+        "nodeB": {
+          "type": "string",
+          "maxLength": 128
         },
-        "scope": {
+        "observerA": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "observerB": {
           "type": "string",
           "maxLength": 128
         },
@@ -1934,10 +1377,6 @@
           "type": "string",
           "maxLength": 16
         },
-        "metric": {
-          "type": "string",
-          "maxLength": 64
-        },
         "detail": {
           "type": "string",
           "enum": [
@@ -1945,44 +1384,8 @@
             "standard",
             "full"
           ]
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 50
-        },
-        "iataA": {
-          "type": "string"
-        },
-        "iataB": {
-          "type": "string"
-        },
-        "hash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "tag": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "pathKey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "afterId": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "channel": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "channelHash": {
-          "type": "string",
-          "maxLength": 64
         }
-      },
-      "required": []
+      }
     },
     "outputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2068,19 +1471,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "id": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "name": {
-          "type": "string",
-          "maxLength": 256
-        },
-        "pubkey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "prefix": {
+        "hash": {
           "type": "string",
           "maxLength": 64
         },
@@ -2115,13 +1506,22 @@
           "type": "string",
           "maxLength": 64
         },
-        "range": {
+        "payloadType": {
           "type": "string",
-          "maxLength": 16
+          "maxLength": 32
         },
-        "metric": {
+        "routeType": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 32
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "continuation": {
+          "type": "string",
+          "maxLength": 4096
         },
         "detail": {
           "type": "string",
@@ -2130,44 +1530,8 @@
             "standard",
             "full"
           ]
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 50
-        },
-        "hash": {
-          "type": "string"
-        },
-        "afterId": {
-          "type": "integer"
-        },
-        "tag": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "pathKey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "channel": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "channelHash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "iataA": {
-          "type": "string",
-          "maxLength": 3
-        },
-        "iataB": {
-          "type": "string",
-          "maxLength": 3
         }
-      },
-      "required": []
+      }
     },
     "outputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2253,19 +1617,11 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "id": {
-          "type": "string",
-          "maxLength": 128
+        "channel": {
+          "type": "integer",
+          "minimum": 1
         },
-        "name": {
-          "type": "string",
-          "maxLength": 256
-        },
-        "pubkey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "prefix": {
+        "channelHash": {
           "type": "string",
           "maxLength": 64
         },
@@ -2300,13 +1656,14 @@
           "type": "string",
           "maxLength": 64
         },
-        "range": {
-          "type": "string",
-          "maxLength": 16
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
         },
-        "metric": {
+        "continuation": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 4096
         },
         "detail": {
           "type": "string",
@@ -2315,44 +1672,8 @@
             "standard",
             "full"
           ]
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 50
-        },
-        "channel": {
-          "type": "integer"
-        },
-        "channelHash": {
-          "type": "string"
-        },
-        "hash": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "tag": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "pathKey": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "afterId": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "iataA": {
-          "type": "string",
-          "maxLength": 3
-        },
-        "iataB": {
-          "type": "string",
-          "maxLength": 3
         }
-      },
-      "required": []
+      }
     },
     "outputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
