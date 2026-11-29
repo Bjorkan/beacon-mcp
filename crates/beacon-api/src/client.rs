@@ -396,9 +396,12 @@ impl BeaconClient {
     ) -> Result<Value, GatewayError> {
         let url = self.url(operation, id, query)?;
         for attempt in 0..2 {
-            let permit = crate::budget::acquire_attempt()
+            let mut permit = crate::budget::acquire_attempt()
                 .await
                 .map_err(budget_error)?;
+            if let Some(meta) = crate::registry::REGISTRY.iter().find(|m| m.operation == operation) {
+                permit.record_request(meta.key, id, query);
+            }
             let response = crate::budget::within(
                 self.http
                     .get(url.clone())
@@ -438,12 +441,14 @@ impl BeaconClient {
                 }
             };
             let status = response.status();
+            permit.record_status(status.as_u16());
             let retry_after = response
                 .headers()
                 .get(reqwest::header::RETRY_AFTER)
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_owned);
             if status == StatusCode::NO_CONTENT {
+                permit.record_success(true);
                 return Ok(Value::Null);
             }
             let bytes = read_bounded(response).await?;
@@ -457,6 +462,7 @@ impl BeaconClient {
                 serde_json::from_slice(&bytes).unwrap_or(Value::Null)
             };
             if status.is_success() {
+                permit.record_success(true);
                 return Ok(body);
             }
             if attempt == 0 && [502, 503, 504].contains(&status.as_u16()) && retry_after.is_none() {
@@ -529,9 +535,12 @@ impl BeaconClient {
         }
         let url = self.url(operation, id, query)?;
         for attempt in 0..2 {
-            let permit = crate::budget::acquire_attempt()
+            let mut permit = crate::budget::acquire_attempt()
                 .await
                 .map_err(budget_error)?;
+            if let Some(meta) = crate::registry::REGISTRY.iter().find(|m| m.operation == operation) {
+                permit.record_request(meta.key, id, query);
+            }
             let response = crate::budget::within(
                 self.http
                     .get(url.clone())
@@ -570,10 +579,13 @@ impl BeaconClient {
                     ));
                 }
             };
-            if response.status().is_success() {
-                return read_array_page(response, max_items).await;
-            }
             let status = response.status();
+            permit.record_status(status.as_u16());
+            if status.is_success() {
+                let page = read_array_page(response, max_items).await?;
+                permit.record_success(page.complete);
+                return Ok(page);
+            }
             let retry_after = response
                 .headers()
                 .get(reqwest::header::RETRY_AFTER)

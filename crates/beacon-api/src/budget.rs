@@ -5,10 +5,10 @@
 use std::{
     future::Future,
     sync::{
-        Arc, OnceLock,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicUsize, Ordering},
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
@@ -36,6 +36,7 @@ pub struct BudgetState {
     pub concurrent: Arc<Semaphore>,
     pub info_cache: tokio::sync::OnceCell<Option<serde_json::Value>>,
     completed: Option<watch::Sender<usize>>,
+    reads: Arc<Mutex<Vec<serde_json::Value>>>,
 }
 
 tokio::task_local! {
@@ -107,10 +108,74 @@ pub struct AttemptPermit {
     _global: OwnedSemaphorePermit,
     _request: Option<OwnedSemaphorePermit>,
     completed: Option<watch::Sender<usize>>,
+    reads: Option<Arc<Mutex<Vec<serde_json::Value>>>>,
+    record: Option<serde_json::Value>,
+}
+
+fn unix_ms() -> Option<u64> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| u64::try_from(d.as_millis()).ok())
+}
+
+impl AttemptPermit {
+    pub fn record_request(
+        &mut self,
+        operation: &str,
+        id: Option<&str>,
+        query: &[(&str, String)],
+    ) {
+        if self.reads.is_some() {
+            self.record = Some(serde_json::json!({
+                "section": operation,
+                "sourceOp": operation,
+                "effectiveQuery": {"pathId": id, "queryPairs": query},
+                "startedAtMs": unix_ms(),
+                "status": "incomplete",
+                "provenance": "upstream_attempt",
+                "fetchedAt": null
+            }));
+        }
+    }
+
+    pub fn record_status(&mut self, status: u16) {
+        if let Some(record) = &mut self.record {
+            record["httpStatus"] = serde_json::json!(status);
+        }
+    }
+
+    pub fn record_success(&mut self, complete: bool) {
+        if let Some(record) = &mut self.record {
+            record["status"] = serde_json::json!(if complete { "ok" } else { "truncated" });
+            record["provenance"] = serde_json::json!("upstream_response");
+            record["fetchedAt"] = serde_json::json!(unix_ms());
+            record["timestampUnit"] = serde_json::json!("unix_ms_utc");
+        }
+    }
+}
+
+/// Read only this workflow's completed attempts. No process-global history.
+pub fn completed_reads() -> Vec<serde_json::Value> {
+    current()
+        .and_then(|state| state.reads.lock().ok().map(|records| records.clone()))
+        .unwrap_or_default()
 }
 
 impl Drop for AttemptPermit {
     fn drop(&mut self) {
+        if let (Some(mut record), Some(reads)) = (self.record.take(), &self.reads) {
+            record["endedAtMs"] = serde_json::json!(unix_ms());
+            if record["status"] == "incomplete"
+                && record["httpStatus"].as_u64().is_some_and(|s| s >= 400)
+            {
+                record["status"] = serde_json::json!("http_error");
+                record["provenance"] = serde_json::json!("upstream_error");
+            }
+            if let Ok(mut records) = reads.lock() {
+                records.push(record);
+            }
+        }
         if let Some(sender) = &self.completed {
             // Progress represents ended attempts, not successful operations.
             sender.send_modify(|count| *count = count.saturating_add(1));
@@ -147,7 +212,9 @@ pub async fn acquire_attempt() -> Result<AttemptPermit, BudgetExceeded> {
     Ok(AttemptPermit {
         _global: global,
         _request: request,
-        completed: state.and_then(|s| s.completed.clone()),
+        completed: state.as_ref().and_then(|s| s.completed.clone()),
+        reads: state.map(|s| s.reads.clone()),
+        record: None,
     })
 }
 
@@ -179,6 +246,7 @@ pub async fn run_with_budget_and_progress<F: Future>(
         concurrent: Arc::new(Semaphore::new(max_concurrent.max(1))),
         info_cache: tokio::sync::OnceCell::new(),
         completed,
+        reads: Arc::new(Mutex::new(Vec::new())),
     });
     let _admission = CURRENT
         .scope(

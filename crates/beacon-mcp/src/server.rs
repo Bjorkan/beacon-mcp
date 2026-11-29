@@ -870,11 +870,14 @@ impl ServerHandler for BeaconServer {
             max_concurrent,
             progress_token.as_ref().map(|_| completed_tx),
             async move {
-                if explore.definition(name.as_str()).is_some() {
+                let result = if explore.definition(name.as_str()).is_some() {
                     explore.execute(name.as_str(), arguments).await
                 } else {
                     unified.execute(name.as_str(), arguments).await
-                }
+                };
+                result.map(|value| {
+                    crate::result::attach_read_evidence(value, beacon_api::budget::completed_reads())
+                })
             },
         );
         let outcome = if let Some(token) = progress_token {

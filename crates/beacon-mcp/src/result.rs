@@ -93,7 +93,10 @@ fn polling_facts(data: &Value) -> Vec<String> {
             facts.push(format!("latest trusted reading {timestamp} ms UTC"));
         }
     }
-    if let Some(claim) = data.pointer("/node.poller/claim/live").and_then(Value::as_bool) {
+    if let Some(claim) = data
+        .pointer("/node.poller/claim/live")
+        .and_then(Value::as_bool)
+    {
         facts.push(format!("poller claim live: {claim}"));
     }
     facts
@@ -354,4 +357,33 @@ mod semantic_text_tests {
         assert!(text.contains("reported uptime 42 s"));
         assert!(!text.contains("battery"));
     }
+}
+
+/// Attach actual completed HTTP-attempt evidence, not guessed fetch metadata.
+/// Called while the request-scoped budget is still alive. The records contain
+/// only the allowlisted operation, validated query, times and response outcome;
+/// no packet/message bodies, headers, upstream host or persistent state.
+pub fn attach_read_evidence(mut value: Value, reads: Vec<Value>) -> Value {
+    let Some(object) = value.as_object_mut() else {
+        return value;
+    };
+    let evidence = object
+        .entry("evidence".to_owned())
+        .or_insert_with(|| json!([]));
+    if let Some(entries) = evidence.as_array_mut() {
+        for entry in entries.iter_mut() {
+            // Section entries describe interpretation, not measurements.
+            // Their exact HTTP provenance appears in the attempt records below.
+            if let Some(section) = entry.as_object_mut() {
+                section.insert("effectiveQuery".to_owned(), Value::Null);
+                section.insert("fetchedAt".to_owned(), Value::Null);
+                section.insert("provenance".to_owned(), json!("section_outcome"));
+                if let Some(error) = section.get_mut("error").and_then(Value::as_object_mut) {
+                    error.remove("retryable");
+                }
+            }
+        }
+        entries.extend(reads);
+    }
+    value
 }

@@ -134,11 +134,7 @@ impl UnifiedTools {
         RequestContext::new(
             tier_for(args),
             tokio_util::sync::CancellationToken::new(),
-            Capabilities {
-                server_version: "2.3.0".to_owned(),
-                activity_v22: true,
-                polling_v23: true,
-            },
+            Capabilities::default(),
         )
     }
 
@@ -292,7 +288,7 @@ impl UnifiedTools {
             json!({}),
             json!({
                 "tools": UNIFIED_ORDER,
-                "protocol": ["2026-07-28","2025-11-25","2025-06-18","2025-03-26","2024-11-05","2024-10-07"],
+                "protocol": ["2026-07-28","2025-11-25","2025-06-18","2025-03-26","2024-11-05"],
                 "limits": {"default": 20, "max": 50},
                 "retention": {"activity": "1h-720h", "telemetry": "24/72/168/720h", "series": "~90d"},
                 "server": info,
@@ -323,10 +319,6 @@ impl UnifiedTools {
         Self::call_counted(context, self.core.execute("beacon_get_observer", Some(map))).await
     }
 
-    fn now_rfc3339() -> String {
-        chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-    }
-
     /// R07 typed evidence: every entry names its section, per-section outcome
     /// status (ok|missing|unknown|disabled|unsupported|unavailable|error|
     /// truncated|derived), source operation, effective query actually sent,
@@ -350,9 +342,9 @@ impl UnifiedTools {
             "section": op,
             "status": status,
             "sourceOp": op,
-            "effectiveQuery": {"detail": detail},
-            "fetchedAt": Self::now_rfc3339(),
-            "provenance": "measured",
+            "effectiveQuery": null,
+            "fetchedAt": null,
+            "provenance": "section_outcome",
             "op": op,
             "detail": detail,
         });
@@ -363,7 +355,7 @@ impl UnifiedTools {
             entry["units"] = json!(units);
         }
         if let Some(message) = error {
-            entry["error"] = json!({"message": message, "retryable": true});
+            entry["error"] = json!({"message": message});
         }
         entry
     }
@@ -1068,8 +1060,18 @@ impl UnifiedTools {
             Completion::Partial
         };
         let mut coverage = format!("node status ({detail}); {} upstream reads", sources.len());
-        if data.get("node.telemetry").is_some() {
-            coverage.push_str("; trusted telemetry present");
+        if let Some(telemetry) = data.get("node.telemetry") {
+            if telemetry
+                .get("points")
+                .and_then(Value::as_array)
+                .is_some_and(|points| points.iter().any(|point| {
+                    point.get("readings").and_then(Value::as_u64).is_some_and(|n| n > 0)
+                }))
+            {
+                coverage.push_str("; trusted telemetry readings present in requested range");
+            } else {
+                coverage.push_str("; no verified trusted reading in returned buckets");
+            }
         }
         let mut env = envelope_json(
             completion,

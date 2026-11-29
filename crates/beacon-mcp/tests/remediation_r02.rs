@@ -315,7 +315,8 @@ async fn r02_budget_exhaustion_maps_to_canonical_code() {
         CancellationToken::new(),
         1,
         async {
-            beacon_api::budget::check_attempt()
+            beacon_api::budget::acquire_attempt()
+                .await
                 .map(|_| ())
                 .map_err(|e| format!("{:?}", e.code))
         },

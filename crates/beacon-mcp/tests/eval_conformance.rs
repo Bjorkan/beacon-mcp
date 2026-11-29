@@ -122,10 +122,16 @@ async fn cross_replica_calls_are_identical_without_shared_state() {
             "2026-07-28",
         )
         .await;
-        assert_eq!(
-            ra["result"]["structuredContent"], rb["result"]["structuredContent"],
-            "{tool}"
-        );
+        // Compare semantic results, not per-request transport timestamps or
+        // the completion order of independent concurrent upstream reads.
+        let mut left = ra["result"]["structuredContent"].clone();
+        let mut right = rb["result"]["structuredContent"].clone();
+        for value in [&mut left, &mut right] {
+            if let Some(object) = value.as_object_mut() {
+                object.remove("evidence");
+            }
+        }
+        assert_eq!(left, right, "{tool}");
     }
     token_a.cancel();
     token_b.cancel();
