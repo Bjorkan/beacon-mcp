@@ -9,6 +9,7 @@
 - Synchronized: 2026-11-28
 - Source contract version: `2.3.0` (from pinned upstream commit)
 - Note: The explicitly requested annotated `v2.3.0` tag object `7370576c1442ac880fbe7e45f6aaa9d5e7b56403` resolves to the commit above. Re-verified 2026-11-28 in AI-first 01: latest published GitHub Release is now `v2.3.0`, so the pin is current.
+- Re-verified 2026-11-29 (PR14): GitHub `releases/latest` still `v2.3.0`, published `2026-11-28T16:04:31Z`, tag `7370576c1442ac880fbe7e45f6aaa9d5e7b56403` → commit `4c391b849ade3e35884315126d61a468d51b24a6`. No new release, no adoption. Vendored `vendor/beacon-openapi.yaml` (92 paths incl. admin) vs gateway allowlist: 53 public GET `Operation`s + internal `ws-ticket` only; admin/write excluded by `Operation` enum. Gateway `REGISTRY` = 53 entries. No silent overwrite.
 
 To update, identify the latest published Beacon release, review its server and
 documentation contracts, then pin the release's full commit and run:

@@ -116,3 +116,9 @@ offline integration checks only; real model evaluation WAIVED, no provider gate)
 assertion (14 tools fixed order, modern + legacy), old-55 rejection,
 skills fallback — see `tests/release_gates.rs`. Corrected contracts are
 documented truth, not silent gaps (`14-evals-gates.md` §6–§7).
+
+## Stacked integration without Apps leakage (PR14, 2026-11-29)
+
+- Chain: `main` ← `ai-first-fix/12-release` (PR #162 Draft) ← `ai-first-fix/13-remove-mcp-apps` (PR #163, head `673c241`, PASS + green CI 46245589517) ← `ai-first-fix/14-remaining-p1` (PR #164, head TBD, same loop).
+- No workflow on `main` publishes intermediate Apps code: `ci.yml` `publish-image` runs only on `push` to `main`/`v*`; stacked `ai-first-fix/*` branches only run `test` + `container` (publish skipped). Verified: runs 46244931796/46245589517/46246988074 show Publish skipping.
+- Final integration: bottom-up, one PR at a time, each with frozen contract + independent PASS + green CI on exact head. Never merge a partial stack, never auto-merge, never tag/publish/deploy without explicit maintainer clearance. Epic #120 stays open until all technical ACs PASS.

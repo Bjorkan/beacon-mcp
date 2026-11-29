@@ -906,6 +906,17 @@ impl ServerHandler for BeaconServer {
         let cancel = context.ct.clone();
         // Real progress token when the client supplied one (no fake progress
         // when unsupported or absent).
+        // Progress guarantee (documented, best-effort): notifications are
+        // monotone non-decreasing ended-attempt counts, sent only when the
+        // client supplied a token, never after completion, never blocking the
+        // deadline (100ms timeout). Transport is Streamable HTTP JSON mode
+        // (`with_json_response(true)` below): progress is delivered only if
+        // the transport carries notifications; JSON single-response mode may
+        // not stream mid-request updates. The watch count + final evidence
+        // (completed reads) are authoritative, not the notification stream.
+        // `tokio::select!` is biased to the workflow result, so a final/fast
+        // update may be skipped when the workflow wins the race; this is
+        // by design (no invented totals, no post-completion send).
         let progress_token = request
             .meta
             .as_ref()
