@@ -907,7 +907,7 @@
   },
   "beacon_polling": {
     "name": "beacon_polling",
-    "description": "Polling assignments, live claims, targets, standbys, and slot capacity. Assigned poller differs from live claim; polled means a stored reading exists; latestReadingAt is the newest trusted reading.",
+    "description": "Polling assignments and live claims/targets/slots by node UUID or exact name (optional IATA for name resolution). With neither selector, list observer directory. Entity-specific reads reject directory filters and limit. Assigned poller differs from live claim; polled means a stored reading exists; latestReadingAt is the newest trusted reading.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -921,7 +921,8 @@
       "properties": {
         "id": {
           "type": "string",
-          "maxLength": 128
+          "maxLength": 128,
+          "description": "Canonical UUID, mutually exclusive with name."
         },
         "iata": {
           "type": "string",
@@ -962,6 +963,12 @@
         "continuation": {
           "type": "string",
           "maxLength": 4096
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Exact entity name (mutually exclusive with id); optional iata restricts name resolution."
         }
       }
     },
@@ -1089,7 +1096,7 @@
   },
   "beacon_history": {
     "name": "beacon_history",
-    "description": "Historical telemetry and activity with explicit time windows. Bucket starts labeled; sparse buckets are missing; rates use counterSpanSecs, never wall-clock width. Out-of-range windows are rejected, never widened.",
+    "description": "Historical data by UUID or exact name (optional IATA for name resolution); source selects node or observer. Trailing range for entity history; observerActivity additionally accepts until; series requires since and until. Unsupported time filters are rejected. Sparse buckets are missing, not zero; rates use counterSpanSecs.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -1103,7 +1110,8 @@
       "properties": {
         "id": {
           "type": "string",
-          "maxLength": 128
+          "maxLength": 128,
+          "description": "Canonical UUID, mutually exclusive with name."
         },
         "source": {
           "type": "string",
@@ -1176,6 +1184,12 @@
         "scope": {
           "type": "string",
           "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Exact entity name (mutually exclusive with id); optional iata restricts name resolution."
         }
       },
       "required": []
@@ -1304,7 +1318,7 @@
   },
   "beacon_analyze_network": {
     "name": "beacon_analyze_network",
-    "description": "Trends, rankings, signal distributions, traffic, and coverage. Packet counts and observation counts kept distinct; short hashes collide; no fabricated link quality or health scores.",
+    "description": "Trends, rankings, signal distributions and coverage. Uses since (and until for series, signal and path); relative range and custom interval unsupported. Limit only for ranked/array modes. Packet counts and observation counts differ.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -1355,18 +1369,6 @@
         "until": {
           "type": "string",
           "maxLength": 64
-        },
-        "range": {
-          "type": "string",
-          "maxLength": 16
-        },
-        "interval": {
-          "type": "string",
-          "enum": [
-            "1h",
-            "6h",
-            "24h"
-          ]
         },
         "limit": {
           "type": "integer",
@@ -1507,7 +1509,7 @@
   },
   "beacon_analyze_link": {
     "name": "beacon_analyze_link",
-    "description": "Single-hash mode removed; use from+to pair or hashes. See beacon_explore route.search with from/to for explicit segment search. Directional link evidence with collision handling. Route search returns segments trimmed to span, never full routes; hash matches may be ambiguous; advert data never proves bidirectional links.",
+    "description": "Directional route evidence between from/to hop hashes. out queries from→to, in reverses, either queries both. Hash collisions and incomplete route segments do not establish direct or current reachability.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -1534,13 +1536,6 @@
             "in",
             "either"
           ]
-        },
-        "hashes": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "maxItems": 8
         },
         "detail": {
           "type": "string",

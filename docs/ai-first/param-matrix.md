@@ -37,8 +37,8 @@ Conventions: `detail` is always consumed as budget tier (summary 6/12s/3, standa
 ## beacon_polling
 | arg | disposition |
 |---|---|
-| id | applied (id → node polling+poller; absent → observer-directory listing) |
-| iata/iatas/region/regionId/scope/limit | forwarded (directory mode); id mode with area filters → forwarded where supported by node endpoints, else rejected per endpoint allowlist |
+| id/name | mutually exclusive; UUID or exact node name (optional IATA); absent → directory listing |
+| iata/iatas/region/regionId/scope/limit | directory mode only, except iata as a name-resolution constraint; entity mode rejects all other directory filters before /info |
 | detail | consumed (budget tier) |
 | continuation | **rejected** (directory uses limit; id reads are single-entity) |
 | afterId | N/A (messages only) |
@@ -46,22 +46,22 @@ Conventions: `detail` is always consumed as budget tier (summary 6/12s/3, standa
 ## beacon_history
 | arg | disposition |
 |---|---|
-| id/source | applied (dispatch node/observerTelemetry, node/observerActivity, series); id required except series |
-| range/interval/since/until | applied per source; series requires explicit since+until; nodeTelemetry rejects since/until (uses range); unsupported combos rejected, never widened |
+| id/name/source | dispatch by source; require exactly one UUID or exact name except series, where neither is accepted |
+| range/interval/since/until | entity reads use trailing range; only observerActivity supports until; since rejected on entity reads; nodeActivity rejects interval; series requires since+until and rejects range/interval |
 | metric | applied locally (point-field filter incl. `counts` alias for counter semantics; unknown → INVALID_ARGUMENT; observerActivity only heard) |
 | limit | applied locally (truncate points, coverage notes truncation) |
 | detail | consumed (budget tier) |
-| iata/iatas/region/regionId/scope | series: forwarded (iatas/region/regionId; scope rejected as unsupported); id-based: **rejected** (id already scopes) |
+| iata/iatas/region/regionId/scope | series: forwarded (scope rejected); entity reads reject area filters except iata for exact-name resolution |
 
 ## beacon_analyze_network
 | arg | disposition |
 |---|---|
-| mode/iata/iatas/region/regionId/since/until/range/interval/limit/detail | applied per mode (top-nodes/overview/series/comparison/signal); unsupported mode-window combos rejected; detail consumed as tier |
+| mode/iata/iatas/region/regionId/since/until/limit/detail | forwarded per mode; until only for series/signal/path; limit only ranked/array modes; range/interval removed from discovery and rejected |
 
 ## beacon_analyze_link
 | arg | disposition |
 |---|---|
-| from/to/direction/hashes/limit/detail | applied (from+to required; single-hash rejected pre-upstream `unknown filter`; direction out/in/either with per-direction evidence); detail consumed as tier |
+| from/to/direction/limit/detail | applied; hashes removed; out/in/either with per-direction evidence |
 
 ## beacon_routes
 | arg | disposition |
@@ -74,12 +74,12 @@ Conventions: `detail` is always consumed as budget tier (summary 6/12s/3, standa
 |---|---|
 | nodeA/nodeB, observerA/observerB, iataA/iataB | selector; exactly-one mode enforced, both members required, else INVALID_ARGUMENT |
 | since/until | honored only by observer_comparison (both required); node dual-telemetry with since/until → rejected; single-sided → rejected |
-| range/detail | applied (dual-telemetry range; detail consumed as tier) |
+| range/detail | range only for dual telemetry; cannot combine with explicit observer comparison window; IATA snapshots reject all time filters; detail consumed as tier |
 
 ## beacon_packets
 | arg | disposition |
 |---|---|
-| hash | applied (packet.get; hashPrefix collisions warned) |
+| hash | packet.get; cannot combine with search filters, windows, limit or continuation |
 | iata/iatas/region/regionId/scope/since/until/payloadType/routeType/limit | forwarded to packet.search |
 | continuation | applied via shared `continuation` codec (`packet.search` binding; filter/window verified, cursor/pageCursor injected, next token minted; wrong-op/changed-filter/tampered/oversized rejected pre-upstream) |
 | detail | consumed (budget tier) |

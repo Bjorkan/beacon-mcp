@@ -639,6 +639,87 @@ impl UnifiedTools {
         }
     }
 
+    /// Resolve an exact human-readable name before reading entity-specific data.
+    /// The caller validates mode-specific arguments before invoking this helper.
+    async fn resolve_read_identity(
+        &self,
+        context: &RequestContext,
+        args: &Map<String, Value>,
+        entity: EntityType,
+    ) -> Result<Result<String, Value>, GatewayError> {
+        match single_identity(args, "entity read")? {
+            Some("id") => {
+                let id = args["id"].as_str().ok_or_else(|| invalid("invalid id"))?;
+                let valid = match entity {
+                    EntityType::Node => NodeId::parse(id).is_some(),
+                    EntityType::Observer => ObserverId::parse(id).is_some(),
+                };
+                if !valid {
+                    return Err(invalid("invalid entity UUID"));
+                }
+                Ok(Ok(id.to_owned()))
+            }
+            Some("name") => {
+                let name = args["name"]
+                    .as_str()
+                    .ok_or_else(|| invalid("invalid name"))?;
+                let kind = match entity {
+                    EntityType::Node => "node",
+                    EntityType::Observer => "observer",
+                };
+                let source = format!("{kind}.search");
+                let resolved = self
+                    .resolve_name_live(
+                        context,
+                        name,
+                        Some(entity),
+                        args.get("iata").and_then(Value::as_str),
+                    )
+                    .await?;
+                match resolved {
+                    Resolved::Node(id) if entity == EntityType::Node => {
+                        Ok(Ok(id.as_uuid().to_string()))
+                    }
+                    Resolved::Observer(id) if entity == EntityType::Observer => {
+                        Ok(Ok(id.as_uuid().to_string()))
+                    }
+                    Resolved::Ambiguous {
+                        candidates,
+                        coverage,
+                    } => Ok(Err(envelope_json(
+                        Completion::AmbiguousEntity,
+                        json!({"kind": kind, "name": name}),
+                        json!(args),
+                        json!({"candidates": candidates.iter().map(|candidate| json!({
+                            "identity": candidate.identity,
+                            "name": candidate.name,
+                            "iata": candidate.iata
+                        })).collect::<Vec<_>>()}),
+                        coverage,
+                        vec![source],
+                        vec!["name resolution requires a unique verified match".to_owned()],
+                        vec![],
+                        vec!["retry with a canonical UUID".to_owned()],
+                    ))),
+                    Resolved::NotFound => Ok(Err(envelope_json(
+                        Completion::NotFound,
+                        json!({"kind": kind, "name": name}),
+                        json!(args),
+                        json!({}),
+                        "no verified exact name match".to_owned(),
+                        vec![source],
+                        vec![],
+                        vec![],
+                        vec!["verify name or resolve via beacon_search".to_owned()],
+                    ))),
+                    Resolved::Invalid(message) => Err(invalid(message)),
+                    _ => Err(invalid("entity type mismatch")),
+                }
+            }
+            _ => Err(invalid("id or exact name is required")),
+        }
+    }
+
     async fn search(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         let context = self.context_for(args);
         let input = ResolveInput {
@@ -1715,6 +1796,24 @@ impl UnifiedTools {
         if args.get("continuation").is_some() {
             return Err(invalid("beacon_polling does not support continuation"));
         }
+        let selector = single_identity(args, "beacon_polling")?;
+        if selector.is_some() {
+            for key in ["iatas", "region", "regionId", "scope", "limit"] {
+                if args.contains_key(key) {
+                    return Err(invalid(format!(
+                        "entity-specific polling does not support {key}; use directory mode"
+                    )));
+                }
+            }
+            if selector == Some("id") && args.contains_key("iata") {
+                return Err(invalid("polling by UUID does not take iata; use name resolution"));
+            }
+            if selector == Some("id")
+                && args["id"].as_str().and_then(NodeId::parse).is_none()
+            {
+                return Err(invalid("invalid node UUID"));
+            }
+        }
         // R02: honest capability gating. `/info` is read in-budget (counted
         // like every other upstream fetch) and shared only within this request.
         // Pre-2.3 servers do not expose node polling v23: report Unsupported
@@ -1757,7 +1856,15 @@ impl UnifiedTools {
                 ));
             }
         }
-        if let Some(id) = args.get("id").and_then(Value::as_str) {
+        if selector.is_some() {
+            let identity = match self
+                .resolve_read_identity(&context, args, EntityType::Node)
+                .await?
+            {
+                Ok(id) => id,
+                Err(envelope) => return Ok(envelope),
+            };
+            let id = identity.as_str();
             // R05: assignment (polling) + claim/targets/slots (poller) in
             // parallel; distinct statuses for 404 vs rate-limit vs 5xx.
             let (polling, poller) = tokio::join!(
@@ -1842,7 +1949,7 @@ impl UnifiedTools {
                 if saw_notfound && !saw_transport {
                     return Ok(envelope_json(
                         Completion::NotFound,
-                        json!({"id": id}),
+                        json!({"kind": "node", "id": id}),
                         json!(args),
                         json!({}),
                         "polling unknown".to_owned(),
@@ -1854,7 +1961,7 @@ impl UnifiedTools {
                 } else {
                     return Ok(envelope_json(
                         Completion::Unavailable,
-                        json!({"id": id}),
+                        json!({"kind": "node", "id": id}),
                         json!(args),
                         json!({}),
                         "polling unavailable".to_owned(),
@@ -1871,7 +1978,7 @@ impl UnifiedTools {
                 } else {
                     Completion::Partial
                 },
-                json!({"id": id}),
+                json!({"kind": "node", "id": id}),
                 json!(args),
                 Value::Object(data),
                 "assignment (polling) + claim/targets/slots (poller); assignment differs from live claim".to_owned(),
@@ -1958,7 +2065,7 @@ impl UnifiedTools {
                     "series requires explicit since + until (UTC, since < until)",
                 ));
             }
-            for key in ["id", "metric", "limit", "scope"] {
+            for key in ["id", "name", "metric", "limit", "scope", "range", "interval"] {
                 if args.get(key).is_some() {
                     return Err(invalid(format!(
                         "series does not support {key}; remove it or use an id-based source"
@@ -2019,13 +2126,19 @@ impl UnifiedTools {
                 }
             };
         }
-        let id = args
-            .get("id")
-            .and_then(Value::as_str)
-            .ok_or_else(|| invalid("id is required"))?;
+        let selector = single_identity(args, "beacon_history")?
+            .ok_or_else(|| invalid("id or exact name is required"))?;
         // Preserve legacy time-window validation first (adapter errors for bad
         // dates/reversed windows, as pinned by http tests).
         Self::check_time_window(args)?;
+        if args.contains_key("since") || (source != "observerActivity" && args.contains_key("until")) {
+            return Err(invalid(format!(
+                "{source} uses a trailing range; explicit since/until is unsupported (observerActivity supports until only)"
+            )));
+        }
+        if source == "nodeActivity" && args.contains_key("interval") {
+            return Err(invalid("nodeActivity uses hourly buckets; interval is unsupported"));
+        }
         let (tool, op_label) = match source {
             "nodeTelemetry" => {
                 if args.get("since").is_some() || args.get("until").is_some() {
@@ -2052,16 +2165,16 @@ impl UnifiedTools {
                 ));
             }
         };
-        let mut map = Map::new();
-        map.insert("id".to_owned(), json!(id));
-        // R15: id-based history never takes area filters (id already scopes
-        // the entity). Silently dropping them would lie about coverage.
-        for key in ["iata", "iatas", "region", "regionId", "scope"] {
+        // Entity-specific history supports IATA only as a name-resolution filter.
+        for key in ["iatas", "region", "regionId", "scope"] {
             if args.get(key).is_some() {
                 return Err(invalid(format!(
                     "id-based history does not take {key}; remove it or use series"
                 )));
             }
+        }
+        if selector == "id" && args.contains_key("iata") {
+            return Err(invalid("history by UUID does not take iata; use name resolution"));
         }
         // R15: metric selection is applied locally (filter points), never
         // silently ignored. Unknown metrics rejected pre-upstream.
@@ -2095,6 +2208,18 @@ impl UnifiedTools {
                 )));
             }
         }
+        let entity = if source.starts_with("observer") {
+            EntityType::Observer
+        } else {
+            EntityType::Node
+        };
+        let identity = match self.resolve_read_identity(&context, args, entity).await? {
+            Ok(id) => id,
+            Err(envelope) => return Ok(envelope),
+        };
+        let id = identity.as_str();
+        let mut map = Map::new();
+        map.insert("id".to_owned(), json!(id));
         let limit = args
             .get("limit")
             .and_then(Value::as_u64)
@@ -2131,13 +2256,13 @@ impl UnifiedTools {
             "node"
         };
         // Effective window recorded on the evidence (range or explicit since/until).
-        let window = if source == "series" {
-            json!({"since": args.get("since"), "until": args.get("until")})
-        } else if let Some(range) = args.get("range").or(Some(&json!("24h"))) {
-            json!({"range": range})
-        } else {
-            Value::Null
-        };
+        let mut window = json!({"range": args.get("range").cloned().unwrap_or(json!("24h"))});
+        if let Some(until) = args.get("until") {
+            window["until"] = until.clone();
+        }
+        if let Some(interval) = args.get("interval") {
+            window["interval"] = interval.clone();
+        }
         match result {
             Ok(mut data) => {
                 let mut coverage = "bucket_start labels; sparse missing not zero".to_owned();
@@ -2311,11 +2436,32 @@ impl UnifiedTools {
             }
         };
         Self::check_time_window(args)?;
-        let mut map = Map::new();
-        map.insert(
-            "limit".to_owned(),
-            args.get("limit").cloned().unwrap_or(json!(20)),
+        // Upstream stats endpoints accept absolute timestamps, not relative
+        // ranges or caller-selected buckets. Reject rather than discard them.
+        for key in ["range", "interval"] {
+            if args.contains_key(key) {
+                return Err(invalid(format!(
+                    "network analysis does not support {key}; use since/until where supported"
+                )));
+            }
+        }
+        let bounded_array = matches!(
+            mode,
+            "topNodes" | "topObservers" | "topTalkers" | "scopeStats" | "payload"
         );
+        if !bounded_array && args.contains_key("limit") {
+            return Err(invalid(format!("network analysis mode {mode} does not support limit")));
+        }
+        if bounded_array && args.contains_key("until") {
+            return Err(invalid(format!("network analysis mode {mode} does not support until")));
+        }
+        let mut map = Map::new();
+        if bounded_array {
+            map.insert(
+                "limit".to_owned(),
+                args.get("limit").cloned().unwrap_or(json!(20)),
+            );
+        }
         for key in ["iatas", "region", "regionId", "since", "until"] {
             if let Some(value) = args.get(key) {
                 map.insert(key.to_owned(), value.clone());
@@ -2323,9 +2469,6 @@ impl UnifiedTools {
         }
         if let Some(iata) = args.get("iata").and_then(Value::as_str) {
             map.insert("iatas".to_owned(), json!([iata.to_ascii_uppercase()]));
-        }
-        if let Some(interval) = args.get("interval") {
-            map.insert("interval".to_owned(), interval.clone());
         }
         let result = if tool == "beacon_get_network_series" {
             Self::call_counted(&context, self.analytics.execute(tool, Some(map))).await
@@ -2374,6 +2517,9 @@ impl UnifiedTools {
         // invented endpoints. Segments are trimmed to the span, never full
         // routes; an advert never proves a bidirectional link.
         let context = self.context_for(args);
+        if args.contains_key("hashes") {
+            return Err(invalid("use from/to; hashes is unsupported"));
+        }
         let from = args.get("from").and_then(Value::as_str);
         let to = args.get("to").and_then(Value::as_str);
         let (Some(from), Some(to)) = (from, to) else {
@@ -2890,11 +3036,17 @@ impl UnifiedTools {
                 "node comparison uses range, not since/until; remove the window or use observer comparison",
             ));
         }
+        if has_iata && ["range", "since", "until"].iter().any(|key| args.contains_key(*key)) {
+            return Err(invalid("IATA comparison uses fixed snapshots; time filters are unsupported"));
+        }
         if has_obs {
             let has_since = args.get("since").is_some();
             let has_until = args.get("until").is_some();
             // Both present → observer_comparison below; neither → dual
             // telemetry with range; exactly one → invalid single-sided.
+            if has_since && has_until && args.contains_key("range") {
+                return Err(invalid("observer comparison cannot combine range with since/until"));
+            }
             if has_since != has_until {
                 return Err(invalid(
                     "observer comparison needs both since and until, or neither (range)",
@@ -3197,7 +3349,10 @@ impl UnifiedTools {
         if let Some(hash) = args.get("hash").and_then(Value::as_str) {
             // Single-packet get: pagination/window args are meaningless here.
             // Rejected pre-upstream, never silently dropped (hash-mode precedence documented).
-            for key in ["continuation", "limit", "since", "until"] {
+            for key in [
+                "continuation", "limit", "since", "until", "iata", "iatas", "region",
+                "regionId", "scope", "payloadType", "routeType",
+            ] {
                 if args.get(key).is_some() {
                     return Err(invalid(format!(
                         "packet hash lookup does not take {key}; remove it or use search mode"
