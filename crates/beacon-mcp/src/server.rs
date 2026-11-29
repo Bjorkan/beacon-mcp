@@ -28,10 +28,14 @@ use tokio_util::sync::CancellationToken;
 
 // The frozen discovery schema is also the pre-request validation boundary.
 // Deliberately limited validation of the frozen schema keywords, not a full
-// JSON Schema 2020-12 implementation. Unknown external references are rejected.
-// $ref/$defs, oneOf/anyOf/allOf, nested objects/arrays, type arrays,
-// format (uuid asserted, others pass through), if/then/else, plus the
-// original flat bounds. Error strings preserve the frozen negative fixtures.
+// JSON Schema 2020-12 implementation. Supported subset (tested): $ref (local
+// `#/` only, depth ≤32, external/cyclic fail closed), $defs, oneOf/anyOf/allOf,
+// not, if/then/else, nested objects/arrays, type arrays, required,
+// additionalProperties (bool/schema), properties, items, enum/const, format
+// (uuid asserted, others pass through), min/maxLength, pattern, minimum/
+// maximum/exclusiveMinimum, min/maxItems. Unknown keywords are ignored;
+// unknown formats pass through; unknown external references are rejected.
+// Error strings preserve the frozen negative fixtures.
 fn resolve_local_ref<'a>(schema_root: &'a Value, reference: &str) -> Option<&'a Value> {
     let path = reference.strip_prefix("#/")?;
     let mut current = schema_root;

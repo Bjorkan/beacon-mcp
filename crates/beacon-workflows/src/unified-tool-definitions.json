@@ -84,7 +84,16 @@
       },
       "required": [
         "schemaVersion",
-        "status"
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
       ]
     },
     "title": "Capabilities",
@@ -250,7 +259,16 @@
       },
       "required": [
         "schemaVersion",
-        "status"
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
       ]
     },
     "title": "Search",
@@ -381,7 +399,16 @@
       },
       "required": [
         "schemaVersion",
-        "status"
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
       ]
     },
     "title": "Node status",
@@ -497,7 +524,16 @@
       },
       "required": [
         "schemaVersion",
-        "status"
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
       ]
     },
     "title": "Observer status",
@@ -636,7 +672,16 @@
       },
       "required": [
         "schemaVersion",
-        "status"
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
       ]
     },
     "title": "Network status",
@@ -766,7 +811,16 @@
       },
       "required": [
         "schemaVersion",
-        "status"
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
       ]
     },
     "title": "Polling",
@@ -929,7 +983,16 @@
       },
       "required": [
         "schemaVersion",
-        "status"
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
       ]
     },
     "title": "History",
@@ -1080,7 +1143,16 @@
       },
       "required": [
         "schemaVersion",
-        "status"
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
       ]
     },
     "title": "Analyze network",
@@ -1091,7 +1163,7 @@
   },
   "beacon_analyze_link": {
     "name": "beacon_analyze_link",
-    "description": "Single-hash mode removed; use from+to pair or hashes. Deferred modes return Unsupported until R06; see beacon_explore route.search with from/to. Directional link evidence with collision handling. Route search returns segments trimmed to span, never full routes; hash matches may be ambiguous; advert data never proves bidirectional links.",
+    "description": "Single-hash mode removed; use from+to pair or hashes. See beacon_explore route.search with from/to for explicit segment search. Directional link evidence with collision handling. Route search returns segments trimmed to span, never full routes; hash matches may be ambiguous; advert data never proves bidirectional links.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -1202,7 +1274,16 @@
       },
       "required": [
         "schemaVersion",
-        "status"
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
       ]
     },
     "title": "Analyze link",
@@ -1338,7 +1419,16 @@
       },
       "required": [
         "schemaVersion",
-        "status"
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
       ]
     },
     "title": "Routes",
@@ -1468,7 +1558,16 @@
       },
       "required": [
         "schemaVersion",
-        "status"
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
       ]
     },
     "title": "Compare",
@@ -1614,7 +1713,16 @@
       },
       "required": [
         "schemaVersion",
-        "status"
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
       ]
     },
     "title": "Packets",
@@ -1760,7 +1868,16 @@
       },
       "required": [
         "schemaVersion",
-        "status"
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
       ]
     },
     "title": "Messages",

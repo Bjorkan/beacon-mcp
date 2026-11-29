@@ -2044,9 +2044,9 @@ impl UnifiedTools {
                     json!(args),
                     json!(args),
                     json!({}),
-                    format!("history source {source} is not implemented (tracked blocker)"),
+                    format!("history source {source} is not supported"),
                     vec![],
-                    vec![format!("{source} deferred")],
+                    vec![format!("{source} unsupported")],
                     vec![],
                     vec!["beacon_explore with source operation".to_owned()],
                 ));

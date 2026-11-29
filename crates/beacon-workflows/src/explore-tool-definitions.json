@@ -94,8 +94,47 @@
         },
         "count": {
           "type": "integer"
+        },
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "subject": {},
+        "query": {},
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array"
+        },
+        "limitations": {
+          "type": "array"
+        },
+        "warnings": {
+          "type": "array"
+        },
+        "nextActions": {
+          "type": "array"
         }
-      }
+      },
+      "required": [
+        "schemaVersion",
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
+      ]
     },
     "title": "Explore",
     "_meta": {
