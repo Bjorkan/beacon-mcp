@@ -37,6 +37,10 @@
         "args": {
           "type": "object",
           "additionalProperties": true
+        },
+        "continuation": {
+          "type": "string",
+          "maxLength": 4096
         }
       },
       "required": [

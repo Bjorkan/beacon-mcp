@@ -24,11 +24,18 @@ pub fn categories() -> Vec<&'static str> {
     categories.into_iter().collect()
 }
 
-pub fn list(category: Option<&str>, limit: usize) -> Result<Value, GatewayError> {
+pub fn list(
+    category: Option<&str>,
+    limit: usize,
+    continuation: Option<&str>,
+) -> Result<Value, GatewayError> {
     if limit == 0 || limit > MAX_LIST {
         return Err(invalid("limit must be from 1 to 50"));
     }
-    let mut items = Vec::new();
+    // Collect full filtered catalog (cheap, no upstream) then bound with an
+    // opaque offset continuation so all 53 keys stay discoverable despite
+    // the max-50 per-call bound. Token binds op + category filter.
+    let mut all = Vec::new();
     for entry in REGISTRY {
         let entry_category = entry
             .key
@@ -38,17 +45,58 @@ pub fn list(category: Option<&str>, limit: usize) -> Result<Value, GatewayError>
         if category.is_some_and(|wanted| wanted != entry_category) {
             continue;
         }
-        items.push(json!({
+        all.push(json!({
             "key": entry.key,
             "category": entry_category,
             "path": format!("GET /api/v1/{}", entry.path),
             "summary": format!("{} ({}; min {})", entry.key, if entry.cost == beacon_api::registry::CostClass::Expensive { "expensive" } else { "normal" }, entry.min_version),
         }));
-        if items.len() >= limit {
-            break;
-        }
     }
-    Ok(json!({"items": items, "count": items.len()}))
+    let total = all.len();
+    let offset: usize = match continuation {
+        None => 0,
+        Some(token) => {
+            let decoded = beacon_api::continuation::decode(token, "explore.list")?;
+            if decoded.filters != json!({"category": category}) {
+                return Err(invalid("continuation filter mismatch"));
+            }
+            decoded
+                .cursor
+                .as_deref()
+                .unwrap_or("0")
+                .parse::<usize>()
+                .map_err(|_| invalid("invalid continuation token"))?
+        }
+    };
+    if offset > total {
+        return Err(invalid("invalid continuation token"));
+    }
+    let end = (offset + limit).min(total);
+    let items = all[offset..end].to_vec();
+    let has_more = end < total;
+    let mut out = json!({
+        "items": items,
+        "count": items.len(),
+        "total": total,
+        "hasMore": has_more,
+        "truncated": false,
+        "categories": categories(),
+    });
+    if has_more {
+        let token = beacon_api::continuation::encode(
+            "explore.list",
+            Some(&end.to_string()),
+            None,
+            None,
+            &json!({"category": category}),
+            None,
+            None,
+            None,
+            None,
+        )?;
+        out["nextCursor"] = json!(token);
+    }
+    Ok(out)
 }
 
 fn tool_document(name: &str) -> Option<(&'static str, Value)> {
@@ -156,91 +204,316 @@ pub fn describe(key: &str) -> Result<Value, GatewayError> {
     }))
 }
 
+/// Canonical operation-key args -> legacy tool args (R03).
+/// Operation keys use exact upstream path-param names (`regionId`, `iata`,
+/// `scope`, `hash`, `tag`, `channelID`/`id` per registry examples) while the
+/// frozen legacy tools use a generic `id` string for single-identifier reads
+/// (and `channelId` camelCase for channel messages). This is the one
+/// authoritative mapping: wrong field names, wrong types and extra fields are
+/// rejected pre-network with zero upstream calls; the legacy typed handler
+/// then enforces the rest of its exact contract (mutual exclusions,
+/// serialization, bounds).
+fn translate_operation_args(
+    key: &str,
+    object: &serde_json::Map<String, Value>,
+) -> Result<rmcp::model::JsonObject, GatewayError> {
+    let get_str = |name: &str| -> Result<String, GatewayError> {
+        object
+            .get(name)
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| invalid(format!("missing {name}")))
+    };
+    let reject_extra = |allowed: &[&str]| -> Result<(), GatewayError> {
+        for field in object.keys() {
+            if field != "continuation" && !allowed.contains(&field.as_str()) {
+                return Err(invalid(format!("unknown filter: {field}")));
+            }
+        }
+        Ok(())
+    };
+    let mut legacy = rmcp::model::JsonObject::new();
+    match key {
+        "iata.get" | "iata.border" => {
+            reject_extra(&["iata"])?;
+            legacy.insert("id".to_owned(), Value::from(get_str("iata")?));
+            Ok(legacy)
+        }
+        "region.get" => {
+            reject_extra(&["regionId"])?;
+            let number = object
+                .get("regionId")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| invalid("regionId must be a positive integer"))?;
+            legacy.insert("id".to_owned(), Value::from(number.to_string()));
+            Ok(legacy)
+        }
+        "scope.get" => {
+            reject_extra(&["scope"])?;
+            legacy.insert("id".to_owned(), Value::from(get_str("scope")?));
+            Ok(legacy)
+        }
+        "channel.get" => {
+            reject_extra(&["id", "channelID"])?;
+            let raw = object
+                .get("id")
+                .or_else(|| object.get("channelID"))
+                .ok_or_else(|| invalid("missing id"))?;
+            let text = match raw {
+                Value::String(s) => s.clone(),
+                Value::Number(n) => n.to_string(),
+                _ => return Err(invalid("invalid channel id")),
+            };
+            legacy.insert("id".to_owned(), Value::from(text));
+            Ok(legacy)
+        }
+        "channel.messages" => {
+            for field in object.keys() {
+                if field != "continuation"
+                    && ![
+                        "channelID",
+                        "id",
+                        "limit",
+                        "cursor",
+                        "iatas",
+                        "region",
+                        "regionId",
+                        "scope",
+                        "since",
+                    ]
+                    .contains(&field.as_str())
+                {
+                    return Err(invalid(format!("unknown filter: {field}")));
+                }
+            }
+            let raw = object
+                .get("channelID")
+                .or_else(|| object.get("id"))
+                .ok_or_else(|| invalid("missing channel id"))?;
+            let channel_id = match raw {
+                Value::String(s) => s
+                    .parse::<u32>()
+                    .map_err(|_| invalid("invalid channel id"))?,
+                Value::Number(n) => n
+                    .as_u64()
+                    .and_then(|v| u32::try_from(v).ok())
+                    .ok_or_else(|| invalid("invalid channel id"))?,
+                _ => return Err(invalid("invalid channel id")),
+            };
+            legacy.insert("channelId".to_owned(), Value::from(channel_id));
+            for (k, v) in object {
+                if k != "channelID" && k != "id" && k != "continuation" {
+                    legacy.insert(k.clone(), v.clone());
+                }
+            }
+            Ok(legacy)
+        }
+        _ => {
+            // All other keys share field names with their legacy tool;
+            // pass through (continuation already stripped by the caller path
+            // below) so the legacy allowlist remains authoritative.
+            for (k, v) in object {
+                if k != "continuation" {
+                    legacy.insert(k.clone(), v.clone());
+                }
+            }
+            Ok(legacy)
+        }
+    }
+}
+
+/// Single canonical execution path (R03): every one of the 53 public reads
+/// is dispatched to the proven legacy typed handler for its tool, never to a
+/// generic raw query builder. Validation, required path params, mutual
+/// exclusions, serialization (IATA uppercase, iatas comma-join, UUID/hex/
+#[allow(clippy::too_many_lines)]
 pub async fn execute(client: &BeaconClient, key: &str, args: Value) -> Result<Value, GatewayError> {
     let meta = find_by_key(key).ok_or_else(|| invalid("unknown operation"))?;
     if meta.operation == Operation::WsTicket {
         return Err(invalid("prohibited operation"));
     }
-    // Reject path injection before network: args must be an object with bounded sizes.
+    // Args must be a bounded object; `continuation` is the only opaque token
+    // accepted, all other fields are validated by the legacy typed handler
+    // (unknown fields rejected pre-network with zero upstream calls).
     let object = args
         .as_object()
         .ok_or_else(|| invalid("invalid arguments"))?;
     for (field, value) in object {
-        if field.len() > 64 || field.chars().any(char::is_control) {
+        if field != "continuation" && (field.len() > 64 || field.chars().any(char::is_control)) {
             return Err(invalid("invalid argument name"));
         }
-        if let Some(text) = value.as_str()
+        if field == "continuation" {
+            let text = value
+                .as_str()
+                .ok_or_else(|| invalid("invalid continuation token"))?;
+            if text.len() > 4096 {
+                return Err(invalid("continuation too large"));
+            }
+        } else if let Some(text) = value.as_str()
             && (text.len() > 8192 || text.contains("..") || text.chars().any(char::is_control))
         {
             return Err(invalid("invalid argument value"));
         }
     }
-    // Route to the fixed Operation; BeaconClient enforces IDs, URL bounds, allowlist.
-    // For PR06 parity, object endpoints use request(); array endpoints use array_page
-    // when the operation is in the streaming allowlist. Here we use request() with
-    // query pairs derived from args for offline fixture parity; tool handlers remain
-    // the reference for exact filter mapping until the PR07 cutover.
-    let query: Vec<(String, String)> = object
-        .iter()
-        .map(|(key, value)| {
-            (
-                key.clone(),
-                match value {
-                    Value::String(text) => text.clone(),
-                    other => other.to_string(),
-                },
-            )
-        })
-        .collect();
-    let query_refs: Vec<(&str, String)> = query
-        .iter()
-        .map(|(key, value)| (key.as_str(), value.clone()))
-        .collect();
-    // Note: id-carrying operations need an identifier; PR06 execute supports
-    // id-less reads and list/search/stats paths fully; id paths are validated
-    // by BeaconClient (invalid IDs rejected before network).
-    let id = [
-        "id",
-        "uuid",
-        "hash",
-        "tag",
-        "iata",
-        "scope",
-        "regionId",
-        "channelID",
-    ]
-    .into_iter()
-    .filter_map(|field| object.get(field))
-    .find_map(|value| match value {
-        Value::String(text) => Some(text.clone()),
-        Value::Number(number) => Some(number.to_string()),
-        _ => None,
-    });
-    // Special-case route.observations composite id (iata + pathKey).
-    if meta.operation == Operation::RouteObservations {
-        let iata = object.get("iata").and_then(Value::as_str).unwrap_or("");
-        let path_key = object.get("pathKey").and_then(Value::as_str).unwrap_or("");
-        let route_id = format!("{iata}:{path_key}");
-        return client
-            .request(meta.operation, Some(&route_id), &query_refs)
-            .await
-            .map(|data| json!({"data": data, "key": key}));
+    // Continuation replay: decode op-bound token, verify operation + filters,
+    // inject upstream cursor fields, drop the opaque token before dispatch.
+    // Wrong-op, changed-filter, tampered and oversized tokens are rejected
+    // pre-network. Backfill-style ops never mint tokens (see below).
+    let mut effective = object.clone();
+    if let Some(token) = object.get("continuation").and_then(Value::as_str) {
+        let decoded = beacon_api::continuation::decode(token, key)?;
+        let mut expected_filters = serde_json::Map::new();
+        for (k, v) in object {
+            if k != "continuation" {
+                expected_filters.insert(k.clone(), v.clone());
+            }
+        }
+        if decoded.filters != Value::Object(expected_filters) {
+            return Err(invalid("continuation filter mismatch"));
+        }
+        effective.remove("continuation");
+        if let Some(cursor) = decoded.cursor {
+            effective.insert("cursor".to_owned(), Value::from(cursor));
+        }
+        if let Some(page_cursor) = decoded.page_cursor {
+            effective.insert("pageCursor".to_owned(), Value::from(page_cursor));
+        }
+        if let Some(cursor_id) = decoded.cursor_id {
+            effective.insert("cursorId".to_owned(), Value::from(cursor_id));
+        }
     }
-    // Special-case channel.messages number id.
-    if meta.operation == Operation::ChannelMessages
-        && let Some(number) = object
-            .get("id")
-            .and_then(|value| value.as_u64().or_else(|| value.as_str()?.parse().ok()))
+    let tool_name = tool_for_key(key).ok_or_else(|| invalid("unknown operation"))?;
+    // Canonical args: operation-key names mapped once to legacy tool names.
+    // Wrong operation-key fields are rejected here pre-network; the legacy
+    // handler then enforces the rest of its exact contract.
+    let arguments = translate_operation_args(key, &effective)?;
+    // Dispatch to the legacy typed handler that owns this tool. Each handler
+    // validates its exact field allowlist and serializes queries exactly as
+    // the pinned upstream expects; unknown fields are rejected with zero
+    // upstream calls. No guessed IDs, no JSON-string array encoding.
+    let result = dispatch_legacy(client, tool_name, arguments).await?;
+    // Wrap upstream cursor state in the versioned opaque token bound to
+    // op + exact filters + sort/order/window. Nonpageable truncations never
+    // mint a token (hasMore:false + truncated, no cursor).
+    let mut out =
+        json!({"data": result.get("data").cloned().unwrap_or_else(|| result.clone()), "key": key});
+    // Legacy handlers return either the bare upstream value or
+    // {"items","pagination"}. Extract pagination if present.
+    let inner = out.get("data").cloned().unwrap_or(Value::Null);
+    if let Some(pagination) = inner.get("pagination")
+        && pagination
+            .get("hasMore")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        && let Some(next) = pagination.get("nextCursor")
     {
-        return client
-            .request(meta.operation, Some(&number.to_string()), &query_refs)
-            .await
-            .map(|data| json!({"data": data, "key": key}));
+        let cursor = next
+            .get("cursor")
+            .and_then(|v| v.as_str().or_else(|| v.as_u64().map(|_| "")))
+            .map(|s| s.to_owned());
+        let page_cursor = next
+            .get("pageCursor")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        // Numeric cursor objects serialize the number as string for the token.
+        let cursor = cursor.or_else(|| {
+            next.get("cursor").and_then(|v| {
+                v.as_u64()
+                    .map(|n| n.to_string())
+                    .or_else(|| v.as_str().map(str::to_owned))
+            })
+        });
+        let mut filters = serde_json::Map::new();
+        for (k, v) in object {
+            if k != "continuation" {
+                filters.insert(k.clone(), v.clone());
+            }
+        }
+        let sort = object.get("sort").and_then(Value::as_str);
+        let order = object.get("order").and_then(Value::as_str);
+        let since = object.get("since").and_then(Value::as_str);
+        let until = object.get("until").and_then(Value::as_str);
+        if cursor.is_some() || page_cursor.is_some() {
+            let token = beacon_api::continuation::encode(
+                key,
+                cursor.as_deref(),
+                page_cursor.as_deref(),
+                None,
+                &Value::Object(filters),
+                sort,
+                order,
+                since,
+                until,
+            )?;
+            out["continuation"] = json!(token);
+        }
     }
-    client
-        .request(meta.operation, id.as_deref(), &query_refs)
-        .await
-        .map(|data| json!({"data": data, "key": key}))
+    // Output bound: arrays longer than the requested limit are truncated to
+    // exactly limit with hasMore:false + truncated:true and no cursor.
+    if let Some(limit) = object.get("limit").and_then(Value::as_u64)
+        && let Some(items) = out
+            .get_mut("data")
+            .and_then(|d| d.get_mut("items"))
+            .and_then(Value::as_array_mut)
+        && items.len() > limit as usize
+    {
+        let limit = limit as usize;
+        items.truncate(limit);
+        out["data"]["pagination"] = json!({"hasMore": false, "truncated": true});
+        if let Some(obj) = out.as_object_mut() {
+            obj.remove("continuation");
+        }
+    }
+    Ok(out)
+}
+
+async fn dispatch_legacy(
+    client: &BeaconClient,
+    tool_name: &str,
+    arguments: rmcp::model::JsonObject,
+) -> Result<Value, GatewayError> {
+    use crate::{
+        analytics_tools::AnalyticsTools, extra_tools::ExtraTools, packet_tools::PacketTools,
+        routing_tools::RoutingTools, tools::CoreTools,
+    };
+    let args = Some(arguments);
+    // Owner check first so unknown tools fail fast without network.
+    let core = CoreTools::new(client.clone());
+    if core.definition(tool_name).is_some() {
+        return core
+            .execute(tool_name, args)
+            .await
+            .map(|data| json!({"data": data}));
+    }
+    let packet = PacketTools::new(client.clone());
+    if packet.definition(tool_name).is_some() {
+        return packet
+            .execute(tool_name, args)
+            .await
+            .map(|data| json!({"data": data}));
+    }
+    let routing = RoutingTools::new(client.clone());
+    if routing.definition(tool_name).is_some() {
+        return routing
+            .execute(tool_name, args)
+            .await
+            .map(|data| json!({"data": data}));
+    }
+    let analytics = AnalyticsTools::new(client.clone());
+    if analytics.definition(tool_name).is_some() {
+        return analytics
+            .execute(tool_name, args)
+            .await
+            .map(|data| json!({"data": data}));
+    }
+    let extra = ExtraTools::new(client.clone());
+    if extra.definition(tool_name).is_some() {
+        return extra
+            .execute(tool_name, args)
+            .await
+            .map(|data| json!({"data": data}));
+    }
+    Err(invalid("unknown operation"))
 }
 
 #[cfg(test)]
@@ -261,13 +534,30 @@ mod tests {
 
     #[test]
     fn list_bounded_and_ws_ticket_absent() {
-        let page = list(None, 20).unwrap();
+        let page = list(None, 20, None).unwrap();
         assert_eq!(page["count"], 20);
-        assert!(list(None, 51).is_err());
+        assert_eq!(page["total"], 53);
+        assert!(list(None, 51, None).is_err());
         let text = serde_json::to_string(&page).unwrap();
         assert!(!text.contains("ws-ticket"));
-        let empty = list(Some("no-such-category"), 20).unwrap();
+        let empty = list(Some("no-such-category"), 20, None).unwrap();
         assert_eq!(empty["count"], 0);
+        // Full catalog discoverable via bounded pages + continuation.
+        let mut seen = 0usize;
+        let mut continuation: Option<String> = None;
+        for _ in 0..5 {
+            let chunk = list(None, 20, continuation.as_deref()).unwrap();
+            seen += chunk["count"].as_u64().unwrap_or(0) as usize;
+            if chunk["hasMore"].as_bool().unwrap_or(false) {
+                continuation = Some(chunk["nextCursor"].as_str().unwrap_or("").to_owned());
+                assert!(!continuation.as_deref().unwrap_or("").is_empty());
+            } else {
+                continuation = None;
+                break;
+            }
+        }
+        assert_eq!(seen, 53);
+        assert!(continuation.is_none());
     }
 }
 
@@ -323,7 +613,8 @@ impl ExploreTools {
                     .get("limit")
                     .and_then(Value::as_u64)
                     .unwrap_or(DEFAULT_LIST as u64) as usize;
-                list(category, limit)
+                let continuation = args.get("continuation").and_then(Value::as_str);
+                list(category, limit, continuation)
             }
             "describe" => {
                 let operation = args
