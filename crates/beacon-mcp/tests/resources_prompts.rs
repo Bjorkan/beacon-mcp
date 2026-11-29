@@ -130,13 +130,23 @@ async fn static_and_template_discovery() {
     let (client, root, _calls, token, tasks) = setup().await;
     let listed: Value = rpc(&client, &root, "resources/list", json!({}), None, None).await;
     let resources = listed["result"]["resources"].as_array().unwrap();
+    // Nine versioned documentation resources, no UI.
     assert_eq!(resources.len(), 9);
-    assert!(resources.iter().all(|item| {
-        item["uri"]
-            .as_str()
-            .unwrap()
-            .starts_with("beacon://docs/v1/")
-    }));
+    let docs = resources
+        .iter()
+        .filter(|item| {
+            item["uri"]
+                .as_str()
+                .unwrap()
+                .starts_with("beacon://docs/v1/")
+        })
+        .count();
+    let views = resources
+        .iter()
+        .filter(|item| item["uri"].as_str().unwrap().starts_with("ui://beacon/v1/"))
+        .count();
+    assert_eq!(docs, 9);
+    assert_eq!(views, 0);
     let templates: Value = rpc(
         &client,
         &root,
@@ -147,6 +157,7 @@ async fn static_and_template_discovery() {
     )
     .await;
     let templates = templates["result"]["resourceTemplates"].as_array().unwrap();
+    // Fourteen Beacon resource templates.
     assert_eq!(templates.len(), 14);
     token.cancel();
     for task in tasks {

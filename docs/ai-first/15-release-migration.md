@@ -18,7 +18,7 @@ order, one production binary and one image. No profiles, aliases, dynamic
 catalogs, sessions, tasks, persistence, or permanent legacy/expert mode.
 Frozen contracts agree: `unified-tool-definitions.json` (13) +
 `explore-tool-definitions.json` (1), 53-operation `REGISTRY`, 8 task
-prompts + 3 legacy aliases, 9 static docs, 10 skills, 5 App views.
+prompts + 3 legacy aliases, 9 static docs, 10 skills, no Apps.
 
 ## Breaking tool names (55 → 14)
 
@@ -52,10 +52,9 @@ baseline asserted by `baseline_inventory`. Headline moves:
    observers/status, and traffic-gated packets/channels are accepted).
 3. Replace removed names per the table above; `AmbiguousEntity` and
    `NotFound` are successful domain results — only `isError` means retry.
-4. Extension clients: Skills (`io.modelcontextprotocol/skills`) and Apps
-   (`io.modelcontextprotocol/apps`, `ui://beacon/v1/*`) degrade to plain
-   tool calls when unsupported; completion covers prompt/template args
-   only; MRTR elicitation appears only on `2026-07-28`+ with form support.
+4. Skills clients degrade to plain tool calls when unsupported; completion covers
+   prompt/template args only; MRTR elicitation appears only on `2026-07-28`+ with
+   form support. MCP Apps are not supported.
 
 ## Protocol and client support matrix
 
@@ -63,7 +62,7 @@ baseline asserted by `baseline_inventory`. Headline moves:
 |---|---|---|---|
 | 14 tools + envelope | wire-verified | wire-verified, fixed order | honestly falls back to a supported revision (no spoofed handshake) — upgrade the client |
 | Skills (no directory read) | lists/gets; files via `resources/read` | same; tool-only fallback | — (handshake only) |
-| Apps (`ui://beacon/v1/*`) | 5 views + `apps` extension | same; tool-only fallback | — |
+| MCP Apps | Not supported | Not supported | Not supported |
 | Completion | prompt/template args, ≤10 | same | — |
 | MRTR elicitation | form, stateless retry | ordinary ambiguous fallback | — |
 | Subscriptions | `listen`, audited fan-out | same | unsupported; reads unaffected |
@@ -112,9 +111,9 @@ without provider).
 `fmt --check`, `clippy --locked -D warnings`, `cargo test --workspace
 --locked` (119/119 evals on a strict production-shaped mock, 12/12
 conformance, 53/53 operation coverage via public-wire `beacon_explore.execute`
-with filters/negatives, boundary/subs/skills/apps/completion/MRTR suites;
+with filters/negatives, boundary/subs/skills/completion/MRTR suites;
 model A/B harness green with the provider gate BLOCKED), `cargo build
 --workspace --release --locked`, `tests/container/run.sh`, discovery
 assertion (14 tools fixed order, modern + legacy), old-55 rejection,
-skills/apps fallback — see `tests/release_gates.rs`. Corrected contracts are
+skills fallback — see `tests/release_gates.rs`. Corrected contracts are
 documented truth, not silent gaps (`14-evals-gates.md` §6–§7).

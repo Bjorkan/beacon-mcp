@@ -183,7 +183,7 @@ async fn old_fifty_five_names_rejected_without_alias() {
 }
 
 #[tokio::test]
-async fn skills_and_apps_listed_with_tool_only_fallback() {
+async fn skills_listed_without_ui_with_tool_only_fallback() {
     let (client, root, token, tasks) = setup().await;
     let skills = call(
         &client,
@@ -210,7 +210,7 @@ async fn skills_and_apps_listed_with_tool_only_fallback() {
         .iter()
         .filter(|r| r["uri"].as_str().unwrap().starts_with("ui://"))
         .count();
-    assert_eq!(views, 5);
+    assert_eq!(views, 0);
     // Same task completes tool-only without extensions.
     let tool = call(
         &client,
@@ -246,7 +246,7 @@ async fn version_and_extensions_coherent() {
     );
     let caps = &disc["result"]["capabilities"];
     assert!(
-        caps["extensions"]["io.modelcontextprotocol/apps"].is_object(),
+        caps["extensions"]["io.modelcontextprotocol/ui"].is_null(),
         "{caps}"
     );
     assert!(

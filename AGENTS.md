@@ -115,9 +115,8 @@ Complete/Partial/AmbiguousEntity/NotFound/Unsupported/Unavailable,
 coverage, limitations and next actions. Domain absence is a successful
 call, not a transport error. Ten embedded Agent Skills
 (`crates/beacon-mcp/skills/*`, `skills/list`+`skills/get`, no directory
-read) and five embedded MCP App views (`crates/beacon-mcp/apps/*.html`,
-`ui://beacon/v1/*`, `io.modelcontextprotocol/apps`) name only the 14 tools
-and complete every task tool-only when the client lacks extension support.
+read) name only the 14 tools. Every task must work without Skills support.
+MCP Apps are explicitly out of scope; do not advertise or implement the UI extension.
 `completion/complete` serves prompt/resource-template args only (≤10,
 honest `hasMore`); genuine identity ambiguity on a `2026-07-28`+ peer with
 form elicitation yields stateless `input_required` with independent
@@ -188,7 +187,7 @@ gateway does not trust `X-Forwarded-*`. Do not buffer subscription SSE streams.
 
 Gateway `3.0.0` is the AI-first major: exactly one server type, endpoint,
 binary and image; 14 tools in fixed order; all 53 public reads preserved;
-10 skills and 5 App views with tested tool-only fallback; no Tasks, Events,
+10 skills with tool-only fallback; no MCP Apps; no Tasks, Events,
 Sampling, Roots, webhooks, replay, auth, persistence or permanent legacy
 mode. Keep `Cargo.toml`, the Dockerfile OCI label, the upstream User-Agent
 and `serverInfo.version` on the same version. Record releases in

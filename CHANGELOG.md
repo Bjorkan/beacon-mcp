@@ -19,8 +19,7 @@ in fixed order; there are no aliases and no compatibility shim layer.
   `NotFound`, `Unsupported`, `Unavailable`); domain absence is a successful
   call, transport failures stay `isError`.
 - 10 embedded Agent Skills (`skills/list`, `skills/get`, no directory read)
-  and 5 embedded MCP App views (`ui://beacon/v1/*`,
-  `text/html;profile=mcp-app`) with tested tool-only fallback.
+  with tool-only fallback. MCP Apps are excluded from the release.
 - `completion/complete` for prompt/resource-template args (≤10 suggestions,
   honest `hasMore`); stateless MRTR `input_required` with form elicitation
   on `2026-07-28`+ peers, ordinary fallback otherwise.

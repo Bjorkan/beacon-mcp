@@ -28,7 +28,7 @@ because only modern `subscriptions/listen` is supported.
 | Resource links / embedded content | **absent** (plain text + structured content only) | planned PR 09 |
 | Prompts (3) | **wire-verified** | `prompts.rs`, `resources/prompts` tests |
 | Skills extension (SEP-2640 beta, `io.modelcontextprotocol/skills`) | **wire-verified** (skills/list, skills/get, resources/read; NO directory read) | rmcp 3.10.0 `enable_skills()`; see `10-agent-skills.md`; tool-only fallback tested |
-| MCP Apps | **absent** | planned PR 12; do not advertise |
+| MCP Apps | Not supported (removed by maintainer decision) | No UI extension, resources or tool associations |
 | Completion (`completion/complete`) | **wire-verified** (prompt + template args only, ≤10, honest hasMore) | rmcp 3.10.0 `CompleteResult`; see `11-completion-mrtr.md`; tool args never completed |
 | MRTR / elicitation (`input_required`) | **wire-verified** (prompts only, 2026-07-28+ + form elicitation; legacy fallback) | stateless retry with revalidation; see `11-completion-mrtr.md` |
 | Sampling, Roots | **absent** | never advertised |
@@ -46,5 +46,5 @@ PR 14 must verify fallbacks (tool-only clients complete all tasks).
 Stay on `rmcp =3.10.0`. Rationale: pinned toolchain/CI green, `KNOWN_VERSIONS`
 covers all required revisions, no missing fix requires an upgrade for the
 baseline. Re-evaluate only if a later PR needs an SDK-implemented extension
-(Skills/Apps/MRTR) that 3.10.0 lacks; any upgrade is a reviewed contract change
+(Skills/MRTR) that 3.10.0 lacks; any upgrade is a reviewed contract change
 with full gate re-run.

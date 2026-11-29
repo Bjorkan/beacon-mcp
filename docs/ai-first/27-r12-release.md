@@ -26,7 +26,7 @@ contract reproduced) and green on the full gates. No finding left hidden.
 | R07 evidence/links | #157 | `498f3f9` | cross-type links, typed evidence, text parity | PASS |
 | R08 discovery/skills | #158 | `b27540b` | honest protocol, no spoof, skills truthfulness (F10) | PASS |
 | R09 completion/MRTR | #159 | `36cb301` | genuine disambiguation, stateless retry (F09) | PASS |
-| R10 real MCP Apps | #160 | `56a8e39` | host-driven views, no fixtures (F08) | PASS |
+| R10 real MCP Apps | #160 | `56a8e39` | superseded by maintainer decision to remove Apps | WITHDRAWN |
 | R11 evals honesty | #161 | `44003d3` | strict corpus 119, public-wire parity, A/B BLOCKED (F12) | PASS |
 
 Contract hashes: R09 `132ff22…`, R10 `0ed0819…`, R11 `d7c7f11…` (full hashes in
@@ -48,7 +48,7 @@ is BLOCKED** — its acceptance criteria predate the repaired contracts.
   BLOCKED gate, workaround-proven R-011/012/049/050).
 - `14-evals-gates.md`: rewritten in R11; §results already post-R11 truth.
 - Version strings untouched and coherent at `3.0.0` (Cargo, Dockerfile OCI
-  label, User-Agent ×2, `serverInfo.version`, 5 Apps footers, gate
+  label, User-Agent ×2, `serverInfo.version`, gate
   assertions) — no drift, no ad-hoc bump.
 
 ## AC3 image + canary/smoke/rollback (docs-only, no deploy)

@@ -85,9 +85,9 @@ is not exposed as a user tool. Admin and write operations remain unavailable.
 Large unpaged arrays may be truncated to 50 results; narrow the filters
 for more precise answers.
 
-Ten embedded Agent Skills and five embedded App views (`ui://beacon/v1/*`)
-ship in the binary and name only the 14 tools; assistants without Skills or
-Apps support complete the same tasks through plain tool calls.
+Ten embedded Agent Skills ship in the binary and name only the 14 tools;
+assistants without Skills support complete the same tasks through plain tool calls.
+MCP Apps are not supported.
 
 The gateway is built in Rust. For a local build, use
 `cargo test --workspace --locked` and
