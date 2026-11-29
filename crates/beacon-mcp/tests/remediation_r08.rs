@@ -131,42 +131,33 @@ async fn r08_full_lifecycle_per_supported_revision() {
 }
 
 #[tokio::test]
-async fn r08_tools_carry_apps_association() {
-    // Bidirectional Apps association: resources carry tool, tools carry view.
+async fn r08_no_ui_extension_or_resources() {
     let (client, root) = setup().await;
+    let discover = rpc(&client, &root, "server/discover", json!({}), "2026-07-28").await;
+    let extensions = &discover["result"]["capabilities"]["extensions"];
+    assert!(extensions["io.modelcontextprotocol/ui"].is_null());
+    assert!(extensions["io.modelcontextprotocol/apps"].is_null());
     let listed = rpc(&client, &root, "tools/list", json!({}), "2026-07-28").await;
-    let tools = listed["result"]["tools"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let mut with_view = 0;
-    for tool in &tools {
-        if let Some(meta) = tool
-            .get("_meta")
-            .and_then(|m| m.get("io.modelcontextprotocol/apps"))
-        {
-            assert!(
-                meta.get("resourceUri")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .starts_with("ui://beacon/"),
-                "{tool}"
-            );
-            with_view += 1;
-        }
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 14);
+    for tool in tools {
+        assert!(tool["_meta"]["io.modelcontextprotocol/ui"].is_null());
+        assert!(tool["_meta"]["io.modelcontextprotocol/apps"].is_null());
     }
-    assert!(with_view >= 4, "expected tool->view links, got {with_view}");
-    let res = rpc(&client, &root, "resources/list", json!({}), "2026-07-28").await;
-    let views = res["result"]["resources"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    assert!(
-        views
-            .iter()
-            .any(|r| r["uri"].as_str().unwrap_or("").starts_with("ui://")),
-        "{res}"
-    );
+    for method in ["resources/list", "resources/templates/list"] {
+        let response = rpc(&client, &root, method, json!({}), "2026-07-28").await;
+        assert!(response["result"].is_object());
+        assert!(!response.to_string().contains("ui://"));
+    }
+    let removed = rpc(
+        &client,
+        &root,
+        "resources/read",
+        json!({"uri":"ui://beacon/v1/node-dashboard"}),
+        "2026-07-28",
+    )
+    .await;
+    assert!(removed.get("error").is_some());
 }
 
 #[tokio::test]
