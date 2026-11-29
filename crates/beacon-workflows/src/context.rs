@@ -70,6 +70,44 @@ pub struct Capabilities {
     pub polling_v23: bool,
 }
 
+/// Parse `/info` into honest capability flags. No hardcoded `true/true`:
+/// polling v2.3+ and activity v2.2+ are derived from `serverVersion`.
+/// Unknown/unparseable versions disable both gated paths (fail closed).
+pub fn capabilities_from_info(info: &serde_json::Value) -> Capabilities {
+    let version = info
+        .get("serverVersion")
+        .or_else(|| info.get("server_version"))
+        .or_else(|| info.get("version"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let (major, minor) = parse_version(&version);
+    Capabilities {
+        server_version: if version.is_empty() {
+            "unknown".to_owned()
+        } else {
+            version
+        },
+        activity_v22: (major, minor) >= (2, 2),
+        polling_v23: (major, minor) >= (2, 3),
+    }
+}
+
+fn parse_version(version: &str) -> (u64, u64) {
+    let clean = version.trim().trim_start_matches('v');
+    let mut parts = clean.split('.');
+    let major = parts.next().unwrap_or("").parse::<u64>().unwrap_or(0);
+    let minor = parts
+        .next()
+        .unwrap_or("")
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect::<String>()
+        .parse::<u64>()
+        .unwrap_or(0);
+    (major, minor)
+}
+
 impl RequestContext {
     pub fn new(tier: Tier, cancel: CancellationToken, capabilities: Capabilities) -> Self {
         let start = Instant::now();
