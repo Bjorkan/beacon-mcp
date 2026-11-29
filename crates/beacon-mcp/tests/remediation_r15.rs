@@ -358,3 +358,125 @@ async fn r15_compare_modes_honest() {
         "mode/window rejections pre-upstream"
     );
 }
+
+// Messages: two consecutive pages distinct via continuation; upstream cursor observed.
+#[tokio::test]
+async fn r15_messages_two_pages_distinct() {
+    let (h, _t) = setup_with(|path, query, _, _| {
+        if path == "/api/v1/messages" {
+            if query.contains("cursor=5") {
+                return ok(json!({"items": [{"id": 3}], "hasMore": false}));
+            }
+            return ok(json!({"items": [{"id": 1}, {"id": 2}], "hasMore": true, "nextCursor": 5}));
+        }
+        err(StatusCode::NOT_FOUND)
+    })
+    .await;
+    let page1 = tool_call(&h.client, &h.root, "beacon_messages", json!({"limit": 2})).await;
+    assert_eq!(
+        page1["result"]["structuredContent"]["status"],
+        json!("Complete"),
+        "{page1}"
+    );
+    let token = page1["result"]["structuredContent"]["data"]["continuation"]
+        .as_str()
+        .expect("page 1 must mint continuation")
+        .to_owned();
+    assert!(
+        h.queries
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|q| q.contains("/api/v1/messages?") && !q.contains("cursor")),
+        "{:?}",
+        h.queries.lock().unwrap()
+    );
+    let page2 = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_messages",
+        json!({"limit": 2, "continuation": token}),
+    )
+    .await;
+    assert_eq!(
+        page2["result"]["structuredContent"]["status"],
+        json!("Complete"),
+        "{page2}"
+    );
+    let t2 = serde_json::to_string(&page2["result"]["structuredContent"]["data"]).unwrap();
+    assert!(t2.contains("\"id\":3"), "{page2}");
+    assert!(
+        h.queries
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|q| q.contains("cursor=5")),
+        "{:?}",
+        h.queries.lock().unwrap()
+    );
+}
+
+// History series + observer comparison: explicit windows reach upstream verbatim.
+#[tokio::test]
+async fn r15_windows_reach_upstream_verbatim() {
+    let (h, _t) = setup_with(|path, query, _, _| {
+        if path == "/api/v1/stats/series" {
+            return ok(json!({"items": [], "hasMore": false}));
+        }
+        if path == "/api/v1/stats/observer-comparison" {
+            return ok(json!({"a": 1}));
+        }
+        err(StatusCode::NOT_FOUND)
+    })
+    .await;
+    let since = "2026-10-01T00:00:00Z";
+    let until = "2026-10-02T00:00:00Z";
+    let s = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_history",
+        json!({"source": "series", "since": since, "until": until, "iatas": ["ARN"]}),
+    )
+    .await;
+    assert_eq!(
+        s["result"]["structuredContent"]["status"],
+        json!("Complete"),
+        "{s}"
+    );
+    assert!(
+        h.queries
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|q| q.contains("/api/v1/stats/series?")
+                && q.contains("since=")
+                && q.contains("until=")),
+        "{:?}",
+        h.queries.lock().unwrap()
+    );
+    let obs_a = "623e4567-e89b-42d3-a456-426614174005";
+    let obs_b = "723e4567-e89b-42d3-a456-426614174006";
+    let c = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_compare",
+        json!({"observerA": obs_a, "observerB": obs_b, "since": since, "until": until}),
+    )
+    .await;
+    assert_eq!(
+        c["result"]["structuredContent"]["status"],
+        json!("Complete"),
+        "{c}"
+    );
+    assert!(
+        h.queries
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|q| q.contains("/api/v1/stats/observer-comparison?")
+                && q.contains("since=")
+                && q.contains("until=")),
+        "{:?}",
+        h.queries.lock().unwrap()
+    );
+}

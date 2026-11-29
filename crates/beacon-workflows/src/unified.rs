@@ -3153,10 +3153,9 @@ impl UnifiedTools {
                                 None,
                                 args.get("since").and_then(Value::as_str),
                                 args.get("until").and_then(Value::as_str),
-                            ) {
-                                if let Some(obj) = data.as_object_mut() {
-                                    obj.insert("continuation".to_owned(), json!(token));
-                                }
+                            ) && let Some(obj) = data.as_object_mut()
+                            {
+                                obj.insert("continuation".to_owned(), json!(token));
                             }
                         }
                     }
