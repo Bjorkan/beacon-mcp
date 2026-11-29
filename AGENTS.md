@@ -72,7 +72,8 @@ tests/container/run.sh
 For local execution set `BEACON_BASE_URL=https://beacon.example.org`, then
 `cargo run --package beacon-mcp --locked`. The root MCP endpoint
 supports modern `server/discover`, `tools/list` and `tools/call` and stateless
-legacy initialization back through `2024-10-07`. Health routes are `/healthz`
+legacy initialization back through `2024-11-05`. Requests for `2024-10-07`
+receive honest version negotiation. Health routes are `/healthz`
 and `/readyz`; they do not probe the upstream server. The binary supports
 `--healthcheck` for the Docker and Compose health checks.
 
@@ -195,7 +196,8 @@ and `serverInfo.version` on the same version. Record releases in
 `docs/ai-first/15-release-migration.md`. Publish a new immutable image only
 after the full gates pass (`fmt`, `clippy -D warnings`, workspace tests
 including the 119-scenario eval corpus (strict mock, public-wire parity),
-12-test conformance and the BLOCKED-until-provider model A/B gate,
+12-test conformance and the real model A/B gate (see
+`docs/ai-first/28-real-model-gate.md`; publication fails closed while BLOCKED),
 release build, `tests/container/run.sh`); production pulls a published
 SHA/digest via `BEACON_MCP_IMAGE`, never builds on the host. Keep release
 PRs Draft until green; never merge automatically and never release from a

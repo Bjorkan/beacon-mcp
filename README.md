@@ -44,8 +44,8 @@ Streamable HTTP. Once connected, enable the Beacon tools and start asking
 questions—there is no separate Beacon MCP Server interface to learn.
 
 The service speaks the current MCP protocol revision and still accepts older
-clients: revisions back to `2024-10-07` negotiate automatically, so an MCP
-client that predates the current revision can usually connect as-is.
+clients: supported legacy revisions begin at `2024-11-05`. Requests for
+`2024-10-07` negotiate a supported revision rather than claiming unsupported compatibility.
 
 If you run into a connection error, check that you are using the dedicated
 subdomain without an extra path and that your client supports MCP over

@@ -38,3 +38,5 @@ Frozen, behavior-preserving baseline. No catalog change.
 - [14-evals-gates.md](14-evals-gates.md) — 106-scenario eval corpus, conformance gates, aggregate observability, known defects.
 
 - [15-release-migration.md](15-release-migration.md) — 3.0.0 release: fixed catalog, old→new mapping, client refresh, canary/smoke/rollback.
+
+- [R13: real model gate and release hold](28-real-model-gate.md)

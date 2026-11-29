@@ -1,4 +1,8 @@
-# AI-first R12 — Release audit, metadata coherence, honest NO-GO
+# AI-first R12 — Historical release audit (NO-GO)
+
+**Superseded by PR #163:** Apps are withdrawn, additional execution and semantic
+repairs are under verification, and the actual model gate is BLOCKED. The PASS
+records below describe prior agents' reports, not a new independent validation.
 
 Refs #135, #120, epic #120 (original PR #150). Base: `ai-first-fix/11-evals`
 @ `44003d3`. No new product defect; release gate only.

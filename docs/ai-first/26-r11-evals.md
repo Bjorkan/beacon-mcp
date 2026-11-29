@@ -1,4 +1,8 @@
-# AI-first R11 — Evals honesty (F12), model A/B BLOCKED
+# AI-first R11 — Historical implementation record
+
+**Superseded:** The original model harness described below had invalid baseline
+mapping and did not score final answers. See [R13 model gate](28-real-model-gate.md).
+MCP Apps have been withdrawn from scope.
 
 Refs #121, #133, #134, epic #120. Base: `ai-first-fix/10-real-mcp-apps` @ `56a8e39`.
 Finding: F12 (eval corpus proves nothing about models; stale mocks/expectations).

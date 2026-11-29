@@ -5,7 +5,7 @@ Status: release-final; no behavior change beyond versioning.
 
 Upstream re-verified 2026-11-29: latest published release still `v2.3.0`
 (tag `7370576c…` → `4c391b84…`, docs `6660c56b…`); no delta adopted.
-SDK `rmcp =3.10.0`, MCP spec `2026-07-28` (stateless legacy to `2024-10-07`),
+SDK `rmcp =3.10.0`, MCP spec `2026-07-28` (supported stateless legacy to `2024-11-05`),
 toolchain `1.99.1`. Gateway version is `3.0.0` everywhere (`Cargo.toml`,
 Dockerfile OCI label, upstream User-Agent, `serverInfo.version`, App
 footers); the upstream Beacon pin stays `v2.3.0` and is tracked separately
@@ -112,7 +112,7 @@ without provider).
 --locked` (119/119 evals on a strict production-shaped mock, 12/12
 conformance, 53/53 operation coverage via public-wire `beacon_explore.execute`
 with filters/negatives, boundary/subs/skills/completion/MRTR suites;
-model A/B harness green with the provider gate BLOCKED), `cargo build
+offline integration checks only; real model evidence BLOCKED, publication prohibited), `cargo build
 --workspace --release --locked`, `tests/container/run.sh`, discovery
 assertion (14 tools fixed order, modern + legacy), old-55 rejection,
 skills fallback — see `tests/release_gates.rs`. Corrected contracts are
