@@ -27,7 +27,8 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
 // The frozen discovery schema is also the pre-request validation boundary.
-// JSON Schema 2020-12 compatible for the keywords the contracts publish:
+// Deliberately limited validation of the frozen schema keywords, not a full
+// JSON Schema 2020-12 implementation. Unknown external references are rejected.
 // $ref/$defs, oneOf/anyOf/allOf, nested objects/arrays, type arrays,
 // format (uuid asserted, others pass through), if/then/else, plus the
 // original flat bounds. Error strings preserve the frozen negative fixtures.
@@ -52,10 +53,13 @@ fn validate_field_with_root(
     schema_root: &Value,
     path: &str,
 ) -> Result<(), String> {
-    if let Some(reference) = schema.get("$ref").and_then(Value::as_str)
-        && let Some(target) = resolve_local_ref(schema_root, reference)
-    {
-        return validate_field_with_root(value, target, schema_root, path);
+    if schema == &Value::Bool(false) {
+        return Err(format!("{path}: Rejected by schema"));
+    }
+    if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
+        let target = resolve_local_ref(schema_root, reference)
+            .ok_or_else(|| format!("{path}: Invalid local schema reference"))?;
+        validate_field_with_root(value, target, schema_root, path)?;
     }
     if let Some(branches) = schema.get("oneOf").and_then(Value::as_array) {
         let mut failures = Vec::new();
@@ -66,23 +70,23 @@ fn validate_field_with_root(
                 Err(message) => failures.push(message),
             }
         }
-        if matched == 1 {
-            return Ok(());
+        if matched != 1 {
+            return Err(failures.into_iter().next().unwrap_or_else(|| {
+                format!("{path}: Invalid input: does not match exactly one schema")
+            }));
         }
-        return Err(failures.into_iter().next().unwrap_or_else(|| {
-            format!("{path}: Invalid input: does not match exactly one schema")
-        }));
     }
     if let Some(branches) = schema.get("anyOf").and_then(Value::as_array) {
-        let mut last_error = None;
-        for branch in branches {
-            match validate_field_with_root(value, branch, schema_root, path) {
-                Ok(()) => return Ok(()),
-                Err(message) => last_error = Some(message),
-            }
+        if !branches.iter().any(|branch| {
+            validate_field_with_root(value, branch, schema_root, path).is_ok()
+        }) {
+            return Err(format!("{path}: Invalid input: does not match any schema"));
         }
-        return Err(last_error
-            .unwrap_or_else(|| format!("{path}: Invalid input: does not match any schema")));
+    }
+    if let Some(negated) = schema.get("not")
+        && validate_field_with_root(value, negated, schema_root, path).is_ok()
+    {
+        return Err(format!("{path}: Invalid input: prohibited schema"));
     }
     if let Some(branches) = schema.get("allOf").and_then(Value::as_array) {
         for branch in branches {
@@ -243,14 +247,33 @@ fn validate_field_with_root(
             )?;
         }
     }
-    if let Some(object) = value.as_object()
-        && let Some(properties) = schema.get("properties").and_then(Value::as_object)
-    {
-        for (field, rule) in properties {
-            if let Some(field_value) = object.get(field) {
+    if let Some(object) = value.as_object() {
+        for field in schema
+            .get("required")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let field = field
+                .as_str()
+                .ok_or_else(|| format!("{path}: Invalid required field name"))?;
+            if !object.contains_key(field) {
+                return Err(format!("{path}.{field}: Required field missing"));
+            }
+        }
+        let properties = schema.get("properties").and_then(Value::as_object);
+        for (field, field_value) in object {
+            if let Some(rule) = properties.and_then(|p| p.get(field)) {
                 validate_field_with_root(
                     field_value,
                     rule,
+                    schema_root,
+                    &format!("{path}.{field}"),
+                )?;
+            } else if let Some(additional) = schema.get("additionalProperties") {
+                validate_field_with_root(
+                    field_value,
+                    additional,
                     schema_root,
                     &format!("{path}.{field}"),
                 )?;
@@ -315,7 +338,14 @@ fn validate_tool_input(tool: &Tool, args: &rmcp::model::JsonObject) -> Result<()
         errors.push(format!("Unrecognized key: {}", unknown.join(", ")));
     }
     if errors.is_empty() {
-        Ok(())
+        // Field validation above preserves established diagnostics; the
+        // root pass also enforces cross-field conditions and oneOf branches.
+        validate_field_with_root(
+            &Value::Object(args.clone()),
+            &schema_root,
+            &schema_root,
+            "arguments",
+        )
     } else {
         Err(errors.join(", "))
     }
@@ -1341,4 +1371,36 @@ mod schema_keyword_tests {
         assert!(validate_field(&json!("B"), &schema, "f").is_ok());
         assert!(validate_field(&json!("A"), &schema, "f").is_err());
     }
+    #[test]
+    fn rejects_missing_nested_fields_and_schema_siblings() {
+        let schema = json!({
+            "type": "object",
+            "required": ["nested"],
+            "properties": {
+                "nested": {
+                    "type": "object",
+                    "required": ["value"],
+                    "additionalProperties": false,
+                    "properties": {"value": {"type": "integer"}}
+                }
+            }
+        });
+        assert!(validate_field(&json!({"nested": {}}), &schema, "root").is_err());
+        assert!(
+            validate_field(&json!({"nested": {"value": 1, "extra": 2}}), &schema, "root")
+                .is_err()
+        );
+        assert!(validate_field(&json!({"nested": {"value": 1}}), &schema, "root").is_ok());
+        let schema = json!({"oneOf": [{"type":"string"}, {"type":"integer"}], "minLength": 2});
+        assert!(validate_field(&json!("x"), &schema, "root").is_err());
+        assert!(validate_field(&json!("xx"), &schema, "root").is_ok());
+        let schema = json!({
+            "type": "object",
+            "allOf": [{"if": {"properties": {"mode": {"const": "execute"}}},
+                       "then": {"required": ["args"]}}]
+        });
+        assert!(validate_field(&json!({"mode":"execute"}), &schema, "root").is_err());
+        assert!(validate_field(&json!({"mode":"execute","args":{}}), &schema, "root").is_ok());
+    }
+
 }
