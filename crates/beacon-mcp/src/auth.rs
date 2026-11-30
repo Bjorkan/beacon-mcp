@@ -45,7 +45,7 @@ pub struct Auth {
 struct Claims {
     active: bool,
     iss: Option<String>,
-    sub: Option<Uuid>,
+    sub: Option<String>,
     aud: Option<Audience>,
     scope: Option<String>,
     exp: Option<i64>,
@@ -181,7 +181,11 @@ impl Auth {
         {
             return Err(Denial::Invalid);
         }
-        let user = claims.sub.ok_or(Denial::Invalid)?;
+        let user = claims
+            .sub
+            .as_deref()
+            .and_then(|sub| Uuid::parse_str(sub).ok())
+            .ok_or(Denial::Invalid)?;
         if !claims
             .scope
             .as_deref()
