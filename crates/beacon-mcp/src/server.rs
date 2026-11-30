@@ -601,7 +601,7 @@ impl ServerHandler for BeaconServer {
             .into_iter()
             .map(|name| {
                 rmcp::model::Resource::new(
-                    format!("beacon://docs/v1/{name}"),
+                    format!("beacon://docs/{}/{name}", crate::docs::DOC_VERSION),
                     format!("beacon-docs-{name}"),
                 )
                 .with_title(crate::docs::doc_title(name))
@@ -726,11 +726,15 @@ impl ServerHandler for BeaconServer {
         let (kind, id) = resources::parse_uri(&request.uri)
             .ok_or_else(|| McpError::invalid_params("Invalid Beacon resource URI", None))?;
         // Static versioned docs served locally and deterministically.
-        if kind == "docs" {
-            let content = crate::docs::doc_content(&id)
+        if matches!(kind, "docs" | "docs/v2") {
+            let content = if kind == "docs" {
+                crate::docs::legacy_doc_content(&id)
+            } else {
+                crate::docs::doc_content(&id)
+            }
                 .ok_or_else(|| McpError::invalid_params("Unknown Beacon resource", None))?;
             return Ok(ReadResourceResult::new(vec![
-                ResourceContents::text(content.to_owned(), format!("beacon://docs/v1/{id}"))
+                ResourceContents::text(content.to_owned(), request.uri.clone())
                     .with_mime_type("text/markdown"),
             ])
             .into());

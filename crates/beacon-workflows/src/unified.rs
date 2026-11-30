@@ -255,7 +255,7 @@ impl UnifiedTools {
             candidates.push(format!("beacon://traces/{tag}"));
         }
         candidates.push("beacon://server/capabilities".to_owned());
-        candidates.push("beacon://docs/v1/overview".to_owned());
+        candidates.push("beacon://docs/v2/overview".to_owned());
         candidates
             .into_iter()
             .filter(|uri| parse_uri(uri).is_some())
@@ -336,6 +336,10 @@ impl UnifiedTools {
                 "protocol": ["2026-07-28","2025-11-25","2025-06-18","2025-03-26","2024-11-05"],
                 "limits": {"default": 20, "max": 50},
                 "retention": {"activity": "1h-720h", "telemetry": "24/72/168/720h", "series": "~90d"},
+                "featureSupport": {
+                    "sensors": info.pointer("/features/sensors").and_then(Value::as_bool),
+                    "polling": info.pointer("/features/polling").and_then(Value::as_bool),
+                },
                 "server": info,
             }),
             "14 tools; read-only allowlist; stateless".to_owned(),
