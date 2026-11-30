@@ -68,7 +68,7 @@ still exhaust the pending pool temporarily; use per-client proxy limits.
 CIMD uses exact operator-configured metadata/JWKS URLs and callback allowlists.
 Outbound metadata requests disallow redirects and are size/time bounded. No multi-replica sharing is supported; an exclusive Linux flock prevents a second broker from opening the directory. The host needs a local filesystem supporting flock; non-container execution requires util-linux flock. Consumed refresh tokens have a separate 256 MiB encrypted payload quota (524288 records) and are retained through grant expiry for replay detection. These are logical limits, not disk quotas. Schema version 2 is migrated transactionally at startup.
 
-Expired or revoked grants are disabled immediately and their dedicated Beacon
+Revoking either OAuth token ends its entire dedicated grant. Expired or revoked grants are disabled immediately and their dedicated Beacon
 session is queued for cleanup. The broker retries logout using only that
 session's bearer token, never the user's browser cookie or other devices.
 It checks Beacon's 10-app-session limit before creating a new session and
@@ -83,8 +83,10 @@ Verified in CI against a simulated Beacon: full DCR, browser consent, PKCE,
 refresh, introspection and revocation. The upstream v2.3.4 account and app-code
 contracts were reviewed. Before production: verify database restart, audit the pinned npm lockfile and test full real
 browser/client flow (local and portal), redirects, DCR, refresh, revocation,
-account switching, proxy TLS, concurrency and failure cases. The companion container is built and smoke-tested in PR CI. Image publication
-still requires explicit approval after all repository quality gates pass.
+account switching, proxy TLS, concurrency and failure cases. The companion container is built and smoke-tested by the repository CI on
+pull requests and main/tag pushes. After all Rust and broker gates pass, the
+existing release workflow publishes both matching SHA-tagged images on main or
+version-tag pushes; pull requests do not publish. No production login is implied.
 
 ## Client registration policy
 
@@ -111,8 +113,10 @@ allowlists do not prove the identity of public DCR clients.
 
 ## Optional container deployment
 
-Once an immutable broker image has been published, set its SHA/digest in
-`BEACON_MCP_BROKER_IMAGE` along with the normal MCP image and environment above,
+Once both immutable images have been published, select the same commit SHA
+(or the corresponding digests) for `ghcr.io/bjorkan/beacon-mcp` and
+`ghcr.io/bjorkan/beacon-mcp-broker`. Set `BEACON_MCP_BROKER_IMAGE` and
+`BEACON_MCP_IMAGE` along with the environment above,
 then prepare a private data folder owned by the broker's container UID (1000).
 Do not put the storage key inside that folder or commit it to Git:
 

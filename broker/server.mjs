@@ -74,6 +74,9 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
     expiresWithSession: () => false,
     issueRefreshToken: (_ctx, client) => client.grantTypeAllowed('refresh_token'),
     rotateRefreshToken: () => true,
+    // Explicit revocation of either token ends the entire dedicated grant.
+    // In particular, prevent an in-flight refresh from reviving a revoked grant.
+    revokeGrantPolicy: () => true,
     // Always collect fresh consent for a new authorization request. Do not
     // silently reuse a previous user's grant after a browser account switch.
     loadExistingGrant: async ctx => {

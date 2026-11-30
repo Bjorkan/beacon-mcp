@@ -63,7 +63,7 @@ test('broker publishes path-issuer OAuth discovery and requires a trusted Host',
   })).status, 403);
 });
 
-for (const mode of ['DCR', 'CIMD private_key_jwt']) test(mode + ': PKCE, consent, refresh across database restart and revoked Beacon session through real provider', async t => {
+for (const mode of ['DCR', 'CIMD private_key_jwt']) test(mode + ': PKCE, consent, refresh across database restart and revocation through real provider', async t => {
   let revoked = false, linked = 0;
   const beacon = {
     async user(token, bearer) {
@@ -216,7 +216,14 @@ for (const mode of ['DCR', 'CIMD private_key_jwt']) test(mode + ': PKCE, consent
   assert.equal(refresh.status, 200, refresh.text);
   const rotated = refresh.json();
   assert.ok(rotated.access_token && rotated.refresh_token);
-  revoked = true;
+  if (isCimd) {
+    // Verify actual RFC 7009 revocation, not only an upstream mock returning 401.
+    const result = await form(metadata.revocation_endpoint, { token: rotated.access_token,
+      token_type_hint: 'access_token', client_id: client, ...credentials() });
+    assert.equal(result.status, 200, result.text);
+  } else {
+    revoked = true;
+  }
   assert.equal((await introspect(rotated.access_token)).json().active, false);
   const blocked = await form(metadata.token_endpoint, { grant_type: 'refresh_token',
     client_id: client, refresh_token: rotated.refresh_token, resource: cfg.resource, ...credentials() });
