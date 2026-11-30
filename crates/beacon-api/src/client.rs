@@ -415,7 +415,7 @@ impl BeaconClient {
                     } else {
                         self.timeout
                     })
-                    .header(reqwest::header::USER_AGENT, "beacon-mcp/3.0.0")
+                    .header(reqwest::header::USER_AGENT, concat!("beacon-mcp/", env!("CARGO_PKG_VERSION")))
                     .send(),
             )
             .await
@@ -558,7 +558,7 @@ impl BeaconClient {
                     } else {
                         self.timeout
                     })
-                    .header(reqwest::header::USER_AGENT, "beacon-mcp/3.0.0")
+                    .header(reqwest::header::USER_AGENT, concat!("beacon-mcp/", env!("CARGO_PKG_VERSION")))
                     .send(),
             )
             .await
