@@ -69,3 +69,9 @@ The broker validates and dispatches once; no retries. A timeout/revocation after
 dispatch can mean a write already took effect; read current state before any
 further change. A successful response acknowledges upstream status, not a local
 cached copy. No device management or arbitrary forwarding.
+
+The cascade on unpin is confirmed in upstream `db/user_atlas.go`: the same
+transaction calls `DeleteUnpinnedAlertRules`. The Atlas write scope consent
+explicitly discloses this consequence. Before replacing Atlas, review removed
+pins and their associated rules with the user; never describe unpinning as an
+unrelated or reversible display-only edit.

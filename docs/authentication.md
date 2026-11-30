@@ -3,7 +3,8 @@
 Public behavior is unchanged by default (`MCP_AUTH_MODE=none`). The 14 public tools and
 54 public upstream GET operations are unchanged. Optional separately scoped
 personal reads are documented in [delegated account access](authentication-personal.md).
-No writes are exposed.
+Personal mutations require separate write opt-in and explicit write scopes.
+Public/network writes remain unavailable.
 
 ## Deployment and prerequisites
 
@@ -74,7 +75,9 @@ v2.3.0; those relevant contracts are unchanged. Prove the browser
 identity handoff, consent, session binding, revocation and refresh with both
 account modes before claiming compatibility. Do not collect Beacon passwords in
 MCP or forward session cookies between origins. The broker isolates dedicated sessions per grant in a local encrypted Turso/libSQL database mounted at /data. The Rust gateway remains stateless. Atlas and alerts use separate delegated scopes and a narrowly allowlisted broker
-interface when explicitly enabled. Write operations remain excluded.
+interface when explicitly enabled. The write milestone adds only Atlas
+replacement, alert rule upsert/delete and notification channel updates through
+that same fixed interface. No device management or public writes.
 
 ## Verification
 

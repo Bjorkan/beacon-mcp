@@ -233,5 +233,7 @@ Existing grants cannot gain them silently; reconnect and consent. The fixed
 broker POST /mcp-auth/delegated requires gateway Basic credentials AND a
 current OAuth access token with the relevant scope. The native session stays
 in the encrypted vault and is used only for the two fixed upstream GETs.
-See [delegated account access](../docs/authentication-personal.md). No writes,
-user selectors or general HTTP forwarding.
+See [delegated account access](../docs/authentication-personal.md). Optional
+`MCP_OAUTH_PERSONAL_WRITE_ENABLED=true` adds separately consented read/write
+scope pairs for the four fixed account mutations. The gateway must enable the
+same flag. No user selectors, device management or general HTTP forwarding.

@@ -13,8 +13,9 @@ MCP client -> TLS proxy -> Beacon MCP Server (/) -> Beacon /api/v1 public GETs
 
 The MCP endpoint is public and unauthenticated by default. Operators may explicitly
 opt in to external OAuth resource-server authentication; see [authentication](docs/authentication.md). No database, persistent cache,
-volume, replay queue, admin operation, writable endpoint or arbitrary HTTP
-proxy exists in the Rust gateway. The explicitly enabled OAuth companion is
+volume, replay queue, admin operation or arbitrary HTTP proxy exists in the Rust
+gateway. Only the opt-in personal Atlas/Alerts tools may mutate account state
+through the fixed delegated broker interface; public network writes are forbidden. The explicitly enabled OAuth companion is
 permitted to use a local Turso/libSQL database in its own mounted data directory
 for encrypted OAuth state, credential isolation and cleanup of its own sessions. Every request gets a fresh MCP handler. Resource notifications
 use one process-local WebSocket and broadcast bus per replica; listeners must

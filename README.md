@@ -9,8 +9,10 @@ endorsed by the MeshCore or Beacon projects.
 Ask about nodes, observers, packets, routes, traces, channels, and network
 activity in plain language—the assistant takes care of finding the right data.
 
-The connection is read-only. It cannot change the network, access Beacon admin
-features, or send messages.
+Public network access is read-only. It cannot change the network, access Beacon
+admin features, or send messages. With explicit operator opt-in and your own
+Beacon-backed OAuth consent, the connection can also read and manage your personal
+Atlas and Alerts. These account operations are separate from the public tools.
 
 ## Things you can ask
 
@@ -55,8 +57,9 @@ and requires an external authorization server.
 
 ## What to expect
 
-- **Safe exploration:** every operation is read-only and limited to Beacon's
-  public API.
+- **Safe exploration:** public operations are read-only and limited to Beacon's
+  public API. Optional personal account operations require OAuth scopes; changes
+  require separate write opt-in and consent.
 - **Useful boundaries:** searches are kept to manageable result sizes; add a
   place, time range, node, or channel when you need something more specific.
 - **Fresh answers:** information comes from the connected Beacon when you ask,
@@ -68,7 +71,7 @@ Want to run the service, contribute, or understand the implementation? See
 [AGENTS.md](AGENTS.md) for setup, deployment, architecture, security, and test
 details.
 
-The gateway currently exposes **14 read-only MCP tools** (`beacon_capabilities`,
+The gateway exposes **14 public read-only MCP tools** (`beacon_capabilities`,
 `beacon_search`, `beacon_node_status`, `beacon_observer_status`,
 `beacon_network_status`, `beacon_polling`, `beacon_history`,
 `beacon_analyze_network`, `beacon_analyze_link`, `beacon_routes`,
@@ -83,7 +86,20 @@ The previous 55 tool names were removed in this major version — see
 [migration notes](docs/ai-first/15-release-migration.md) for the old→new
 mapping and client refresh steps.
 The WebSocket ticket is fetched internally for resource subscriptions and
-is not exposed as a user tool. Admin and write operations remain unavailable.
+is not exposed as a user tool. Admin and network writes remain unavailable.
+
+## Optional personal Atlas and Alerts
+
+A Beacon-backed OAuth deployment can expose up to six additional account tools,
+depending on the current access token's scopes: `beacon_atlas`, `beacon_alerts`,
+`beacon_atlas_replace`, `beacon_alert_upsert`, `beacon_alert_delete`, and
+`beacon_alert_channels`. Read-only grants cannot perform writes. The write
+feature is disabled by default; enable both personal access flags on the broker
+and gateway, then reconnect and explicitly consent. Read current state before
+changes. Replacing the complete Atlas requires its current revision and must
+preserve unrelated pins; removing a pin can also delete its alert rules.
+Confirm mutations before calling and re-read on conflict or unknown outcome.
+See [delegated account access](docs/authentication-personal.md).
 Large unpaged arrays may be truncated to 50 results; narrow the filters
 for more precise answers.
 
@@ -135,7 +151,8 @@ payloads are not retained by the process-local bus. By default the gateway
 subscribes only to node and observer changes. Traces, regions, IATAs,
 polling, telemetry, neighbor lists, server capabilities, docs and UI views are
 readable resources without live subscriptions. No persistent storage, callbacks, webhooks, MCP Events or replay are added.
-OAuth-protected deployments disable subscriptions during Phase 1. Enabling full
+OAuth-protected deployments disable subscriptions by default; Phase 2 allows
+explicitly enabled, revalidated subscriptions. Enabling full
 traffic may increase upstream bandwidth and load; leave it off on busy
 public Beacon instances unless the operator has reviewed capacity.
 
