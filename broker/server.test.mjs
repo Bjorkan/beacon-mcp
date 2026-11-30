@@ -311,7 +311,10 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
   if (personal) {
     assert.equal((await delegated(rotated.access_token, operation)).status, 401);
     const before = mutations.length;
-    assert.equal((await delegated(rotated.access_token, writeOperation, { arguments: writeArgs })).status, 401);
+    // A read-only token is rejected at the scope gate even if its native
+    // session was revoked. Neither rejection dispatches a mutation.
+    const rejected = await delegated(rotated.access_token, writeOperation, { arguments: writeArgs });
+    assert.equal(rejected.status, !isCimd && !writing ? 403 : 401);
     assert.equal(mutations.length,before);
     assert.equal(personalReads, 1);
   }
