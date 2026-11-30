@@ -1,4 +1,4 @@
-# Optional OAuth authentication — Phases 1 and 2
+# Optional OAuth authentication
 
 Public behavior is unchanged by default (`MCP_AUTH_MODE=none`). The 14 public tools and
 54 public upstream GET operations are unchanged. Optional separately scoped
@@ -8,7 +8,7 @@ Public/network writes remain unavailable.
 
 ## Deployment and prerequisites
 
-The gateway is an OAuth resource server, not an authorization server. An experimental Beacon-backed companion is included in [broker](../broker/README.md).
+The gateway is an OAuth resource server, not an authorization server. A Beacon-backed companion is included in [broker](../broker/README.md). See the [production deployment runbook](authentication-production.md).
 A separate trusted OAuth server must be deployed and integrated with Beacon
 accounts before end-to-end Beacon sign-in works. The companion is not yet
 production-verified. Do not deploy in OAuth mode expecting Beacon

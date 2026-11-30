@@ -1,9 +1,10 @@
-# Beacon OAuth broker — experimental Phase 1 integration
+# Beacon OAuth broker — optional account authorization
 
 This opt-in companion implements the browser OAuth bridge with the maintained
 `oidc-provider` library (authorization code, mandatory PKCE, dynamic client
 registration, resource indicators, opaque access tokens and introspection).
-It is a **single-replica implementation under verification**, not yet a production-ready deployment.
+It is a **single-replica implementation**. Production activation requires the
+[release and deployment acceptance gate](../docs/authentication-production.md).
 The normal Rust image and Compose remain unchanged; public deployments do not
 run Node or the broker. The separate optional Compose overlay and broker image
 recipe are intended for validation and subsequent immutable image publication. No password collection or administrator key is used.
@@ -76,8 +77,8 @@ serializes consent per user and durably claims each OAuth interaction before iss
 a crash between upstream token creation and database commit can leave an
 orphan session. Users can revoke such sessions in Beacon.
 
-Native app sessions remain broader than MCP scopes; Phase 1 exposes only
-public MCP tools.
+Native app sessions remain broader than MCP scopes. Personal access is limited
+by separately consented scopes and the fixed delegated broker interface.
 
 Verified in CI against a simulated Beacon: full DCR, browser consent, PKCE,
 refresh, introspection and revocation. The upstream v2.3.4 account and app-code
@@ -223,7 +224,7 @@ The broker contract is unchanged. The gateway may explicitly opt in via
 Every open POST SSE response is subject to bounded, periodically revalidated
 authorization and is closed on revocation, identity change or broker failure.
 See [Phase 2](../docs/authentication-phase-2.md). Public mode and broker storage
-are unchanged; personal Atlas and alerts are not exposed.
+are unchanged; personal Atlas and Alerts are separate opt-in features.
 
 ## Delegated personal access (opt-in)
 
@@ -232,7 +233,8 @@ and grant explicit `beacon:atlas:read` and `beacon:alerts:read` resource scopes.
 Existing grants cannot gain them silently; reconnect and consent. The fixed
 broker POST /mcp-auth/delegated requires gateway Basic credentials AND a
 current OAuth access token with the relevant scope. The native session stays
-in the encrypted vault and is used only for the two fixed upstream GETs.
+in the encrypted vault and is used only for the explicitly authorized fixed
+account operations.
 See [delegated account access](../docs/authentication-personal.md). Optional
 `MCP_OAUTH_PERSONAL_WRITE_ENABLED=true` adds separately consented read/write
 scope pairs for the four fixed account mutations. The gateway must enable the
