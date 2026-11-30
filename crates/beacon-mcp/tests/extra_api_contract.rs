@@ -24,6 +24,7 @@ fn additional_tool_queries_cover_every_pinned_upstream_parameter() {
     let analytics = AnalyticsTools::new(client);
     let routes = [
         ("beacon_list_brokers", "/brokers"),
+        ("beacon_list_broker_sources", "/brokers/sources"),
         ("beacon_get_channel", "/channels/{channelID}"),
         ("beacon_get_iata", "/iatas/{iata}"),
         ("beacon_get_iata_border", "/iatas/{iata}/border"),
@@ -69,7 +70,7 @@ fn additional_tool_queries_cover_every_pinned_upstream_parameter() {
         ("beacon_get_top_observers", "/stats/top-observers"),
         ("beacon_get_top_talkers", "/stats/top-talkers"),
     ];
-    assert_eq!(routes.len(), 30);
+    assert_eq!(routes.len(), 31);
     let legacy_routes = [
         ("beacon_get_server_info", "/info"),
         ("beacon_list_iatas", "/iatas"),

@@ -1,4 +1,4 @@
-//! R03 exact operation parity: 53/53 via public beacon_explore.execute.
+//! R03 exact operation parity: 54/54 via public beacon_explore.execute.
 //! Refs #123 #126; findings F04 F07. Strict mock asserts exact method/path/query.
 
 use axum::{
@@ -110,6 +110,7 @@ async fn setup() -> Harness {
                     || path == "/api/v1/iatas"
                     || path == "/api/v1/regions"
                     || path == "/api/v1/brokers"
+                    || path == "/api/v1/brokers/sources"
                     || path == "/api/v1/scopes"
                     || path == "/api/v1/nodes"
                     || path == "/api/v1/observers"
@@ -237,7 +238,7 @@ async fn r03_wrong_id_fields_rejected_before_network() {
 }
 
 #[tokio::test]
-async fn r03_list_discovers_all_53_via_bounded_pages() {
+async fn r03_list_discovers_all_54_via_bounded_pages() {
     let h = setup().await;
     // Page 1.
     let p1 = mcp_raw(
@@ -249,7 +250,7 @@ async fn r03_list_discovers_all_53_via_bounded_pages() {
     .await;
     let r1 = &p1["result"]["structuredContent"];
     assert_eq!(r1["count"], 20);
-    assert_eq!(r1["total"], 53);
+    assert_eq!(r1["total"], 54);
     assert_eq!(r1["hasMore"], true);
     let cursor = r1["nextCursor"].as_str().unwrap_or("").to_owned();
     assert!(!cursor.is_empty());
@@ -277,7 +278,7 @@ async fn r03_list_discovers_all_53_via_bounded_pages() {
     )
     .await;
     let r3 = &p3["result"]["structuredContent"];
-    assert_eq!(r3["count"], 13);
+    assert_eq!(r3["count"], 14);
     assert_eq!(r3["hasMore"], false);
     // Tampered / wrong-op / oversized tokens rejected.
     let bad = mcp_raw(

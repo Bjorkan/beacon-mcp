@@ -73,12 +73,12 @@ The gateway currently exposes **14 read-only MCP tools** (`beacon_capabilities`,
 `beacon_network_status`, `beacon_polling`, `beacon_history`,
 `beacon_analyze_network`, `beacon_analyze_link`, `beacon_routes`,
 `beacon_compare`, `beacon_packets`, `beacon_messages`, `beacon_explore`)
-covering the Beacon Server **2.3.0** tagged public REST GET API (53 public
+covering the Beacon Server **2.3.4** tagged public REST GET API (54 public
 operations, all still reachable), including node activity, polling
 assignments, poller claims, and node telemetry,
 node-originated observations, neighbors, observer telemetry and adverts,
 broker status, regional metadata, route evidence and additional statistics.
-This is gateway release **3.0.0**; the upstream Beacon pin stays **2.3.0**.
+This is gateway release **3.1.0**, pinned to Beacon Server **2.3.4**. Sensor telemetry supports channel-specific selection via `beacon_history` (e.g. `metric: "sensor.humidityPct"`, `sensorChannel: 2`). Polling distinguishes assigned, foreign and claimless local observers; MQTT source names are available via `beacon_explore` operation `broker.sources`. See [2.3.4 sync](docs/beacon-2.3.4-sync.md).
 The previous 55 tool names were removed in this major version — see
 [migration notes](docs/ai-first/15-release-migration.md) for the old→new
 mapping and client refresh steps.

@@ -161,9 +161,9 @@ async fn r01_baseline_counts_are_honest() {
         "corpus must hold exactly 119 seeds, got {}",
         scenarios.len()
     );
-    // 53-operation registry exists; R11 proves public-wire parity (AC3), the
+    // 54-operation registry exists; R11 proves public-wire parity (AC3), the
     // old direct-client reachability test was its honest predecessor.
-    assert_eq!(beacon_api::registry::REGISTRY.len(), 53);
+    assert_eq!(beacon_api::registry::REGISTRY.len(), 54);
     // Runner drives preselected tool/args, ignoring natural-language prompt:
     // static proof that the deterministic score is not a model selection score.
     let runner = include_str!("eval_regression.rs");

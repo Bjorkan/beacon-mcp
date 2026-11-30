@@ -22,10 +22,10 @@ persistent disk, database or external event storage; Events webhooks and
 replay/outbox are therefore out of scope. See the
 [non-implementation policy](docs/mcp-events-migration.md).
 
-Pinned upstream API/release: `v2.3.0` at
-`4c391b849ade3e35884315126d61a468d51b24a6` (annotated tag; GitHub Release
-published 2026-11-28). Gateway release: `3.0.0` (AI-first unified catalog;
-upstream pin unchanged). Vendored contract: `vendor/beacon-openapi.yaml`;
+Pinned upstream API/release: `v2.3.4` at
+`d67ab0c7a9d9b8e7c41375a41cc0a4fd0cbc23af` (annotated tag; GitHub Release
+published 2026-11-30). Gateway release: `3.1.0` (AI-first unified catalog;
+Beacon 2.3.4 synchronization). Vendored contract: `vendor/beacon-openapi.yaml`;
 docs commit `6660c56b2dbae965836556dbbf0f6c9fb1b06640`.
 
 **Before reviewing or changing API integration**, identify the latest
@@ -94,7 +94,7 @@ The gateway exposes exactly 14 MCP tools in fixed order
 `beacon_explore`), freezing discovery in
 `crates/beacon-workflows/src/unified-tool-definitions.json` (13) plus
 `explore-tool-definitions.json` (1); update them only with a reviewed
-contract change, not with a build-time download. All 53 public REST GET
+contract change, not with a build-time download. All 54 public REST GET
 operations remain reachable through the unified tools plus the validated
 `beacon_explore` operation keys; the old 55 tool names return clean
 `INVALID_ARGUMENT` with no alias. Lists default to 20 and reject limits
@@ -136,6 +136,7 @@ history uses bounded ranges and trusted readings by default. Account APIs, perso
 excluded from tools and the public upstream allowlist. Optional OAuth uses a fixed
 external introspection endpoint; it never sends credentials to public Beacon GETs.
 The frozen Swagger parity test checks supported query parameters.
+Beacon 2.3.4 adds `broker.sources` (original MQTT broker names from 30-day observer history, unpaged; local limit only). Packet `brokers` is MQTT provenance, not RF hops. Sensor channels are optional averages, no backfill; channel 1 board, 2+ added sensors. `sensor.<field>` or `sensors` with optional `sensorChannel` selects node telemetry; no missing-to-zero conversion. `foreign` provenance is independent of trust. Null server assignment or claim does not exclude external/claimless readings. Use actual claim slots.free (max default 8, ceiling 32). REST polled semantics unchanged; alerts use a distinct 36h threshold and remain out of scope. See docs/beacon-2.3.4-sync.md.
 Large server-side arrays without a cursor are truncated to the MCP limit
 with pagination.hasMore=false and an explicit truncated flag.
 
@@ -190,8 +191,8 @@ Do not buffer subscription SSE streams in public mode.
 
 ## Release
 
-Gateway `3.0.0` is the AI-first major: exactly one server type, endpoint,
-binary and image; 14 tools in fixed order; all 53 public reads preserved;
+Gateway `3.1.0` extends the AI-first major: exactly one server type, endpoint,
+binary and image; 14 tools in fixed order; all 54 public reads preserved;
 10 skills with tool-only fallback; no MCP Apps; no Tasks, Events,
 Sampling, Roots, webhooks, replay, local accounts, persistence or permanent legacy
 mode. Keep `Cargo.toml`, the Dockerfile OCI label, the upstream User-Agent

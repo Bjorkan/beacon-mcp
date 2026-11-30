@@ -217,6 +217,7 @@ definitions:
         enum:
         - gone_quiet
         - back_online
+        - telemetry_stopped
         - clock
         - battery_low
         - battery_falling
@@ -265,9 +266,9 @@ definitions:
         type: string
       polled:
         description: |-
-          Polled: the radio has a current source: a repeater is assigned to an observer that polls it, an observer has sent
-          status telemetry in the last day. Old readings alone do not count. It is what offers the telemetry kinds and the 3 and 6 hour
-          gone_quiet thresholds for a repeater (observers always have those).
+          Polled: the radio has a current source: a repeater is assigned to an observer that polls it or has a trusted
+          reading from the last 36 hours, an observer has sent status telemetry in the last day. Older readings alone do
+          not count. It is what offers the telemetry kinds.
         type: boolean
       publicKey:
         type: string
@@ -417,6 +418,12 @@ definitions:
           - packets
           - signal
           - errors
+          - humidity
+          - pressure
+          - gas
+          - power
+          - current
+          - sensorVoltage
           type: string
         type: array
       tiles:
@@ -448,8 +455,8 @@ definitions:
         type: string
       telemetryTiles:
         description: |-
-          TelemetryTiles is four distinct ids from battery, noise, uptime, airtime, temperature, packets, signal, errors.
-          Node pins only.
+          TelemetryTiles is four distinct ids from battery, noise, uptime, airtime, temperature, packets, signal, errors,
+          humidity, pressure, gas, power, current, sensorVoltage. Node pins only.
         items:
           type: string
         type: array
@@ -607,6 +614,11 @@ definitions:
     type: object
   github_com_MeshCore-Beacon_beacon-server_internal_api.CreateTelemetryRequest:
     properties:
+      acknowledgeForeign:
+        description: |-
+          AcknowledgeForeign says the user accepted that an observer this server does not manage already checks the
+          repeater, so the request adds a second poll. Needed only after a 409 foreign_poller.
+        type: boolean
       nodeId:
         example: 3f2b8c1e-6a52-4d0e-9b57-0d3d2b6a1c11
         type: string
@@ -812,6 +824,12 @@ definitions:
           when accounts is "local".
         example: false
         type: boolean
+      sensors:
+        description: |-
+          Sensors is true when node telemetry points carry sensors and telemetryTiles takes the sensor tiles (humidity,
+          pressure, gas, power, current, sensorVoltage). Always true on this version.
+        example: true
+        type: boolean
       telemetryRequests:
         example: false
         type: boolean
@@ -972,11 +990,20 @@ definitions:
         type: array
       id:
         type: string
+      isForeignPoller:
+        description: 'true if that claim is foreign: the observer polls but follows
+          another server, or none'
+        type: boolean
+      isLocalPoller:
+        description: true if the observer sent readings in the last day and no claim,
+          as the firmware's local mode does
+        type: boolean
       isObserver:
         description: true if this node is also a known observer
         type: boolean
       isPoller:
-        description: true if this node is an observer with a current polling claim
+        description: 'true if this node is an observer that polls: one with a claim,
+          this server''s own or foreign, or a local poller'
         type: boolean
       knownNeighborCount:
         type: integer
@@ -1205,6 +1232,11 @@ definitions:
     properties:
       claim:
         $ref: '#/definitions/github_com_MeshCore-Beacon_beacon-server_internal_api.NodePollerClaim'
+      foreignReadings24h:
+        description: |-
+          ForeignReadings24h is how many of those were stored as foreign: delivered without a claim of this server's
+          own behind them. An observer in local mode sends readings and no claim, so it has these and a null claim.
+        type: integer
       readings24h:
         description: readings it delivered in the last 24 h
         type: integer
@@ -1217,11 +1249,29 @@ definitions:
     properties:
       acceptsRequests:
         type: boolean
+      foreign:
+        description: |-
+          Foreign is true when this server does not manage the observer: it follows another server, or none. It is
+          then never a poller or standby here and its targets all have the role unassigned.
+        type: boolean
       live:
         type: boolean
+      pollHost:
+        description: PollHost is the server the observer says it follows, null when
+          its firmware does not say.
+        type: string
+      pollIntervalMinutes:
+        description: PollIntervalMinutes is how often the poller polls each target,
+          null when its firmware does not report it.
+        type: integer
       receivedAt:
         description: epoch ms
         type: integer
+      signed:
+        description: |-
+          Signed is true when the claim carried a signature by the observer's own key and it checked out: the claim
+          came from this observer and was not changed on the way.
+        type: boolean
       slots:
         $ref: '#/definitions/github_com_MeshCore-Beacon_beacon-server_internal_api.NodePollerSlots'
     type: object
@@ -1261,6 +1311,15 @@ definitions:
       latestReadingAt:
         description: newest reading this poller delivered, epoch ms
         type: integer
+      latestReadingRssi:
+        description: |-
+          LatestReadingRssi is how strongly the poller heard the repeater's reply for that reading, in dBm. Null when
+          there is no reading or its firmware does not report it.
+        type: integer
+      latestReadingSigned:
+        description: LatestReadingSigned is true when that reading carried the poller's
+          signature and it checked out.
+        type: boolean
       misses:
         type: integer
       name:
@@ -1285,6 +1344,13 @@ definitions:
     type: object
   github_com_MeshCore-Beacon_beacon-server_internal_api.NodePolling:
     properties:
+      foreign:
+        description: |-
+          Foreign lists the observers this server does not manage that check the node: a live claim names it, or
+          they delivered a reading of it in the last 24 hours. Empty unless polling.foreign_claims is check.
+        items:
+          $ref: '#/definitions/github_com_MeshCore-Beacon_beacon-server_internal_api.NodePollingForeign'
+        type: array
       latestReadingAt:
         description: newest trusted reading, epoch ms
         type: integer
@@ -1300,6 +1366,32 @@ definitions:
           $ref: '#/definitions/github_com_MeshCore-Beacon_beacon-server_internal_api.NodePollingObserver'
         type: array
     type: object
+  github_com_MeshCore-Beacon_beacon-server_internal_api.NodePollingForeign:
+    properties:
+      claimed:
+        description: Claimed is true when it has a live claim naming the node; false
+          when its claim is stale or does not name it.
+        type: boolean
+      latestReadingAt:
+        description: its newest reading of the node, epoch ms
+        type: integer
+      local:
+        description: Local is true when it has no stored claim at all and only sends
+          readings, as the firmware's local mode does.
+        type: boolean
+      name:
+        type: string
+      observerId:
+        type: string
+      pollHost:
+        description: PollHost is the server the observer says it follows, null when
+          it sends no claim or its firmware does not say.
+        type: string
+      signed:
+        description: Signed is true when its claim carried a signature that checked
+          out.
+        type: boolean
+    type: object
   github_com_MeshCore-Beacon_beacon-server_internal_api.NodePollingObserver:
     properties:
       name:
@@ -1308,6 +1400,51 @@ definitions:
         type: string
       rank:
         type: integer
+    type: object
+  github_com_MeshCore-Beacon_beacon-server_internal_api.NodeSensor:
+    properties:
+      channel:
+        example: 2
+        type: integer
+      currentA:
+        example: 0.122
+        type: number
+      distanceM:
+        type: number
+      gasOhms:
+        description: |-
+          GasOhms is a gas sensor's raw resistance. IAQ is its air quality index (0 to 500) when the firmware computes
+          one instead, with IAQAccuracy 0 to 3 (3 is calibrated); in a bucket the accuracy is the lowest seen.
+        example: 50000
+        type: number
+      humidityPct:
+        example: 45.5
+        type: number
+      iaq:
+        example: 50
+        type: number
+      iaqAccuracy:
+        example: 3
+        type: integer
+      luminosityLux:
+        type: number
+      percent:
+        type: number
+      powerW:
+        description: |-
+          PowerW is voltage times current when the channel carried both, which keeps the decimals the firmware's whole
+          watts lose.
+        example: 1.061
+        type: number
+      pressureHpa:
+        example: 1013.2
+        type: number
+      temperatureC:
+        example: 21.4
+        type: number
+      voltageV:
+        example: 8.7
+        type: number
     type: object
   github_com_MeshCore-Beacon_beacon-server_internal_api.NodeSummary:
     properties:
@@ -1321,11 +1458,20 @@ definitions:
         type: array
       id:
         type: string
+      isForeignPoller:
+        description: 'true if that claim is foreign: the observer polls but follows
+          another server, or none'
+        type: boolean
+      isLocalPoller:
+        description: true if the observer sent readings in the last day and no claim,
+          as the firmware's local mode does
+        type: boolean
       isObserver:
         description: true if this node is also a known observer
         type: boolean
       isPoller:
-        description: true if this node is an observer with a current polling claim
+        description: 'true if this node is an observer that polls: one with a claim,
+          this server''s own or foreign, or a local poller'
         type: boolean
       knownNeighborCount:
         type: integer
@@ -1374,6 +1520,15 @@ definitions:
     type: object
   github_com_MeshCore-Beacon_beacon-server_internal_api.NodeTelemetry:
     properties:
+      foreign:
+        description: |-
+          Foreign says how many of the readings behind the points came from observers this server does not manage:
+          none, some or all. It is none when there are no points.
+        enum:
+        - none
+        - some
+        - all
+        type: string
       interval:
         type: string
       points:
@@ -1419,6 +1574,13 @@ definitions:
         type: integer
       receiveErrors:
         type: integer
+      sensors:
+        description: |-
+          Sensors are the averages of each sensor channel over the bucket, ascending by channel. Omitted when no
+          reading in the bucket carried a sensor channel.
+        items:
+          $ref: '#/definitions/github_com_MeshCore-Beacon_beacon-server_internal_api.NodeSensor'
+        type: array
       t:
         description: epoch ms, bucket start
         type: integer
@@ -1779,6 +1941,13 @@ definitions:
     type: object
   github_com_MeshCore-Beacon_beacon-server_internal_api.Packet:
     properties:
+      brokers:
+        description: |-
+          Brokers are the MQTT brokers the packet arrived through, sorted by name. Empty for a packet stored before
+          the server recorded them. A broker reached after the first can take one presence flush to show.
+        items:
+          type: string
+        type: array
       channelHash:
         description: hex-encoded single byte; non-nil for group_text/group_data
         type: string
@@ -3022,6 +3191,9 @@ definitions:
     type: object
   github_com_MeshCore-Beacon_beacon-server_internal_api.UpdateTelemetryRequest:
     properties:
+      acknowledgeForeign:
+        description: AcknowledgeForeign is as on create, for enabled true.
+        type: boolean
       enabled:
         type: boolean
       password:
@@ -3105,6 +3277,11 @@ definitions:
           (422 kind_unavailable); omitted otherwise.
         type: string
     type: object
+  internal_api_handlers.BrokerSource:
+    properties:
+      name:
+        type: string
+    type: object
   internal_api_handlers.BrokerStatus:
     properties:
       connected:
@@ -3126,7 +3303,7 @@ info:
     name: AGPL-3-or-later
   termsOfService: https://github.com/MeshCore-Beacon/beacon-server
   title: MeshCore Beacon API
-  version: 2.3.0
+  version: 2.3.4
 paths:
   /admin/accounts:
     get:
@@ -4684,6 +4861,26 @@ paths:
       summary: List all MQTT brokers and their connection status
       tags:
       - Brokers
+  /brokers/sources:
+    get:
+      description: Broker names any observer was seen on in the last 30 days, by name.
+        Use them as the broker filter of the observer lists.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/internal_api_handlers.BrokerSource'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api_handlers.APIError'
+      summary: List the brokers observers were seen on
+      tags:
+      - Brokers
   /channels:
     get:
       parameters:
@@ -5880,7 +6077,7 @@ paths:
               $ref: '#/definitions/internal_api_handlers.APIError'
             type: object
         "409":
-          description: request_limit, already_requested or no_password_blocked
+          description: request_limit, already_requested, no_password_blocked or foreign_poller
           schema:
             additionalProperties:
               $ref: '#/definitions/internal_api_handlers.APIError'
@@ -6020,7 +6217,7 @@ paths:
               $ref: '#/definitions/internal_api_handlers.APIError'
             type: object
         "409":
-          description: no_password_blocked
+          description: no_password_blocked or foreign_poller
           schema:
             additionalProperties:
               $ref: '#/definitions/internal_api_handlers.APIError'
@@ -6232,7 +6429,8 @@ paths:
         in: query
         name: supportsMultibyteTraces
         type: boolean
-      - description: Filter by poller role (true/false); omit for no filter
+      - description: Filter by poller role, local pollers included (true/false); omit
+          for no filter
         in: query
         name: poller
         type: boolean
@@ -6453,7 +6651,10 @@ paths:
         claim with slot usage, the readings it delivered in the last 24 hours, and
         one row per repeater the claim names, assigned ones first by rank. An expired
         claim is still returned with live false while it is stored. claim is null
-        and targets is empty when the node has no claim or polling is off.'
+        when the node has no claim or polling is off; targets is then empty, unless
+        the observer sent readings without a claim in the last 24 hours (a local poller),
+        in which case it lists up to 32 repeaters those readings were for, newest
+        reading first, all unassigned.'
       parameters:
       - description: Node UUID
         in: path

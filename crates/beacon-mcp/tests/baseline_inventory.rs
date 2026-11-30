@@ -30,7 +30,7 @@ fn tool_files() -> Vec<(&'static str, usize)> {
         ("crates/beacon-workflows/src/core-tool-definitions.json", 9),
         (
             "crates/beacon-workflows/src/extra-tool-definitions.json",
-            30,
+            31,
         ),
         (
             "crates/beacon-workflows/src/packet-tool-definitions.json",
@@ -44,7 +44,7 @@ fn tool_files() -> Vec<(&'static str, usize)> {
 }
 
 #[test]
-fn frozen_tool_inventory_is_55_with_documented_split() {
+fn frozen_baseline_plus_new_internal_adapter() {
     let mut names = BTreeSet::new();
     let mut total = 0;
     for (file, expected) in tool_files() {
@@ -57,7 +57,9 @@ fn frozen_tool_inventory_is_55_with_documented_split() {
         }
         total += object.len();
     }
-    assert_eq!(total, 55);
+    assert_eq!(total, 56);
+    assert_eq!(names.len(), 56);
+    assert!(names.remove("beacon_list_broker_sources"));
     assert_eq!(names.len(), 55);
 
     let frozen = read_repo("tests/fixtures/tool-names.json");
@@ -152,7 +154,7 @@ fn resource_and_prompt_baseline_counts() {
 }
 
 #[test]
-fn operation_enum_covers_53_public_reads_plus_internal_ticket() {
+fn operation_enum_covers_54_public_reads_plus_internal_ticket() {
     let source = read_repo("crates/beacon-api/src/client.rs");
     // Count `Variant,` lines inside the Operation enum block.
     let enum_block = source
@@ -173,7 +175,7 @@ fn operation_enum_covers_53_public_reads_plus_internal_ticket() {
         })
         .map(|line| line.trim_end_matches(',').to_owned())
         .collect();
-    assert_eq!(variants.len(), 54, "54 Operation variants: {variants:?}");
+    assert_eq!(variants.len(), 55, "55 Operation variants: {variants:?}");
     assert!(variants.contains(&"WsTicket".to_owned()));
     assert!(variants.contains(&"NodePolling".to_owned()));
     assert!(variants.contains(&"NodePoller".to_owned()));

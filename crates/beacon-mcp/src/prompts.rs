@@ -158,7 +158,7 @@ pub fn get(request: &GetPromptRequestParams) -> Result<GetPromptResponse, McpErr
                 let _ = Uuid::parse_str(text).map_err(|_| ());
             }
             format!(
-                "{}Use beacon_node_status for {}do not infer offline from absence; report polling assignment vs live claim, trusted telemetry with missing marked missing, neighbor evidence, coverage, and next actions. No writes or persistence.",
+                "{}Use beacon_node_status for {}do not infer offline from absence; report managed assignment vs foreign/local polling and live claim, trusted telemetry with missing marked missing, neighbor evidence, coverage, and next actions. No writes or persistence.",
                 open,
                 selector_text("node", id)
             )
@@ -174,7 +174,7 @@ pub fn get(request: &GetPromptRequestParams) -> Result<GetPromptResponse, McpErr
         "investigate_polling" => {
             let id = argument(request, "id")?;
             format!(
-                "{}Use beacon_polling for {}distinguish assignment from live claim and requested flags; polled means a stored reading exists. No writes or persistence.",
+                "{}Use beacon_polling for {}distinguish server assignment from live/foreign claims and claimless local pollers; null assignment does not exclude readings. Report signed status, interval, slots and target RSSI separately from repeater RSSI. Foreign does not mean untrusted; polled means a stored reading exists. No writes or persistence.",
                 open,
                 selector_text("node", id)
             )
@@ -182,7 +182,7 @@ pub fn get(request: &GetPromptRequestParams) -> Result<GetPromptResponse, McpErr
         "analyze_battery" => {
             let id = argument(request, "id")?;
             format!(
-                "{}Use beacon_history for {}report batteryMv/temperatureC with missing marked missing (never zero), untrusted counts, counterSpanSecs rates, sparse buckets, and limitations. Never derive SOC or health scores. No writes or persistence.",
+                "{}Use beacon_history for {}report batteryMv/temperatureC and optional channel-specific sensors (use sensor.temperatureC to distinguish sensor from top-level temperature) with missing marked missing (never zero), untrusted counts, counterSpanSecs rates, sparse buckets, and limitations. Never derive SOC or health scores. No writes or persistence.",
                 open,
                 selector_text("node", id)
             )
