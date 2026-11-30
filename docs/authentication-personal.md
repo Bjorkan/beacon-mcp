@@ -55,3 +55,9 @@ Broker tests exercise real DCR and signed CIMD issued scoped tokens with the dur
 reject wrong scopes, refresh/native tokens, missing gateway credentials,
 user-ID injection, arbitrary operations and revocation. Gateway wire tests verify discovery and invocation scope isolation on the actual MCP router with a simulated broker. Live Beacon and ChatGPT
 scope negotiation and interoperability require controlled deployment validation.
+
+The delegated endpoint is rate-limited independently (240 attempts/minute,
+including invalid credentials, and eight concurrent account operations).
+The single fixed bucket is intentional for the single-replica broker behind
+a trusted proxy. It cannot be bypassed with forwarded IP headers. The gateway
+has its separate per-user request quota. Restart resets in-memory limits.
