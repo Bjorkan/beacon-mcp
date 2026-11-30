@@ -1228,8 +1228,10 @@ impl UnifiedTools {
         // separate neighbors read (node.get detail already carries neighbors).
         let want_activity = detail != "summary";
         let want_neighbors = detail != "summary";
-        let want_poller =
-            detail != "summary" || node.get("isPoller").and_then(Value::as_bool) == Some(true);
+        let want_poller = detail != "summary"
+            || ["isPoller", "isForeignPoller", "isLocalPoller"]
+                .iter()
+                .any(|flag| node.get(*flag).and_then(Value::as_bool) == Some(true));
         let id_c = id.clone();
         let activity_range_c = activity_range.clone();
         let telemetry_range_c = telemetry_range.clone();
@@ -1981,7 +1983,7 @@ impl UnifiedTools {
                 json!({"kind": "node", "id": id}),
                 json!(args),
                 Value::Object(data),
-                "assignment (polling) + claim/targets/slots (poller); assignment differs from live claim".to_owned(),
+                "assignment (polling) + claim/targets/slots (poller); foreign and claimless local pollers may deliver readings without assignment".to_owned(),
                 sources,
                 vec![],
                 warnings,
@@ -2066,7 +2068,7 @@ impl UnifiedTools {
                 ));
             }
             for key in [
-                "id", "name", "metric", "limit", "scope", "range", "interval",
+                "id", "name", "metric", "limit", "scope", "range", "interval", "sensorChannel",
             ] {
                 if args.get(key).is_some() {
                     return Err(invalid(format!(
@@ -2190,6 +2192,23 @@ impl UnifiedTools {
             .get("metric")
             .and_then(Value::as_str)
             .map(str::to_owned);
+        let sensor_field = metric.as_deref().and_then(beacon_domain::telemetry::sensor_metric);
+        let sensor_channel = match args.get("sensorChannel") {
+            Some(value) => Some(value.as_u64().filter(|n| *n > 0 && *n <= u32::MAX as u64)
+                .ok_or_else(|| invalid("sensorChannel must be a positive integer"))?),
+            None => None,
+        };
+        let sensor_projection = sensor_field.is_some()
+            || metric.as_deref() == Some("sensors")
+            || sensor_channel.is_some();
+        if sensor_projection && source != "nodeTelemetry" {
+            return Err(invalid("sensor selection requires nodeTelemetry"));
+        }
+        if sensor_channel.is_some() && metric.is_some() && sensor_field.is_none()
+            && metric.as_deref() != Some("sensors")
+        {
+            return Err(invalid("sensorChannel requires sensors or a sensor metric"));
+        }
         if let Some(m) = metric.as_deref() {
             // Corpus R-047/R-048 use `counts` for counter semantics
             // (readings + counterSpanSecs). Accepted as that alias.
@@ -2205,9 +2224,9 @@ impl UnifiedTools {
                 "readings",
                 "counts",
             ];
-            if !KNOWN.contains(&m) {
+            if !KNOWN.contains(&m) && sensor_field.is_none() && m != "sensors" {
                 return Err(invalid(format!(
-                    "unknown metric {m}; expected one of batteryMv/temperatureC/uptimeSeconds/lastRssiDb/lastSnrDb/noiseFloorDb/queueLength/heard/readings/counts"
+                    "unknown metric {m}; expected batteryMv/temperatureC/uptimeSeconds/lastRssiDb/lastSnrDb/noiseFloorDb/queueLength/heard/readings/counts or sensors/sensor.<field>"
                 )));
             }
             if source == "observerActivity" && m != "heard" {
@@ -2276,7 +2295,14 @@ impl UnifiedTools {
                 let mut coverage = "bucket_start labels; sparse missing not zero".to_owned();
                 // R15: apply metric selection + limit locally (upstream has no
                 // such args). Never silently ignore advertised params.
-                if let Some(m) = metric.as_deref()
+                if sensor_projection {
+                    if let Some(points) = data.get_mut("points").and_then(Value::as_array_mut) {
+                        for point in points {
+                            beacon_domain::telemetry::project_sensors(point, sensor_field, sensor_channel);
+                        }
+                    }
+                    coverage.push_str("; sensor channels projected locally; absent values remain missing");
+                } else if let Some(m) = metric.as_deref()
                     && let Some(points) = data.get_mut("points").and_then(Value::as_array_mut)
                 {
                     for point in points.iter_mut() {
@@ -2325,7 +2351,7 @@ impl UnifiedTools {
                     data,
                     coverage,
                     vec![op_label.to_owned()],
-                    vec!["rates use counterSpanSecs".to_owned()],
+                    vec!["rates use counterSpanSecs; readings count applies to entire bucket, not individual metrics or sensors; sensors have no pre-upgrade backfill".to_owned()],
                     vec![],
                     vec![],
                 );
