@@ -17,5 +17,9 @@ jobs:
       - run: node --version
       - working-directory: broker
         run: npm install --ignore-scripts --no-audit --no-fund
+      # Temporary draft-only step: capture the generated public dependency lock
+      # for committing it, then replace npm install with npm ci.
+      - working-directory: broker
+        run: node -e 'const b=require("fs").readFileSync("package-lock.json").toString("base64"); for(let i=0;i<b.length;i+=2000) console.log("LOCK_CHUNK:"+b.slice(i,i+2000))'
       - working-directory: broker
         run: npm test
