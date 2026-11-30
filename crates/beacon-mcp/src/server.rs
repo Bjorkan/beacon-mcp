@@ -1356,6 +1356,16 @@ pub fn router_with_live(
     client: BeaconClient,
     live: Option<Arc<Live>>,
 ) -> Router {
+    router_with_auth(shutdown, client, live, None)
+}
+
+pub fn router_with_auth(
+    shutdown: CancellationToken,
+    client: BeaconClient,
+    live: Option<Arc<Live>>,
+    auth: Option<Arc<crate::auth::Auth>>,
+) -> Router {
+    let live = if auth.is_some() { None } else { live };
     let mcp: StreamableHttpService<BeaconServer, LocalSessionManager> = StreamableHttpService::new(
         move || {
             Ok(BeaconServer {
@@ -1373,10 +1383,14 @@ pub fn router_with_live(
             // The public gateway already exposes arbitrary Host values behind a TLS proxy.
             .disable_allowed_hosts(),
     );
-    Router::new()
+    let router = Router::new().fallback_service(mcp);
+    let router = match auth {
+        Some(auth) => crate::auth::protect(router, auth),
+        None => router,
+    };
+    router
         .route("/healthz", get(health))
         .route("/readyz", get(health))
-        .fallback_service(mcp)
         .layer(middleware::from_fn(crate::request_logging::summarize))
 }
 

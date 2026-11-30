@@ -11,12 +11,13 @@ MCP client -> TLS proxy -> Beacon MCP Server (/) -> Beacon /api/v1 public GETs
                                                 -> Beacon /ws (optional listen)
 ```
 
-The MCP endpoint is public and unauthenticated. No database, persistent cache,
+The MCP endpoint is public and unauthenticated by default. Operators may explicitly
+opt in to external OAuth resource-server authentication; see [authentication](docs/authentication.md). No database, persistent cache,
 volume, replay queue, admin operation, writable endpoint or arbitrary HTTP
 proxy exists. Every request gets a fresh MCP handler. Resource notifications
 use one process-local WebSocket and broadcast bus per replica; listeners must
 stay on that replica, and updates may be lost. The gateway never advertises
-MCP Events. The project permanently forbids client authentication and
+MCP Events. The gateway forbids local account management and
 persistent disk, database or external event storage; Events webhooks and
 replay/outbox are therefore out of scope. See the
 [non-implementation policy](docs/mcp-events-migration.md).
@@ -131,8 +132,9 @@ support (see `docs/ai-first/13-subscriptions.md`).
 The internal ws-ticket operation is used automatically by subscriptions.
 Beacon 2.3 adds four public node polling/telemetry reads and a node poller
 filter. Latest telemetry is capped locally with an explicit truncation flag;
-history uses bounded ranges and trusted readings by default. Accounts, auth,
-personal alerts, Atlas, telemetry requests and admin routes remain excluded.
+history uses bounded ranges and trusted readings by default. Account APIs, personal alerts, Atlas, telemetry requests and admin routes remain
+excluded from tools and the public upstream allowlist. Optional OAuth uses a fixed
+external introspection endpoint; it never sends credentials to public Beacon GETs.
 The frozen Swagger parity test checks supported query parameters.
 Large server-side arrays without a cursor are truncated to the MCP limit
 with pagination.hasMore=false and an explicit truncated flag.
@@ -181,15 +183,17 @@ when using `compose.yaml`. The Dockerfile compiles for amd64, runs as
 UID/GID 1000 with no application writes, and contains no development tools.
 The Compose example drops capabilities, sets a read-only rootfs, no-new-
 privileges, bounded memory/CPU/PIDs, rotates logs and terminates gracefully.
-Terminate TLS and apply any client access policy at the reverse proxy; the
-gateway does not trust `X-Forwarded-*`. Do not buffer subscription SSE streams.
+Terminate TLS at the reverse proxy; the gateway does not trust `X-Forwarded-*`.
+OAuth mode requires the configured public Host, restricts Origin, and disables
+long-lived subscriptions pending authenticated stream lifecycle support.
+Do not buffer subscription SSE streams in public mode.
 
 ## Release
 
 Gateway `3.0.0` is the AI-first major: exactly one server type, endpoint,
 binary and image; 14 tools in fixed order; all 53 public reads preserved;
 10 skills with tool-only fallback; no MCP Apps; no Tasks, Events,
-Sampling, Roots, webhooks, replay, auth, persistence or permanent legacy
+Sampling, Roots, webhooks, replay, local accounts, persistence or permanent legacy
 mode. Keep `Cargo.toml`, the Dockerfile OCI label, the upstream User-Agent
 and `serverInfo.version` on the same version. Record releases in
 `CHANGELOG.md`; migration, canary/smoke and rollback live in

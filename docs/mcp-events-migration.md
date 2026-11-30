@@ -1,8 +1,8 @@
 # MCP Events: deliberately out of scope
 
-Beacon MCP is a read-only public gateway with **no application authentication**
-and **no persistence outside process RAM**. This is a hard project constraint,
-not a missing configuration option.
+Beacon MCP is a read-only gateway, public by default, with optional external
+OAuth authentication and **no persistence outside process RAM**. The optional
+resource-server mode does not change the Events non-implementation policy.
 
 MCP Events subscriptions, outgoing webhook registrations, callback secrets,
 durable event outboxes and polling/replay storage are **not supported and must
@@ -16,7 +16,7 @@ credential or event history is stored on disk or in another service.
 Updates can be lost during restarts or WebSocket disconnections; no delivery
 guarantee or replay is advertised.
 
-Beacon `nodeUpdate` and `observerStatus` remain enabled by default;
+In public mode, Beacon `nodeUpdate` and `observerStatus` remain enabled by default;
 `packetObservation` and `channelMessage` change hints are opt-in due
 to traffic volume. No Beacon Server change is required.
 
