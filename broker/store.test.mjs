@@ -45,3 +45,12 @@ test('aggregate byte budget spans models and releases on destroy', async () => {
   await a.destroy('one');
   await b.upsert('two', { data: '1234567890' });
 });
+
+test('expired records in other models release the aggregate budget', async () => {
+  let now = 100000;
+  const adapter = memoryAdapter({ now: () => now, maxBytes: 32 });
+  await adapter('Client').upsert('one', { data: '1234567890' }, 1);
+  now += 1000;
+  await adapter('Grant').upsert('two', { data: '1234567890' }, 60);
+  assert.equal(await adapter('Client').find('one'), undefined);
+});

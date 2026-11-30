@@ -4,6 +4,17 @@
 export function memoryAdapter({ now = Date.now, limits = {}, maxBytes = 32 * 1024 * 1024 } = {}) {
   const models = new Map();
   let usedBytes = 0;
+  const pruneAll = () => {
+    const current = now();
+    for (const records of models.values()) {
+      for (const [id, record] of records) {
+        if (record.expires <= current) {
+          usedBytes -= record.bytes;
+          records.delete(id);
+        }
+      }
+    }
+  };
   const defaults = {
     Client: 512, RegistrationAccessToken: 512, Session: 512,
     Interaction: 1024, Grant: 512, AccessToken: 2048,
@@ -40,7 +51,7 @@ export function memoryAdapter({ now = Date.now, limits = {}, maxBytes = 32 * 102
     };
     return {
       async upsert(id, payload, expiresIn) {
-        prune();
+        pruneAll();
         const bytes = Buffer.byteLength(JSON.stringify(payload));
         if (typeof id !== 'string' || id.length > 2048 || bytes > 65536) {
           throw new Error('OAuth storage input too large');
@@ -65,7 +76,12 @@ export function memoryAdapter({ now = Date.now, limits = {}, maxBytes = 32 * 102
         // exchange cannot consume a second time even after a prior find().
         const record = get(id);
         if (!record || record.payload.consumed !== undefined) throw new Error('OAuth token already consumed');
-        record.payload.consumed = Math.floor(now() / 1000);
+        const consumed = Math.floor(now() / 1000);
+        const bytes = Buffer.byteLength(JSON.stringify({ ...record.payload, consumed }));
+        if (usedBytes - record.bytes + bytes > maxBytes) throw new Error('OAuth storage byte capacity reached');
+        usedBytes += bytes - record.bytes;
+        record.bytes = bytes;
+        record.payload.consumed = consumed;
       },
       async destroy(id) { remove(id); },
       async revokeByGrantId(grantId) {
