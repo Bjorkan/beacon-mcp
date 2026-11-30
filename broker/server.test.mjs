@@ -63,12 +63,20 @@ test('broker publishes path-issuer OAuth discovery and requires a trusted Host',
   })).status, 403);
 });
 
-for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD personal']) test(mode + ': PKCE, consent, refresh across database restart and revocation through real provider', async t => {
-  let revoked = false, linked = 0, personalReads = 0;
-  const personal = mode.endsWith('personal');
+for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD personal', 'DCR write', 'CIMD write']) test(mode + ': PKCE, consent, refresh across database restart and revocation through real provider', async t => {
+  let revoked = false, linked = 0, personalReads = 0, mutations = [];
+  const writing = mode.endsWith('write');
+  const personal = writing || mode.endsWith('personal');
   const beacon = {
     async user(token, bearer) {
       return (bearer ? token === 'dedicated' && !revoked : token === 'browser') ? user : undefined;
+    },
+    async personalWrite(token, mutation) {
+      assert.equal(token, 'dedicated');
+      mutations.push(mutation);
+      if (mutation.path === '/me/atlas' && mutation.body.baseRevision !== 1)
+        return { status: 409, error: 'atlas_conflict' };
+      return { status: 200, data: { applied: true } };
     },
     async personalRead(token, operation) {
       assert.equal(token, 'dedicated');
@@ -88,7 +96,8 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
   const directory = await mkdtemp(join(tmpdir(), 'beacon-oauth-restart-'));
   const opts = { directory, key: randomBytes(32).toString('base64url'), issuer: cfg.issuer, resource: cfg.resource };
   const isCimd = mode.startsWith('CIMD');
-  const scope = personal ? 'beacon:read ' + (isCimd ? 'beacon:alerts:read' : 'beacon:atlas:read') : 'beacon:read';
+  const scope = personal ? 'beacon:read ' + (isCimd ? 'beacon:alerts:read' : 'beacon:atlas:read') +
+    (writing ? (isCimd ? ' beacon:alerts:write' : ' beacon:atlas:write') : '') : 'beacon:read';
   const operation = isCimd ? 'alerts' : 'atlas';
   const otherOperation = isCimd ? 'atlas' : 'alerts';
   const clientMetadata = 'https://client.example.org/client.json';
@@ -96,7 +105,7 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
   const redirectUri = 'https://client.example.org/callback';
   const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const publicJwk = { ...pair.publicKey.export({ format: 'jwk' }), kid: 'test-key', use: 'sig', alg: 'RS256' };
-  const effective = isCimd ? { ...cfg, personal, policy: { ...cfg.policy, mode: 'disabled', metadata: new Set([clientMetadata]), jwks: new Set([keysUrl]) } } : { ...cfg, personal };
+  const effective = isCimd ? { ...cfg, personal, personalWrite: personal, policy: { ...cfg.policy, mode: 'disabled', metadata: new Set([clientMetadata]), jwks: new Set([keysUrl]) } } : { ...cfg, personal, personalWrite: personal };
   const remote = async url => {
     if (url === keysUrl) return Response.json({ keys: [publicJwk] });
     assert.equal(url, clientMetadata);
@@ -170,6 +179,9 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
       if (personal && isConsent) {
         assert.match(reply.text, isCimd ? /Read your personal alert rules/ : /Read your personal Atlas/);
         assert.doesNotMatch(reply.text, isCimd ? /Read your personal Atlas/ : /Read your personal alert rules/);
+        const writeLabel = isCimd ? /Create, change or delete alert rules/ : /Change or remove your Atlas/;
+        if (writing) assert.match(reply.text, writeLabel);
+        else assert.doesNotMatch(reply.text, writeLabel);
       }
       reply = await browser(next, { method: 'POST', headers: {
         Origin: cfg.beaconOrigin, 'Content-Type': 'application/x-www-form-urlencoded',
@@ -231,6 +243,10 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
       ...(authorized ? { Authorization: 'Basic ' + Buffer.from(cfg.clientId + ':' + cfg.secret).toString('base64') } : {}) },
     body: JSON.stringify({ token, operation, ...extra }),
   });
+  const atlasArgs = { confirm: true, baseRevision: 1, range: '24h', pins: [] };
+  const alertArgs = { confirm: true, email: false };
+  const writeOperation = isCimd ? 'alert_channels' : 'atlas_replace';
+  const writeArgs = isCimd ? alertArgs : atlasArgs;
   if (personal) {
     assert.equal((await delegated(tokens.access_token, operation, {}, false)).status, 401);
     assert.equal((await delegated(tokens.access_token, otherOperation)).status, 403);
@@ -244,6 +260,30 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
     if (isCimd) assert.deepEqual(result.json().data.targets, []);
     else assert.equal(result.json().data.revision, 1);
     assert.equal(personalReads, 1);
+    const mutate = (op, args, token = tokens.access_token) => delegated(token, op, { arguments: args });
+    assert.equal((await mutate(writeOperation, { ...writeArgs, confirm: false })).status, 400);
+    assert.equal((await mutate(writeOperation, { ...writeArgs, userId: user })).status, 400);
+    assert.equal((await mutate(writeOperation, writeArgs, tokens.refresh_token)).status, 401);
+    assert.equal((await mutate(isCimd ? 'atlas_replace' : 'alert_channels', isCimd ? atlasArgs : alertArgs)).status, 403);
+    assert.equal(mutations.length, 0);
+    const updated = await mutate(writeOperation, writeArgs);
+    assert.equal(updated.status, writing ? 200 : 403);
+    if (writing) {
+      assert.equal(updated.json().data.applied, true);
+      assert.equal(mutations.length, 1);
+      if (isCimd) {
+        const rule = { confirm:true, target:{kind:'node',publicKey:'a'.repeat(64)},kind:'battery_low',threshold:3500,enabled:true };
+        assert.equal((await mutate('alert_upsert', {...rule,threshold:3})).status, 400);
+        assert.equal((await mutate('alert_upsert', rule)).status, 200);
+        assert.equal((await mutate('alert_delete', {confirm:true,id:user})).status, 200);
+        assert.equal(mutations.length, 3);
+      } else {
+        const conflict = await mutate('atlas_replace', {...atlasArgs,baseRevision:0});
+        assert.equal(conflict.status,409);
+        assert.equal(conflict.json().error,'atlas_conflict');
+        assert.equal(mutations.length,2);
+      }
+    } else assert.equal(mutations.length, 0);
   } else {
     assert.equal((await delegated(tokens.access_token, 'atlas')).status, 404);
   }
@@ -270,6 +310,9 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
   assert.equal((await introspect(rotated.access_token)).json().active, false);
   if (personal) {
     assert.equal((await delegated(rotated.access_token, operation)).status, 401);
+    const before = mutations.length;
+    assert.equal((await delegated(rotated.access_token, writeOperation, { arguments: writeArgs })).status, 401);
+    assert.equal(mutations.length,before);
     assert.equal(personalReads, 1);
   }
   const blocked = await form(metadata.token_endpoint, { grant_type: 'refresh_token',

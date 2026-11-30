@@ -1179,6 +1179,8 @@ mod tests {
                                 json!("beacon:read beacon:atlas:read")
                             } else if body.contains("token=alerts&") {
                                 json!("beacon:read beacon:alerts:read")
+                            } else if body.contains("token=writer&") {
+                                json!("beacon:read beacon:atlas:read beacon:atlas:write")
                             } else {
                                 json!("beacon:read")
                             };
@@ -1191,7 +1193,6 @@ mod tests {
                             let reads = upstream_reads.clone();
                             async move {
                                 assert!(headers.get(AUTHORIZATION).is_some());
-                                assert_eq!(body.as_object().unwrap().len(), 2);
                                 reads.fetch_add(1, Ordering::SeqCst);
                                 match (body["token"].as_str(), body["operation"].as_str()) {
                                     (Some("atlas"), Some("atlas")) => {
@@ -1199,6 +1200,11 @@ mod tests {
                                     }
                                     (Some("alerts"), Some("alerts")) => {
                                         Json(json!({"data":{"targets":[]}}))
+                                    }
+                                    (Some("writer"), Some("atlas_replace")) => {
+                                        assert_eq!(body["arguments"]["confirm"], true);
+                                        assert_eq!(body["arguments"]["baseRevision"], 7);
+                                        Json(json!({"data":{"applied":true}}))
                                     }
                                     _ => panic!("unexpected delegated operation"),
                                 }
@@ -1212,13 +1218,14 @@ mod tests {
         let mut values = config();
         values.insert("MCP_OAUTH_ISSUER", "https://auth.example.org/mcp-auth");
         values.insert("MCP_OAUTH_PERSONAL_ENABLED", "true");
+        values.insert("MCP_OAUTH_PERSONAL_WRITE_ENABLED", "true");
         let mut auth = parse(&values).unwrap().unwrap();
         let settings = Arc::get_mut(&mut auth).unwrap();
         settings.introspection = format!("http://{addr}/introspect").parse().unwrap();
         settings.personal = Some(format!("http://{addr}/delegated").parse().unwrap());
         assert_eq!(
             auth.metadata()["scopes_supported"],
-            json!([SCOPE, ATLAS_SCOPE, ALERTS_SCOPE])
+            json!([SCOPE, ATLAS_SCOPE, ALERTS_SCOPE, ATLAS_WRITE_SCOPE, ALERTS_WRITE_SCOPE])
         );
         let shutdown = tokio_util::sync::CancellationToken::new();
         let client = beacon_api::client::BeaconClient::new(
@@ -1289,7 +1296,21 @@ mod tests {
             .unwrap();
             assert_eq!(injection["result"]["isError"], true, "{injection}");
         }
-        assert_eq!(reads.load(Ordering::SeqCst), 2);
+        let list: Value = rpc("writer", "tools/list", json!({})).send().await.unwrap().json().await.unwrap();
+        let tools = list["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 16);
+        assert!(tools.iter().any(|tool| tool["name"] == "beacon_atlas_replace" && tool["annotations"]["destructiveHint"] == true));
+        let args = json!({"confirm":true,"baseRevision":7,"range":"24h","pins":[]});
+        for (token, tool, args, allowed) in [
+            ("atlas", "beacon_atlas_replace", args.clone(), false),
+            ("writer", "beacon_alert_channels", json!({"confirm":true,"push":false}), false),
+            ("writer", "beacon_atlas_replace", json!({"confirm":false,"baseRevision":7,"range":"24h","pins":[]}), false),
+            ("writer", "beacon_atlas_replace", args, true),
+        ] {
+            let response: Value = rpc(token, "tools/call", json!({"name":tool,"arguments":args})).send().await.unwrap().json().await.unwrap();
+            assert_eq!(response["result"]["isError"], !allowed, "{response}");
+        }
+        assert_eq!(reads.load(Ordering::SeqCst), 3);
         shutdown.cancel();
         task.abort();
         mock.abort();

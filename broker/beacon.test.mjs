@@ -89,3 +89,23 @@ test('personal reads use only the fixed account routes and project pinned fields
   await assert.rejects(beacon.personalRead('dedicated', '../me'), /Invalid personal operation/);
   assert.deepEqual(calls, ['/api/v1/me/atlas', '/api/v1/me/alerts']);
 });
+
+test('personal mutations use only pinned methods and paths and do not retry', async () => {
+  const calls = [];
+  const beacon = new Beacon(origin, async (url, opts) => {
+    calls.push([new URL(url).pathname, opts.method]);
+    assert.equal(opts.headers.Authorization, 'Bearer dedicated');
+    assert.equal(opts.headers.Cookie, undefined);
+    assert.equal(opts.redirect,'error');
+    if (url.endsWith('/me/atlas')) return new Response(null,{status:409});
+    if (url.endsWith('/me/alerts/channels')) throw new Error('test outage');
+    return new Response(null,{status:204});
+  });
+  assert.equal((await beacon.personalWrite('dedicated',{method:'PUT',path:'/me/atlas',body:{}})).error,'atlas_conflict');
+  assert.equal((await beacon.personalWrite('dedicated',{method:'PUT',path:'/me/alerts/channels',body:{email:false}})).error,'write_outcome_unknown');
+  assert.equal((await beacon.personalWrite('dedicated',{method:'DELETE',path:'/me/alerts/rules/'+user})).data.applied,true);
+  await assert.rejects(beacon.personalWrite('dedicated',{method:'DELETE',path:'/me/devices'}),/Invalid personal operation/);
+  assert.deepEqual(calls, [
+    ['/api/v1/me/atlas','PUT'], ['/api/v1/me/alerts/channels','PUT'], ['/api/v1/me/alerts/rules/'+user,'DELETE'],
+  ]);
+});
