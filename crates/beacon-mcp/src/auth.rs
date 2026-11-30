@@ -612,7 +612,9 @@ async fn require_auth(State(auth): State<Arc<Auth>>, mut request: Request, next:
                 let (mut parts, body) = response.into_parts();
                 parts.headers.remove(CONTENT_LENGTH);
                 // Advisory for nginx; operators must also disable proxy buffering.
-                parts.headers.insert("x-accel-buffering", HeaderValue::from_static("no"));
+                parts
+                    .headers
+                    .insert("x-accel-buffering", HeaderValue::from_static("no"));
                 let lease = StreamLease::new(permit, token, expires, checked_at, body);
                 response = Response::from_parts(
                     parts,
@@ -756,10 +758,16 @@ mod tests {
             "valid".into(),
             expires,
             tokio::time::Instant::now(),
-            Body::from_stream(futures_util::stream::pending::<Result<bytes::Bytes, axum::Error>>()),
+            Body::from_stream(futures_util::stream::pending::<
+                Result<bytes::Bytes, axum::Error>,
+            >()),
         );
-        assert!(tokio::time::timeout(Duration::from_secs(2), idle.next())
-            .await.unwrap().is_none());
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), idle.next())
+                .await
+                .unwrap()
+                .is_none()
+        );
         assert!(auth.streams.lock().unwrap().is_empty());
     }
 
@@ -917,25 +925,29 @@ mod tests {
         let overflow = listen(Some("valid")).send().await.unwrap();
         assert_eq!(overflow.status(), 429);
         assert_eq!(overflow.headers()["retry-after"], "60");
-        let listed = http.post(&root)
+        let listed = http
+            .post(&root)
             .header(HOST, "mcp.example.org")
             .header("Accept", "application/json, text/event-stream")
             .header("MCP-Protocol-Version", "2024-11-05")
             .bearer_auth("valid")
             .json(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}))
-            .send().await.unwrap();
+            .send()
+            .await
+            .unwrap();
         assert_eq!(listed.status(), 200);
         let payload: Value = listed.json().await.unwrap();
         assert_eq!(payload["result"]["tools"].as_array().unwrap().len(), 14);
         drop(first);
         drop(second);
         tokio::time::timeout(Duration::from_secs(3), async {
-            while live.permits.available_permits() != 4
-                || !auth.streams.lock().unwrap().is_empty()
+            while live.permits.available_permits() != 4 || !auth.streams.lock().unwrap().is_empty()
             {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
-        }).await.unwrap();
+        })
+        .await
+        .unwrap();
         let reconnected = listen(Some("valid")).send().await.unwrap();
         assert_eq!(reconnected.status(), 200);
         drop(reconnected);
@@ -1028,7 +1040,12 @@ mod tests {
         // Supplying a live bridge must not accidentally enable OAuth streams
         // when the explicit Phase 2 opt-in is absent.
         let live = crate::subscriptions::Live::new(1, Duration::ZERO, shutdown.clone());
-        let app = crate::server::router_with_auth(shutdown.clone(), client, Some(live.clone()), Some(auth));
+        let app = crate::server::router_with_auth(
+            shutdown.clone(),
+            client,
+            Some(live.clone()),
+            Some(auth),
+        );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let root = format!("http://{}", listener.local_addr().unwrap());
         let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -1092,20 +1109,28 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(stream.status(), 405);
-        let disabled = http.post(format!("{root}/"))
+        let disabled = http
+            .post(format!("{root}/"))
             .header(HOST, "mcp.example.org")
             .header("Accept", "application/json, text/event-stream")
             .header("MCP-Protocol-Version", "2026-07-28")
             .header("Mcp-Method", "subscriptions/listen")
             .bearer_auth("valid")
-            .json(&json!({"jsonrpc":"2.0","id":3,"method":"subscriptions/listen","params":{
-                "notifications":{"resourceSubscriptions":[format!("beacon://nodes/{USER}")]},
-                "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",
-                "io.modelcontextprotocol/clientInfo":{"name":"oauth-test","version":"1"},
-                "io.modelcontextprotocol/clientCapabilities":{}}
-            }}))
-            .send().await.unwrap();
-        let disabled = tokio::time::timeout(Duration::from_secs(2), disabled.text()).await.unwrap().unwrap();
+            .json(
+                &json!({"jsonrpc":"2.0","id":3,"method":"subscriptions/listen","params":{
+                    "notifications":{"resourceSubscriptions":[format!("beacon://nodes/{USER}")]},
+                    "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",
+                    "io.modelcontextprotocol/clientInfo":{"name":"oauth-test","version":"1"},
+                    "io.modelcontextprotocol/clientCapabilities":{}}
+                }}),
+            )
+            .send()
+            .await
+            .unwrap();
+        let disabled = tokio::time::timeout(Duration::from_secs(2), disabled.text())
+            .await
+            .unwrap()
+            .unwrap();
         assert!(!disabled.contains("notifications/subscriptions/acknowledged"));
         assert_eq!(live.permits.available_permits(), 1);
         assert_eq!(
