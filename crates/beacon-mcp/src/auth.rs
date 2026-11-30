@@ -631,11 +631,12 @@ async fn require_auth(State(auth): State<Arc<Auth>>, mut request: Request, next:
             // representation omits credentials. Only the dedicated tool handler
             // consumes it, never public REST or subscription code.
             if auth.personal.is_some() {
-                request.extensions_mut().insert(PersonalContext {
+                let personal = PersonalContext {
                     auth: auth.clone(),
                     token: token.to_owned(),
                     scopes,
-                });
+                };
+                request.extensions_mut().insert(personal);
             }
             request.headers_mut().remove(AUTHORIZATION);
             request.extensions_mut().insert(user);
