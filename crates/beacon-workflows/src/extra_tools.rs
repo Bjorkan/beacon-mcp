@@ -5,8 +5,9 @@ use beacon_api::client::{BeaconClient, ErrorCode, GatewayError, Operation};
 use rmcp::model::{JsonObject, Tool};
 use serde_json::{Value, json};
 
-const NAMES: [&str; 30] = [
+const NAMES: [&str; 31] = [
     "beacon_list_brokers",
+    "beacon_list_broker_sources",
     "beacon_get_channel",
     "beacon_get_iata",
     "beacon_get_iata_border",
@@ -59,6 +60,7 @@ fn operation(name: &str) -> Option<(Operation, Shape)> {
     use Shape::*;
     Some(match name {
         "beacon_list_brokers" => (Brokers, Array),
+        "beacon_list_broker_sources" => (BrokerSources, Array),
         "beacon_get_channel" => (ChannelDetail, Object),
         "beacon_get_iata" => (IataDetail, Object),
         "beacon_get_iata_border" => (IataBorder, Object),
@@ -326,6 +328,7 @@ impl ExtraTools {
             && !matches!(
                 op,
                 Operation::Brokers
+                    | Operation::BrokerSources
                     | Operation::NodeNeighbors
                     | Operation::NodeLatestTelemetry
                     | Operation::NodeTypes

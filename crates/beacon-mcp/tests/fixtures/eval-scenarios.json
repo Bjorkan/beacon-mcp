@@ -1939,7 +1939,7 @@
     "args": {},
     "expect": {
       "contains": [
-        "beacon://docs/v1/overview",
+        "beacon://docs/v2/overview",
         "beacon-docs-overview"
       ],
       "absent": [

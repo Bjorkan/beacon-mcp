@@ -4,6 +4,15 @@ All notable changes to the Beacon MCP Server gateway. Upstream Beacon Server
 pins are recorded separately (`vendor/UPSTREAM.md`); gateway releases below
 track the gateway's own MCP contract.
 
+## [3.1.0] — Beacon Server 2.3.4 synchronization
+
+- Pin the latest published server release `v2.3.4` at `d67ab0c7a9d9b8e7c41375a41cc0a4fd0cbc23af`; vendor exact Swagger.
+- 54 public GET operations (new `broker.sources`), same 14-tool catalog and 10 Skills.
+- Per-channel sensor metric/ID filtering in `beacon_history`; preserve channel identity, missing values, IAQ accuracy and upstream-derived power. No backfill or fabricated measurements.
+- Distinguish managed assignment, foreign claims, claimless local pollers, signing and read provenance. Preserve all new polling/packet DTO fields.
+- Expose tri-state sensor support from live `/info`; update embedded skills, prompts and versioned docs (v1 retained, v2 advertised).
+- No auth, writes, Apps or model-provider evaluation. Existing deterministic regression and security gates preserved.
+
 ## [3.0.0] — AI-first unified release
 
 Breaking major version. The 55-tool surface is replaced by exactly 14 tools

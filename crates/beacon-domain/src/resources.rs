@@ -40,6 +40,7 @@ pub fn parse_uri(uri: &str) -> Option<(&'static str, String)> {
     .or_else(|| match (kind, id_part, sub) {
         ("server", "capabilities", None) => Some(("server/capabilities", "server".to_owned())),
         ("docs", "v1", Some(name)) => Some(("docs", validate_doc_name(name)?.to_owned())),
+        ("docs", "v2", Some(name)) => Some(("docs/v2", validate_doc_name(name)?.to_owned())),
         _ => None,
     })
 }
@@ -164,6 +165,7 @@ mod tests {
             ),
             ("beacon://docs/v1/overview", "docs", "overview"),
             ("beacon://docs/v1/tools", "docs", "tools"),
+            ("beacon://docs/v2/overview", "docs/v2", "overview"),
         ] {
             assert_eq!(parse_uri(uri), Some((kind, id.to_owned())), "{uri}");
         }
@@ -189,7 +191,7 @@ mod tests {
             "beacon://nodes/123e4567-e89b-42d3-a456-426614174000/admin",
             "beacon://server/capabilities/extra",
             "beacon://docs/v1/unknown",
-            "beacon://docs/v2/overview",
+            "beacon://docs/v3/overview",
             "beacon://iatas/ARN/extra",
         ] {
             assert!(parse_uri(uri).is_none(), "{uri}");

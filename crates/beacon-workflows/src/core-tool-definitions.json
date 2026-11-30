@@ -1858,7 +1858,7 @@
         },
         "poller": {
           "type": "boolean",
-          "description": "Filter by stored polling claim: true includes pollers, false excludes them."
+          "description": "Filter by upstream isPoller (managed or foreign claim, or claimless local polling on Beacon 2.3.4); this does not prove a live claim or assignment."
         }
       },
       "type": "object"
@@ -2128,7 +2128,8 @@
         "broker": {
           "maxLength": 128,
           "minLength": 1,
-          "type": "string"
+          "type": "string",
+          "description": "Original MQTT source name seen in the last 30 days on Beacon 2.3.4; list names via broker.sources. Not a radio hop."
         },
         "cursor": {
           "maximum": 9007199254740991,

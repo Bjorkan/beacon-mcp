@@ -69,7 +69,7 @@ fn definitions() -> Vec<SkillDef> {
         ),
         (
             "meshcore-beacon-expert",
-            "Expert gateway over all 53 public reads."
+            "Expert gateway over all 54 public reads."
         )
     )
 }

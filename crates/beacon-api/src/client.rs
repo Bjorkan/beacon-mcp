@@ -52,6 +52,7 @@ pub enum Operation {
     Series,
     ObserverComparison,
     Brokers,
+    BrokerSources,
     ChannelDetail,
     IataDetail,
     IataBorder,
@@ -112,6 +113,7 @@ impl Operation {
             Series => ("stats/series", ""),
             ObserverComparison => ("stats/observer-comparison", ""),
             Brokers => ("brokers", ""),
+            BrokerSources => ("brokers/sources", ""),
             ChannelDetail => ("channels", "number"),
             IataDetail => ("iatas", "iata"),
             IataBorder => ("iatas", "iata/border"),
@@ -413,7 +415,10 @@ impl BeaconClient {
                     } else {
                         self.timeout
                     })
-                    .header(reqwest::header::USER_AGENT, "beacon-mcp/3.0.0")
+                    .header(
+                        reqwest::header::USER_AGENT,
+                        concat!("beacon-mcp/", env!("CARGO_PKG_VERSION")),
+                    )
                     .send(),
             )
             .await
@@ -517,6 +522,7 @@ impl BeaconClient {
                     | Operation::CrossRoutes
                     | Operation::TopAdvertisers
                     | Operation::Brokers
+                    | Operation::BrokerSources
                     | Operation::MessagesBackfill
                     | Operation::NodeNeighbors
                     | Operation::PacketsBackfill
@@ -555,7 +561,10 @@ impl BeaconClient {
                     } else {
                         self.timeout
                     })
-                    .header(reqwest::header::USER_AGENT, "beacon-mcp/3.0.0")
+                    .header(
+                        reqwest::header::USER_AGENT,
+                        concat!("beacon-mcp/", env!("CARGO_PKG_VERSION")),
+                    )
                     .send(),
             )
             .await

@@ -1,7 +1,7 @@
 {
   "beacon_capabilities": {
     "name": "beacon_capabilities",
-    "description": "Server features, compatibility, and limits. Reports the fixed 14-tool catalog, protocol revisions, default/max limits, retention windows, and read-only allowlist. No upstream writes; stateless.",
+    "description": "Server features, compatibility, and limits. Reports the fixed 14-tool catalog, protocol revisions, default/max limits, retention windows, and read-only allowlist. No upstream writes; stateless. Check live server.features.sensors; absent is unknown on older versions.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -365,7 +365,7 @@
   },
   "beacon_node_status": {
     "name": "beacon_node_status",
-    "description": "Role-aware node health in one MCP call: identity, advert, originated activity, neighbor evidence, polling assignment vs live claim, trusted telemetry (missing is null), and poller targets where applicable. Battery and uptime without unrelated packet bodies. Sparse means missing; no live-reachability inference.",
+    "description": "Role-aware node health in one MCP call: identity, advert, originated activity, neighbor evidence, polling assignment vs live claim, trusted telemetry (missing is null), and poller targets where applicable. Battery and uptime without unrelated packet bodies. Sparse means missing; no live-reachability inference. Distinguish managed assignment, foreign claims, claimless local polling and independent trusted readings. Optional sensor channels and packet broker names are upstream evidence.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -907,7 +907,7 @@
   },
   "beacon_polling": {
     "name": "beacon_polling",
-    "description": "Polling assignments and live claims/targets/slots by node UUID or exact name (optional IATA for name resolution). With neither selector, list observer directory. Entity-specific reads reject directory filters and limit. Assigned poller differs from live claim; polled means a stored reading exists; latestReadingAt is the newest trusted reading.",
+    "description": "Polling assignments and live claims/targets/slots by node UUID or exact name (optional IATA for name resolution). With neither selector, list observer directory. Entity-specific reads reject directory filters and limit. Assigned poller differs from live claim; polled means a stored reading exists; latestReadingAt is the newest trusted reading. Beacon 2.3.4 separates server assignments from foreign observers and claimless local polling; null poller/claim does not mean no readings. Foreign status is not a trust verdict.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -1096,7 +1096,7 @@
   },
   "beacon_history": {
     "name": "beacon_history",
-    "description": "Historical data by UUID or exact name (optional IATA for name resolution); source selects node or observer. Trailing range for entity history; observerActivity additionally accepts until; series requires since and until. Unsupported time filters are rejected. Sparse buckets are missing, not zero; rates use counterSpanSecs.",
+    "description": "Historical data by UUID or exact name (optional IATA for name resolution); source selects node or observer. Trailing range for entity history; observerActivity additionally accepts until; series requires since and until. Unsupported time filters are rejected. Sparse buckets are missing, not zero; rates use counterSpanSecs. Beacon 2.3.4: nodeTelemetry points contain optional sensors by channel; metric=sensors, sensor.<field> (e.g. sensor.temperatureC), or unambiguous aliases (humidityPct, pressureHpa, gasOhms, iaq, iaqAccuracy, voltageV, currentA, powerW, distanceM, percent, luminosityLux). Optional sensorChannel selects one channel. Top-level temperatureC remains board telemetry. Sensor fields are missing when not recorded, with no backfill.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -1125,7 +1125,8 @@
         },
         "metric": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 64,
+          "description": "Select one top-level metric, sensors (all sensor fields), sensor.<field>, or a non-temperature sensor alias. Sensor selection only for nodeTelemetry."
         },
         "range": {
           "type": "string",
@@ -1190,6 +1191,12 @@
           "minLength": 1,
           "maxLength": 128,
           "description": "Exact entity name (mutually exclusive with id); optional iata restricts name resolution."
+        },
+        "sensorChannel": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "Select sensor channel in nodeTelemetry only; use alone or with a sensor metric. Channel 1 is board; 2+ added sensors. Names are not reported."
         }
       },
       "required": []
@@ -2046,7 +2053,7 @@
   },
   "beacon_packets": {
     "name": "beacon_packets",
-    "description": "Packet search, full details, node observations, and ID-ordered backfill. Server timestamps differ from observer-reported heardAt; prefer opaque pageCursor across millisecond ties.",
+    "description": "Packet search, full details, node observations, and ID-ordered backfill. Server timestamps differ from observer-reported heardAt; prefer opaque pageCursor across millisecond ties. Packet detail brokers are MQTT arrival sources, not radio hops. Use beacon_explore broker.sources for original broker names.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
