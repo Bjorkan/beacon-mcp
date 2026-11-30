@@ -103,3 +103,36 @@ async fn conditional_mode_args_still_enforced() {
     token.cancel();
     task.abort();
 }
+
+#[tokio::test]
+async fn network_and_explore_reject_irrelevant_selectors() {
+    let (root, token, task) = app().await;
+    for args in [
+        json!({}),
+        json!({"scope": "public"}),
+        json!({"iatas": []}),
+        json!({"iata": "ARN", "regionId": 1}),
+    ] {
+        let result = call_tool(&root, "beacon_network_status", args).await;
+        assert_eq!(result["isError"], true, "{result}");
+    }
+    for args in [
+        json!({"mode": "list", "operation": "server.info"}),
+        json!({"mode": "describe", "operation": "server.info", "args": {}}),
+        json!({"mode": "execute", "operation": "server.info"}),
+        json!({"mode": "execute", "operation": "server.info", "args": {}, "category": "node"}),
+        json!({"mode": "execute", "operation": "server.info", "args": {"continuation": "a"}, "continuation": "b"}),
+    ] {
+        let result = call_tool(&root, "beacon_explore", args).await;
+        assert_eq!(result["isError"], true, "{result}");
+    }
+    let describe = call_tool(
+        &root,
+        "beacon_explore",
+        json!({"mode": "describe", "operation": "server.info"}),
+    )
+    .await;
+    assert_eq!(describe["isError"], false);
+    token.cancel();
+    task.abort();
+}

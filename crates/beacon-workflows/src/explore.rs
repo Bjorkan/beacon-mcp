@@ -634,10 +634,19 @@ impl ExploreTools {
                     .get("operation")
                     .and_then(Value::as_str)
                     .ok_or_else(|| invalid("operation is required"))?;
-                let operation_args = args
+                let mut operation_args = args
                     .get("args")
                     .cloned()
                     .unwrap_or(Value::Object(Default::default()));
+                if let Some(continuation) = args.get("continuation") {
+                    let object = operation_args
+                        .as_object_mut()
+                        .ok_or_else(|| invalid("invalid arguments"))?;
+                    if object.contains_key("continuation") {
+                        return Err(invalid("provide continuation only once"));
+                    }
+                    object.insert("continuation".to_owned(), continuation.clone());
+                }
                 execute(&self.client, operation, operation_args).await
             }
             _ => Err(invalid("unknown mode")),

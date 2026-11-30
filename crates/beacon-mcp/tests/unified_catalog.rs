@@ -20,7 +20,12 @@ async fn mock_backend() -> (BeaconClient, tokio::task::JoinHandle<()>) {
         let path = request.uri().path().to_owned();
         let data = match path.as_str() {
             "/api/v1/info" => json!({"serverVersion": "2.3.0"}),
-            p if p == format!("/api/v1/nodes/{AB6B}") => json!({"id": AB6B, "name": "AB6B"}),
+            p if p == format!("/api/v1/nodes/{AB6B}") => json!({
+                "id": AB6B, "name": "AB6B",
+                "meshmapper": {"site": {"antenna": "example"}},
+                "metadata": {"example": true},
+                "neighbors": [{"id": AB6B, "name": "Neighbor", "publicKey": "aabb", "snr": 0.0}]
+            }),
             p if p == format!("/api/v1/nodes/{AB6B}/polling") => {
                 json!({"poller": null, "standbys": [], "latestReadingAt": "2026-10-01T00:00:00Z"})
             }
@@ -206,6 +211,61 @@ async fn invalid_inputs_and_unsupported_versions_rejected() {
     )
     .await;
     assert_eq!(bad_retention["isError"], true);
+    token.cancel();
+    for task in tasks {
+        task.abort();
+    }
+}
+
+#[tokio::test]
+async fn compact_projection_and_next_calls_are_additive() {
+    let (client, root, token, tasks) = setup().await;
+    let normal = call(&client, &root, "beacon_node_status", json!({"id": AB6B})).await;
+    let compact = call(
+        &client,
+        &root,
+        "beacon_node_status",
+        json!({"id": AB6B, "compact": true}),
+    )
+    .await;
+    assert_eq!(normal["isError"], false);
+    assert_eq!(compact["isError"], false);
+    let normal = &normal["structuredContent"];
+    let compact = &compact["structuredContent"];
+    assert_eq!(normal["status"], compact["status"]);
+    assert_eq!(normal["sources"], compact["sources"]);
+    assert_eq!(normal["data"]["node.telemetry"], compact["data"]["node.telemetry"]);
+    assert!(normal["data"]["node"].get("meshmapper").is_some());
+    assert!(compact["data"]["node"].get("meshmapper").is_none());
+    assert!(compact["data"]["node"].get("metadata").is_none());
+    assert!(
+        compact["data"]["node"]["neighbors"][0]
+            .get("publicKey")
+            .is_none()
+    );
+    assert_eq!(compact["data"]["node"]["neighbors"][0]["snr"], 0.0);
+    assert_eq!(
+        compact["data"]["compaction"]["omittedFields"],
+        json!(["node.meshmapper", "node.metadata", "node.neighbors[].publicKey"])
+    );
+    assert_eq!(normal["nextActions"], compact["nextActions"]);
+    assert_eq!(
+        compact["nextCalls"][0]["arguments"],
+        json!({"id": AB6B, "source": "nodeTelemetry", "range": "24h"})
+    );
+    assert_eq!(compact["nextCalls"][0]["tool"], "beacon_history");
+    let search = call(&client, &root, "beacon_search", json!({"id": AB6B})).await;
+    assert_eq!(search["isError"], false);
+    assert_eq!(
+        search["structuredContent"]["nextCalls"][0]["arguments"],
+        json!({"id": AB6B})
+    );
+    assert_eq!(
+        search["structuredContent"]["nextCalls"][0]["tool"],
+        "beacon_node_status"
+    );
+    let listing = call(&client, &root, "beacon_search", json!({"limit": 1})).await;
+    assert!(listing["structuredContent"].get("nextCalls").is_none());
     token.cancel();
     for task in tasks {
         task.abort();

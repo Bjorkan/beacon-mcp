@@ -25,6 +25,7 @@ Conventions: `detail` is always consumed as budget tier (summary 6/12s/3, standa
 | id/name | selector; exactly-one enforced via `single_identity`; pubkey/prefix → rejected (resolve via search first) |
 | iata | area filter for name resolution (whole-list match; missing area never matches) |
 | detail/activityRange/telemetryRange/neighborLimit | applied (companions, ranges) + detail consumed as tier |
+| compact (node only) | opt-in projection of node metadata after reads; retains telemetry, evidence, and identity; omitted paths reported in `data.compaction.omittedFields` |
 | (others) | unknown keys rejected by schema validation pre-upstream |
 
 ## beacon_network_status
@@ -100,8 +101,11 @@ Conventions: `detail` is always consumed as budget tier (summary 6/12s/3, standa
 | mode (list/describe/execute) | applied; describe/execute require operation (+args) |
 | operation/args | applied via operation-key translate + legacy dispatch; unknown op/args rejected pre-upstream with zero hits |
 | category/limit/continuation (list) | applied (list pagination) |
-| continuation (execute) | applied via shared codec (op-bound, filter-verified, cursor-injected, next-minted; backfill ops never mint) |
+| continuation (execute) | top-level or `args.continuation`, never both; applied via shared codec (op-bound, filter-verified, cursor-injected, next-minted; backfill ops never mint) |
+| irrelevant mode parameters | rejected: list cannot take operation/args; describe cannot take category/limit/args/continuation; execute cannot take top-level category/limit |
 
 Notes: `cursor`/`pageCursor` raw fields are only advertised on `beacon_search` broad listing (forwarded) and handled internally via opaque `continuation` on packets/messages (+ explore). Numeric `cursor` vs opaque `pageCursor` misuse rejected per endpoint rules. Truncated (capped) vs exhausted (`hasMore:false`, no fake cursor) honored; changed-filter/mismatched-token rejected; cross-replica replay identical given same upstream state (timestamps ties via opaque pageCursor).
 
 Beacon 2.3.4: `broker.sources` supports only a local `limit` (default 20, max 50), no continuation or upstream filters; no new public tool names. See [sync contract](../beacon-2.3.4-sync.md).
+
+AI contract: IATA filters describe observation-area membership, not necessarily physical location. Use explicit ISO 8601 UTC timestamps for `since`/`until`; retain operation-specific time semantics rather than converting a rolling duration silently. The unified output schemas describe optional tool-specific data fields and common evidence. `nextActions` remains human-readable; `nextCalls`, when present, suggests a validated identity-based follow-up with concrete arguments. Agents must choose based on user intent and revalidate every call; ambiguous or broad search results never select a candidate automatically.

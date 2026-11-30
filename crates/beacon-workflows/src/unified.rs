@@ -321,7 +321,96 @@ impl UnifiedTools {
             "beacon_messages" => Box::pin(self.messages(&map)).await,
             _ => Err(invalid("unknown Beacon tool")),
         };
-        result.map(|envelope| Self::with_links(envelope, &map))
+        result.map(|envelope| {
+            let mut envelope = Self::with_links(envelope, &map);
+            Self::attach_next_calls(name, &mut envelope);
+            envelope
+        })
+    }
+
+    // Runnable hints are additive: old clients keep the human-readable
+    // nextActions array. Never select one of several candidates or infer an ID
+    // from a free-form name, key, or broad search result.
+    fn attach_next_calls(tool: &str, envelope: &mut Value) {
+        let status = envelope.get("status").and_then(Value::as_str);
+        if !matches!(status, Some("Complete" | "Partial")) {
+            return;
+        }
+        let hint = match tool {
+            "beacon_search" if status == Some("Complete") => {
+                let Some(id) = envelope.pointer("/data/identity").and_then(Value::as_str) else {
+                    return;
+                };
+                match envelope.pointer("/data/entity").and_then(Value::as_str) {
+                    Some("node") if NodeId::parse(id).is_some() => json!({
+                        "tool": "beacon_node_status",
+                        "reason": "Inspect the resolved node",
+                        "arguments": {"id": id}
+                    }),
+                    Some("observer") if ObserverId::parse(id).is_some() => json!({
+                        "tool": "beacon_observer_status",
+                        "reason": "Inspect the resolved observer",
+                        "arguments": {"id": id}
+                    }),
+                    _ => return,
+                }
+            }
+            "beacon_node_status" | "beacon_observer_status" => {
+                let Some(id) = envelope.pointer("/subject/id").and_then(Value::as_str) else {
+                    return;
+                };
+                let source = if tool == "beacon_node_status"
+                    && NodeId::parse(id).is_some()
+                    && envelope.pointer("/data/node/id").and_then(Value::as_str) == Some(id)
+                {
+                    "nodeTelemetry"
+                } else if tool == "beacon_observer_status"
+                    && ObserverId::parse(id).is_some()
+                    && envelope.pointer("/data/observer/id").and_then(Value::as_str) == Some(id)
+                {
+                    "observerTelemetry"
+                } else {
+                    return;
+                };
+                let range = envelope
+                    .pointer("/query/telemetryRange")
+                    .and_then(Value::as_str)
+                    .unwrap_or("24h");
+                json!({
+                    "tool": "beacon_history",
+                    "reason": "Inspect telemetry trends in the requested range",
+                    "arguments": {"id": id, "source": source, "range": range}
+                })
+            }
+            _ => return,
+        };
+        envelope["nextCalls"] = json!([hint]);
+    }
+
+    /// Compact only the optional presentation metadata, after all workflow
+    /// decisions. Retain identity, SNR, counts, time, telemetry and evidence.
+    fn compact_node_metadata(node: &mut Value) -> Vec<&'static str> {
+        let mut omitted = Vec::new();
+        if let Some(fields) = node.as_object_mut() {
+            if fields.remove("meshmapper").is_some() {
+                omitted.push("node.meshmapper");
+            }
+            if fields.remove("metadata").is_some() {
+                omitted.push("node.metadata");
+            }
+            if let Some(neighbors) = fields.get_mut("neighbors").and_then(Value::as_array_mut) {
+                let mut removed = false;
+                for neighbor in neighbors {
+                    if let Some(fields) = neighbor.as_object_mut() {
+                        removed |= fields.remove("publicKey").is_some();
+                    }
+                }
+                if removed {
+                    omitted.push("node.neighbors[].publicKey");
+                }
+            }
+        }
+        omitted
     }
 
     async fn capabilities(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
@@ -1318,6 +1407,11 @@ impl UnifiedTools {
             }
         );
         let mut data = Map::new();
+        let mut node = node;
+        if args.get("compact").and_then(Value::as_bool) == Some(true) {
+            let omitted = Self::compact_node_metadata(&mut node);
+            data.insert("compaction".to_owned(), json!({"omittedFields": omitted}));
+        }
         data.insert("node".to_owned(), node);
         let mut sources = vec!["node.get".to_owned()];
         let mut warnings = Vec::new();
@@ -1409,6 +1503,9 @@ impl UnifiedTools {
             coverage.push_str(reason);
         } else if info.is_err() {
             coverage.push_str("; server capabilities unavailable, endpoint results as reported");
+        }
+        if args.get("compact").and_then(Value::as_bool) == Some(true) {
+            coverage.push_str("; compact node metadata projection; see compaction.omittedFields");
         }
         if let Some(telemetry) = data.get("node.telemetry") {
             if telemetry

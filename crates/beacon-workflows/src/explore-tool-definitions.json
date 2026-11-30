@@ -1,7 +1,7 @@
 {
   "beacon_explore": {
     "name": "beacon_explore",
-    "description": "Allowlisted expert gateway over all 54 public Beacon reads. Modes: list (bounded category discovery), describe (exact schemas plus runnable example), execute (validated call preserving raw upstream fields). Internal WS ticket never exposed.",
+    "description": "Allowlisted expert gateway over all 54 public Beacon reads. Modes: list (bounded category discovery), describe (exact schemas plus runnable example), execute (validated call preserving raw upstream fields). Internal WS ticket never exposed. list uses category/limit/continuation; describe requires operation; execute requires operation and args (use {} for no arguments). Execute continuation belongs in args or the top-level continuation field, never both.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -19,34 +19,65 @@
             "list",
             "describe",
             "execute"
-          ]
+          ],
+          "description": "list discovers operations; describe returns the operation schema; execute invokes one allowlisted public read."
         },
         "category": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 64,
+          "description": "Only for list; exact operation category."
         },
         "operation": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 64,
+          "description": "Exact allowlisted operation key from list/describe, not a URL or legacy MCP tool name."
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 50
+          "maximum": 50,
+          "description": "Only for list; for execute, use operation-specific args.limit if supported."
         },
         "args": {
           "type": "object",
-          "additionalProperties": true
+          "additionalProperties": true,
+          "description": "Operation-specific object from describe. Required for execute, even when empty."
         },
         "continuation": {
           "type": "string",
-          "maxLength": 4096
+          "maxLength": 4096,
+          "description": "Opaque nextCursor from list or continuation from execute; for execute, may instead be supplied in args.continuation, never both."
         }
       },
       "required": [
         "mode"
       ],
       "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "list"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "operation"
+                  ]
+                },
+                {
+                  "required": [
+                    "args"
+                  ]
+                }
+              ]
+            }
+          }
+        },
         {
           "if": {
             "properties": {
@@ -59,7 +90,31 @@
             "required": [
               "mode",
               "operation"
-            ]
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "category"
+                  ]
+                },
+                {
+                  "required": [
+                    "limit"
+                  ]
+                },
+                {
+                  "required": [
+                    "args"
+                  ]
+                },
+                {
+                  "required": [
+                    "continuation"
+                  ]
+                }
+              ]
+            }
           }
         },
         {
@@ -75,7 +130,21 @@
               "mode",
               "operation",
               "args"
-            ]
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "category"
+                  ]
+                },
+                {
+                  "required": [
+                    "limit"
+                  ]
+                }
+              ]
+            }
           }
         }
       ]
@@ -89,17 +158,28 @@
           "type": "string"
         },
         "data": {
-          "type": "object",
-          "properties": {
-            "candidates": {
-              "type": "array",
-              "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
-            }
-          }
+          "description": "Operation-specific raw output; inspect describe(operation).outputSchema for the exact contract."
         },
         "items": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          }
         },
         "count": {
           "type": "integer"
@@ -108,42 +188,136 @@
           "type": "string"
         },
         "status": {
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
         },
         "subject": {},
         "query": {},
         "evidence": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "section": {
+                "type": "string"
+              },
+              "sourceOp": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "provenance": {
+                "type": "string"
+              },
+              "effectiveQuery": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Actual upstream query for an attempt; null for a section outcome."
+              },
+              "fetchedAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "startedAtMs": {
+                "type": "integer"
+              },
+              "endedAtMs": {
+                "type": "integer"
+              },
+              "httpStatus": {
+                "type": "integer"
+              },
+              "timestampUnit": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          }
         },
         "coverage": {
           "type": "string"
         },
         "sources": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "limitations": {
-          "type": "array"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
         },
         "warnings": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "nextActions": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "total": {
+          "type": "integer"
+        },
+        "hasMore": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextCursor": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "inputSchema": {
+          "type": "object"
+        },
+        "outputSchema": {
+          "type": "object"
+        },
+        "example": {},
+        "capabilities": {
+          "type": "object"
+        },
+        "continuation": {
+          "type": "string"
         }
       },
-      "required": [
-        "schemaVersion",
-        "status",
-        "subject",
-        "query",
-        "data",
-        "evidence",
-        "coverage",
-        "sources",
-        "limitations",
-        "warnings",
-        "nextActions"
-      ],
       "allOf": [
         {
           "if": {
@@ -151,7 +325,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -169,7 +346,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -178,6 +358,46 @@
               }
             }
           }
+        }
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "items",
+            "count",
+            "total",
+            "hasMore"
+          ]
+        },
+        {
+          "required": [
+            "key",
+            "tool",
+            "inputSchema",
+            "outputSchema",
+            "example"
+          ]
+        },
+        {
+          "required": [
+            "key",
+            "data"
+          ]
+        },
+        {
+          "required": [
+            "schemaVersion",
+            "status",
+            "subject",
+            "query",
+            "data",
+            "evidence",
+            "coverage",
+            "sources",
+            "limitations",
+            "warnings",
+            "nextActions"
+          ]
         }
       ]
     },
