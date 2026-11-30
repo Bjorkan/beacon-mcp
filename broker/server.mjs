@@ -7,6 +7,7 @@ import { DurableVault } from './durable-vault.mjs';
 import { clientPolicy, validRegistration, validCimd, metadataFetcher } from './client-policy.mjs';
 import { secret as readSecret } from './secrets.mjs';
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import Provider, { errors } from 'oidc-provider';
 import { Beacon, Vault, browserSession, uuid } from './beacon.mjs';
 import { WRITE_SCOPES, writeRequest } from './personal-write.mjs';
@@ -273,10 +274,19 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
     if (!validRegistration(req.body, cfg.policy)) return res.status(400).json({ error: 'invalid_client_metadata' });
     next();
   });
+  // Separate bounded endpoint budget in addition to the listener-wide cap.
+  // A single bucket is intentional: behind the TLS proxy the socket peer is
+  // shared, and untrusted forwarding headers must not create new buckets.
+  const delegatedLimiter = rateLimit({
+    windowMs: 60000, limit: 240, keyGenerator: () => 'delegated',
+    standardHeaders: 'draft-8', legacyHeaders: false,
+    message: { error: 'rate_limited' },
+  });
+  let delegatedPending = 0;
   // Dedicated resource-server interface, not a generic HTTP proxy. Require
   // both the gateway credential and the user's actual OAuth access token.
   // Never accept a caller-selected user ID, grant ID, URL, method or headers.
-  router.post('/delegated', security, (req, res, next) => {
+  router.post('/delegated', security, delegatedLimiter, (req, res, next) => {
     if (!cfg.personal) return res.sendStatus(404);
     const expected = Buffer.from('Basic ' + Buffer.from(cfg.clientId + ':' + cfg.secret).toString('base64'));
     const supplied = Buffer.from(req.headers.authorization ?? '');
@@ -296,44 +306,51 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
     if (writing && !writeRequest(input.operation, input.arguments)) return res.status(400).json({ error: 'invalid_request' });
     const scope = writing ? WRITE_SCOPES[input.operation] : PERSONAL_SCOPES[input.operation];
     const required = [SCOPE, scope, ...(writing ? [scope.replace(':write', ':read')] : [])];
-    const authorized = async () => {
-      const token = await provider.AccessToken.find(input.token);
-      if (!token?.isValid || token.kind !== 'AccessToken' || token.isSenderConstrained() ||
-          !uuid(token.accountId) || !cfg.allowed(token.accountId) || !token.grantId ||
-          token.clientId === cfg.clientId) return undefined;
-      const audience = [token.aud].flat();
-      if (audience.length !== 1 || audience[0] !== cfg.resource) return undefined;
-      const grant = await provider.Grant.find(token.grantId);
-      if (!grant || grant.isExpired || grant.clientId !== token.clientId || grant.accountId !== token.accountId ||
-          !(await provider.Client.find(token.clientId))) return undefined;
-      if (!required.every(s => hasScope(token.scope, s) && hasScope(grant.getResourceScope(cfg.resource), s))) {
-        return { insufficient: true };
-      }
-      return { grantId: token.grantId, subject: token.accountId };
-    };
-    const auth = await authorized();
-    if (!auth) return res.status(401).json({ error: 'invalid_token' });
-    if (auth.insufficient) return res.status(403).json({ error: 'insufficient_scope' });
-    if (writing) {
-      // Revalidate immediately before dispatch. Revocation cannot recall
-      // a write already accepted upstream.
-      const sameAuthorization = async () => {
-        const current = await authorized();
-        return current && !current.insufficient && current.grantId === auth.grantId && current.subject === auth.subject;
+    if (delegatedPending >= 8) {
+      res.set('Retry-After', '1');
+      return res.status(429).json({ error: 'rate_limited' });
+    }
+    delegatedPending++;
+    try {
+      const authorized = async () => {
+        const token = await provider.AccessToken.find(input.token);
+        if (!token?.isValid || token.kind !== 'AccessToken' || token.isSenderConstrained() ||
+            !uuid(token.accountId) || !cfg.allowed(token.accountId) || !token.grantId ||
+            token.clientId === cfg.clientId) return undefined;
+        const audience = [token.aud].flat();
+        if (audience.length !== 1 || audience[0] !== cfg.resource) return undefined;
+        const grant = await provider.Grant.find(token.grantId);
+        if (!grant || grant.isExpired || grant.clientId !== token.clientId || grant.accountId !== token.accountId ||
+            !(await provider.Client.find(token.clientId))) return undefined;
+        if (!required.every(s => hasScope(token.scope, s) && hasScope(grant.getResourceScope(cfg.resource), s))) {
+          return { insufficient: true };
+        }
+        return { grantId: token.grantId, subject: token.accountId };
       };
-      const result = await vault.personalWrite(auth.grantId, auth.subject, input.operation, input.arguments, sameAuthorization);
+      const auth = await authorized();
+      if (!auth) return res.status(401).json({ error: 'invalid_token' });
+      if (auth.insufficient) return res.status(403).json({ error: 'insufficient_scope' });
+      if (writing) {
+        // Revalidate immediately before dispatch. Revocation cannot recall
+        // a write already accepted upstream.
+        const sameAuthorization = async () => {
+          const current = await authorized();
+          return current && !current.insufficient && current.grantId === auth.grantId && current.subject === auth.subject;
+        };
+        const result = await vault.personalWrite(auth.grantId, auth.subject, input.operation, input.arguments, sameAuthorization);
+        if (!result) return res.status(401).json({ error: 'invalid_token' });
+        if (!(await sameAuthorization())) return res.status(503).json({ error: 'write_outcome_unknown' });
+        return res.status(result.status).json(result.status === 200 ? { data: result.data } : { error: result.error });
+      }
+      const result = await vault.personalRead(auth.grantId, auth.subject, input.operation);
       if (!result) return res.status(401).json({ error: 'invalid_token' });
-      if (!(await sameAuthorization())) return res.status(503).json({ error: 'write_outcome_unknown' });
-      return res.status(result.status).json(result.status === 200 ? { data: result.data } : { error: result.error });
-    }
-    const result = await vault.personalRead(auth.grantId, auth.subject, input.operation);
-    if (!result) return res.status(401).json({ error: 'invalid_token' });
-    const after = await authorized();
-    if (!after || after.insufficient || after.grantId !== auth.grantId || after.subject !== auth.subject) {
-      return res.status(401).json({ error: 'invalid_token' });
-    }
-    if (result.data === null) return res.status(404).json({ error: 'feature_unavailable' });
-    return res.json({ data: result.data });
+      const after = await authorized();
+      if (!after || after.insufficient || after.grantId !== auth.grantId || after.subject !== auth.subject) {
+        return res.status(401).json({ error: 'invalid_token' });
+      }
+      if (result.data === null) return res.status(404).json({ error: 'feature_unavailable' });
+      return res.json({ data: result.data });
+    } finally { delegatedPending--; }
   });
   router.use(provider.callback());
   app.use(PREFIX, router);

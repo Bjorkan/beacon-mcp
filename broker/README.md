@@ -237,3 +237,9 @@ See [delegated account access](../docs/authentication-personal.md). Optional
 `MCP_OAUTH_PERSONAL_WRITE_ENABLED=true` adds separately consented read/write
 scope pairs for the four fixed account mutations. The gateway must enable the
 same flag. No user selectors, device management or general HTTP forwarding.
+
+The delegated route has a dedicated global 240-attempt/minute bucket and
+at most eight concurrent authorization/account operations, in addition to
+existing listener and gateway limits. The bucket does not depend on forwarded
+IP headers or user-controlled identifiers. Rate-limited requests return 429.
+Restrict this route at the TLS proxy to the gateway where possible.

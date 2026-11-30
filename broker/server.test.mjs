@@ -321,6 +321,26 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
   const blocked = await form(metadata.token_endpoint, { grant_type: 'refresh_token',
     client_id: client, refresh_token: rotated.refresh_token, resource: cfg.resource, ...credentials() });
   assert.notEqual(blocked.status, 200);
+  if (mode === 'DCR personal') {
+    // All delegated attempts, including bad credentials, share one bounded
+    // route bucket. Spoofed forwarding headers cannot reset that budget.
+    let limited = false;
+    for (let i = 0; i <= 240; i++) {
+      const response = await call('/mcp-auth/delegated', {
+        method: 'POST', headers: { 'X-Forwarded-For': '192.0.2.' + (i % 250 + 1) },
+      });
+      if (response.status === 429) {
+        assert.ok(response.headers['retry-after']);
+        assert.equal(response.headers['cache-control'], 'no-store');
+        limited = true;
+        break;
+      }
+      assert.equal(response.status, 401);
+    }
+    assert.ok(limited, 'delegated requests must have an independent rate limit');
+    assert.equal((await delegated(rotated.access_token, operation)).status, 429);
+    assert.equal(personalReads, 1);
+  }
 });
 
 test('CIMD discovery is opt-in and only exact configured URLs and callbacks are accepted', async t => {

@@ -75,3 +75,9 @@ transaction calls `DeleteUnpinnedAlertRules`. The Atlas write scope consent
 explicitly discloses this consequence. Before replacing Atlas, review removed
 pins and their associated rules with the user; never describe unpinning as an
 unrelated or reversible display-only edit.
+
+The delegated endpoint is rate-limited independently (240 attempts/minute,
+including invalid credentials, and eight concurrent account operations).
+The single fixed bucket is intentional for the single-replica broker behind
+a trusted proxy. It cannot be bypassed with forwarded IP headers. The gateway
+has its separate per-user request quota. Restart resets in-memory limits.
