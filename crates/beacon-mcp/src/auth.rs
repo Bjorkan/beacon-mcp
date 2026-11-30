@@ -592,7 +592,11 @@ mod tests {
         let valid = request().bearer_auth("valid").send().await.unwrap();
         assert_eq!(valid.status(), 200);
         let payload: Value = valid.json().await.unwrap();
-        assert!(payload["result"]["tools"].as_array().is_some_and(|tools| tools.len() >= 14));
+        assert!(
+            payload["result"]["tools"]
+                .as_array()
+                .is_some_and(|tools| tools.len() >= 14)
+        );
         for path in ["/mcp", "/other", "/healthz/"] {
             let response = http
                 .post(format!("{root}{path}"))
