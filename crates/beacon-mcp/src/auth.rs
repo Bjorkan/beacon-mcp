@@ -442,13 +442,20 @@ struct StreamLease {
     permit: StreamPermit,
     token: String,
     body: BodyDataStream,
+    pending: Option<Result<bytes::Bytes, axum::Error>>,
     expires: i64,
     deadline: tokio::time::Instant,
     recheck: tokio::time::Instant,
 }
 
 impl StreamLease {
-    fn new(permit: StreamPermit, token: String, expires: i64, body: Body) -> Self {
+    fn new(
+        permit: StreamPermit,
+        token: String,
+        expires: i64,
+        checked_at: tokio::time::Instant,
+        body: Body,
+    ) -> Self {
         let now = tokio::time::Instant::now();
         let auth = &permit.auth;
         let lifetime = Duration::from_secs(
@@ -457,12 +464,14 @@ impl StreamLease {
                 .max(0) as u64,
         )
         .min(auth.stream_lifetime);
-        let deadline = now + lifetime;
-        let recheck = now + auth.stream_recheck;
+        // SDK response preparation must not grant an extra authorization window.
+        let deadline = (now + lifetime).min(checked_at + auth.stream_lifetime);
+        let recheck = checked_at + auth.stream_recheck;
         Self {
             permit,
             token,
             body: body.into_data_stream(),
+            pending: None,
             expires,
             deadline,
             recheck,
@@ -476,6 +485,7 @@ impl StreamLease {
                 return None;
             }
             if now >= self.recheck {
+                let checked_at = now;
                 let auth = &self.permit.auth;
                 // Fail closed on rate exhaustion, upstream failure, expiration,
                 // revoked scope or a changed identity. Do not retry.
@@ -498,8 +508,12 @@ impl StreamLease {
                         .max(0) as u64,
                 );
                 self.deadline = self.deadline.min(now + remaining.min(auth.stream_lifetime));
-                self.recheck = now + auth.stream_recheck;
+                // Schedule from the start of introspection, not its completion.
+                self.recheck = checked_at + auth.stream_recheck;
                 continue;
+            }
+            if let Some(item) = self.pending.take() {
+                return Some((item, self));
             }
             // Timers are preferred over queued data when simultaneously ready.
             // Backpressure cannot bypass a recheck on the next body poll.
@@ -508,13 +522,9 @@ impl StreamLease {
                 _ = tokio::time::sleep_until(self.deadline) => return None,
                 _ = tokio::time::sleep_until(self.recheck) => continue,
                 item = self.body.next() => {
-                    let item = item?;
-                    if tokio::time::Instant::now() >= self.deadline
-                        || chrono::Utc::now().timestamp() >= self.expires
-                    {
-                        return None;
-                    }
-                    return Some((item, self));
+                    // Re-enter the authorization checks before forwarding even
+                    // if a timer became due while the inner body was polled.
+                    self.pending = Some(item?);
                 }
             }
         }
@@ -570,6 +580,7 @@ async fn require_auth(State(auth): State<Arc<Auth>>, mut request: Request, next:
     if !auth.admit(None) {
         return auth.rate_limited();
     }
+    let checked_at = tokio::time::Instant::now();
     match auth.verify(token).await {
         Ok((user, expires)) => {
             if !auth.admit(Some(user)) {
@@ -600,7 +611,9 @@ async fn require_auth(State(auth): State<Arc<Auth>>, mut request: Request, next:
                 };
                 let (mut parts, body) = response.into_parts();
                 parts.headers.remove(CONTENT_LENGTH);
-                let lease = StreamLease::new(permit, token, expires, body);
+                // Advisory for nginx; operators must also disable proxy buffering.
+                parts.headers.insert("x-accel-buffering", HeaderValue::from_static("no"));
+                let lease = StreamLease::new(permit, token, expires, checked_at, body);
                 response = Response::from_parts(
                     parts,
                     Body::from_stream(futures_util::stream::unfold(lease, StreamLease::next)),
@@ -714,6 +727,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stream_deadlines_include_response_preparation_and_release_permits() {
+        let mut auth = parse(&config()).unwrap().unwrap();
+        let settings = Arc::get_mut(&mut auth).unwrap();
+        settings.stream_lifetime = Duration::from_millis(50);
+        settings.stream_recheck = Duration::from_secs(60);
+        let user = Uuid::parse_str(USER).unwrap();
+        let expires = chrono::Utc::now().timestamp() + 60;
+        let checked_at = tokio::time::Instant::now();
+        let expired = StreamLease::new(
+            auth.reserve_stream(user).unwrap(),
+            "valid".into(),
+            expires,
+            checked_at - Duration::from_secs(1),
+            Body::from("must not be forwarded"),
+        );
+        assert!(expired.next().await.is_none());
+        let expired_token = StreamLease::new(
+            auth.reserve_stream(user).unwrap(),
+            "valid".into(),
+            chrono::Utc::now().timestamp(),
+            tokio::time::Instant::now(),
+            Body::from("must not be forwarded"),
+        );
+        assert!(expired_token.next().await.is_none());
+        let idle = StreamLease::new(
+            auth.reserve_stream(user).unwrap(),
+            "valid".into(),
+            expires,
+            tokio::time::Instant::now(),
+            Body::from_stream(futures_util::stream::pending::<Result<bytes::Bytes, axum::Error>>()),
+        );
+        assert!(tokio::time::timeout(Duration::from_secs(2), idle.next())
+            .await.unwrap().is_none());
+        assert!(auth.streams.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
     async fn authenticated_listen_rechecks_and_closes_on_denial() {
         use crate::subscriptions::Live;
         use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
@@ -738,7 +788,9 @@ mod tests {
                             let mode = mode.clone();
                             let checks = checks.clone();
                             async move {
-                                assert!(body.contains("token=valid&"));
+                                if !body.contains("token=valid&") {
+                                    return Json(json!({"active": false})).into_response();
+                                }
                                 checks.fetch_add(1, Ordering::SeqCst);
                                 let mut claims = active();
                                 match mode.load(Ordering::SeqCst) {
@@ -749,6 +801,8 @@ mod tests {
                                             json!("123e4567-e89b-42d3-a456-426614174001")
                                     }
                                     4 => claims["scope"] = json!("other"),
+                                    5 => claims["exp"] = json!(chrono::Utc::now().timestamp()),
+                                    6 => claims["aud"] = json!("https://other.example.org"),
                                     _ => {}
                                 }
                                 Json(claims).into_response()
@@ -770,7 +824,7 @@ mod tests {
         let config = Arc::get_mut(&mut auth).unwrap();
         config.introspection = format!("http://{addr}/").parse().unwrap();
         config.stream_recheck = Duration::from_millis(100);
-        config.stream_lifetime = Duration::from_secs(3);
+        config.stream_lifetime = Duration::from_secs(10);
         let shutdown = CancellationToken::new();
         let live = Live::new(4, Duration::ZERO, shutdown.clone());
         let client = beacon_api::client::BeaconClient::new(
@@ -789,25 +843,32 @@ mod tests {
         let root = format!("http://{}/", listener.local_addr().unwrap());
         let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let http = reqwest::Client::new();
-        let listen = || {
-            http.post(&root)
+        let listen = |token: Option<&str>| {
+            let request = http.post(&root)
             .header(HOST, "mcp.example.org")
             .header("Accept", "application/json, text/event-stream")
             .header("MCP-Protocol-Version", "2026-07-28")
             .header("Mcp-Method", "subscriptions/listen")
-            .bearer_auth("valid")
             .json(&json!({"jsonrpc":"2.0","id":1,"method":"subscriptions/listen","params":{
                 "notifications":{"resourceSubscriptions":[format!("beacon://nodes/{USER}")]},
                 "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",
                 "io.modelcontextprotocol/clientInfo":{"name":"oauth-test","version":"1"},
                 "io.modelcontextprotocol/clientCapabilities":{}}
-            }}))
+            }}));
+            match token {
+                Some(token) => request.bearer_auth(token),
+                None => request,
+            }
         };
-        for denial in [1, 2, 3, 4] {
+        assert_eq!(listen(None).send().await.unwrap().status(), 401);
+        assert_eq!(listen(Some("invalid")).send().await.unwrap().status(), 401);
+        assert!(auth.streams.lock().unwrap().is_empty());
+        for denial in [1, 2, 3, 4, 5, 6] {
             mode.store(0, Ordering::SeqCst);
-            let response = listen().send().await.unwrap();
+            let response = listen(Some("valid")).send().await.unwrap();
             assert_eq!(response.status(), StatusCode::OK);
             assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
+            assert_eq!(response.headers()["x-accel-buffering"], "no");
             let mut stream = response.bytes_stream();
             let mut text = String::new();
             tokio::time::timeout(Duration::from_secs(2), async {
@@ -846,6 +907,38 @@ mod tests {
             .await
             .unwrap();
         }
+        // A valid caller cannot occupy more than two streams. Ordinary JSON
+        // requests still work at the stream quota; disconnect frees capacity.
+        mode.store(0, Ordering::SeqCst);
+        let first = listen(Some("valid")).send().await.unwrap();
+        let second = listen(Some("valid")).send().await.unwrap();
+        assert_eq!(first.status(), 200);
+        assert_eq!(second.status(), 200);
+        let overflow = listen(Some("valid")).send().await.unwrap();
+        assert_eq!(overflow.status(), 429);
+        assert_eq!(overflow.headers()["retry-after"], "60");
+        let listed = http.post(&root)
+            .header(HOST, "mcp.example.org")
+            .header("Accept", "application/json, text/event-stream")
+            .header("MCP-Protocol-Version", "2024-11-05")
+            .bearer_auth("valid")
+            .json(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}))
+            .send().await.unwrap();
+        assert_eq!(listed.status(), 200);
+        let payload: Value = listed.json().await.unwrap();
+        assert_eq!(payload["result"]["tools"].as_array().unwrap().len(), 14);
+        drop(first);
+        drop(second);
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while live.permits.available_permits() != 4
+                || !auth.streams.lock().unwrap().is_empty()
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.unwrap();
+        let reconnected = listen(Some("valid")).send().await.unwrap();
+        assert_eq!(reconnected.status(), 200);
+        drop(reconnected);
         shutdown.cancel();
         task.abort();
         mock.abort();
@@ -932,7 +1025,10 @@ mod tests {
             Duration::from_secs(1),
         )
         .unwrap();
-        let app = crate::server::router_with_auth(shutdown.clone(), client, None, Some(auth));
+        // Supplying a live bridge must not accidentally enable OAuth streams
+        // when the explicit Phase 2 opt-in is absent.
+        let live = crate::subscriptions::Live::new(1, Duration::ZERO, shutdown.clone());
+        let app = crate::server::router_with_auth(shutdown.clone(), client, Some(live.clone()), Some(auth));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let root = format!("http://{}", listener.local_addr().unwrap());
         let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -996,6 +1092,22 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(stream.status(), 405);
+        let disabled = http.post(format!("{root}/"))
+            .header(HOST, "mcp.example.org")
+            .header("Accept", "application/json, text/event-stream")
+            .header("MCP-Protocol-Version", "2026-07-28")
+            .header("Mcp-Method", "subscriptions/listen")
+            .bearer_auth("valid")
+            .json(&json!({"jsonrpc":"2.0","id":3,"method":"subscriptions/listen","params":{
+                "notifications":{"resourceSubscriptions":[format!("beacon://nodes/{USER}")]},
+                "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",
+                "io.modelcontextprotocol/clientInfo":{"name":"oauth-test","version":"1"},
+                "io.modelcontextprotocol/clientCapabilities":{}}
+            }}))
+            .send().await.unwrap();
+        let disabled = tokio::time::timeout(Duration::from_secs(2), disabled.text()).await.unwrap().unwrap();
+        assert!(!disabled.contains("notifications/subscriptions/acknowledged"));
+        assert_eq!(live.permits.available_permits(), 1);
         assert_eq!(
             request()
                 .bearer_auth("valid")

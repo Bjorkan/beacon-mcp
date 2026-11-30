@@ -30,18 +30,24 @@ gateway private behind the proxy as before.
   in SDK request context. No detached renewal task.
 - At most 16 authenticated SSE responses per replica, at most two per subject,
   in addition to the existing public bridge limit. Excess responses return 429.
-- Recheck against the configured introspection endpoint every 30 seconds; close
+- Recheck against the configured introspection endpoint every 30 seconds
+  measured from the start of the preceding authorization check; close
   on inactive token, changed subject, scope/issuer/audience/type/allowlist failure,
   rate/concurrency exhaustion, timeout or broker outage. Renewal uses the same
   bounded request budget, no retries. No output while renewal is pending.
 - No stream extends past its initially authorized token expiry or five minutes
-  from response admission, whichever is earlier. A shorter expiry on renewal
+  from the initial authorization check, whichever is earlier. SDK response
+  preparation does not extend the deadline. A shorter expiry on renewal
   shortens the deadline. Client reconnects with a valid token; no replay.
 - Revocation is bounded, not instant: an already authorized stream can receive
   updates until the next check (up to 30 seconds, plus transport scheduling and
   previously buffered bytes). Introspection may take up to five seconds, during
   which no new stream data is forwarded. Backpressure cannot skip the check on
-  subsequent body polling. Proxy buffering must remain disabled.
+  subsequent body polling. The SSE response sets `X-Accel-Buffering: no`;
+  proxy buffering must still remain disabled. A transport stalled by a slow
+  reader may retain its bounded stream slot until body polling resumes or
+  the transport disconnects; no new body chunks are yielded without checking
+  the deadline and authorization renewal. Configure proxy write timeouts.
 - A closed SSE response is EOF, not a new HTTP 401 after headers were sent.
   Disconnect releases its quota and the underlying subscription listener.
 
@@ -49,8 +55,11 @@ gateway private behind the proxy as before.
 
 Offline tests target the actual MCP router with a simulated introspection server:
 valid listen/notification, revocation, broker outage, changed authorized subject,
-scope removal, quota and disconnect cleanup. Existing Phase 1 tests cover public
-metadata, disabled subscriptions, missing/invalid token and normal tool calls.
+scope removal, token expiry, audience change, wire-level quota rejection,
+ordinary JSON calls at quota, disconnect cleanup and reconnection. Direct
+lease tests cover idle expiry, already-expired tokens and response-preparation
+delays. Phase 1 tests cover public metadata and disabled subscriptions even
+when a live bridge is supplied.
 Run the full Rust formatting, check, Clippy, workspace tests, hardened container,
 broker tests and dependency gates. Keep draft until all required checks pass.
 This phase is not live-tested against real Beacon or ChatGPT; operator validation
