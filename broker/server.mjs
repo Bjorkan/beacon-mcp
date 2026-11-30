@@ -1,4 +1,4 @@
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { memoryAdapter } from './store.mjs';
@@ -12,6 +12,10 @@ import { Beacon, Vault, browserSession, uuid } from './beacon.mjs';
 
 const PREFIX = '/mcp-auth';
 const SCOPE = 'beacon:read';
+const PERSONAL_SCOPES = Object.freeze({ atlas: 'beacon:atlas:read', alerts: 'beacon:alerts:read' });
+const personalScopes = cfg => cfg.personal ? Object.values(PERSONAL_SCOPES) : [];
+const resourceScopes = cfg => [SCOPE, ...personalScopes(cfg)];
+const hasScope = (value, scope) => typeof value === 'string' && value.split(' ').includes(scope);
 function required(env, key) {
   const value = env[key];
   if (!value || value.length > 2048) throw new Error('Missing or invalid ' + key);
@@ -45,14 +49,17 @@ export function config(env) {
       throw new Error('Invalid CIMD client identity');
     }
   }
+  const personal = env.MCP_OAUTH_PERSONAL_ENABLED ?? 'false';
+  if (!['true','false'].includes(personal)) throw new Error('Invalid MCP_OAUTH_PERSONAL_ENABLED');
   return { beaconOrigin, issuer, resource, clientId, secret, grantDays: Number(days),
-    policy,
+    personal: personal === 'true', policy,
     allowed: id => allowAll === 'true' || users.map(uuid).includes(id) };
 }
 const esc = value => String(value).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, metadataFetch = fetch) {
+  if (cfg.personal && !database) throw new Error('Personal access requires the durable vault');
   const grantSeconds = (cfg.grantDays ?? 7) * 86400;
   const vault = database ? new DurableVault(beacon, database, { ttl: grantSeconds * 1000 }) : new Vault(beacon, 512, grantSeconds * 1000);
   const key = database?.jwk ?? { ...generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'jwk' }),
@@ -120,11 +127,11 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
         enabled: true, defaultResource: () => cfg.resource, useGrantedResource: () => true,
         getResourceServerInfo: (_ctx, resource, client) => {
           if (resource !== cfg.resource || client.clientId === cfg.clientId) throw new errors.InvalidTarget();
-          return { scope: SCOPE, audience: cfg.resource, accessTokenTTL: 900, accessTokenFormat: 'opaque' };
+          return { scope: resourceScopes(cfg).join(' '), audience: cfg.resource, accessTokenTTL: 900, accessTokenFormat: 'opaque' };
         },
       },
     },
-    discovery: { scopes_supported: [SCOPE, 'offline_access', 'openid'] },
+    discovery: { scopes_supported: [...resourceScopes(cfg), 'offline_access', 'openid'] },
   });
   // Only the loopback-bound broker / trusted TLS reverse proxy may reach this
   // service. The entry point replaces forwarded host/protocol headers.
@@ -174,6 +181,11 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
     }
     const consent = info.prompt.name === 'consent';
     const client = await provider.Client.find(info.params.client_id);
+    const requestedScopes = info.prompt.details.missingResourceScopes?.[cfg.resource] ?? [];
+    const personalConsent = [
+      ...(requestedScopes.includes(PERSONAL_SCOPES.atlas) ? ['Read your personal Atlas pins and dashboard settings.'] : []),
+      ...(requestedScopes.includes(PERSONAL_SCOPES.alerts) ? ['Read your personal alert rules and notification settings.'] : []),
+    ].map(label => '<p>' + esc(label) + '</p>').join('');
     const clientHost = cfg.policy.metadata.has(info.params.client_id)
       ? '<p>Client metadata host: ' + esc(new URL(info.params.client_id).hostname) + '</p>' : '';
     return page(res, consent ? 'Authorize Beacon MCP' : 'Continue with Beacon',
@@ -181,6 +193,7 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
       '</p>' + clientHost + '<p>Registered callback: ' + esc(info.params.redirect_uri) +
       '</p><p>' + (consent ? 'Allow this client to use read-only public network tools for up to ' + esc(cfg.grantDays ?? 7) + ' days. You can revoke the dedicated Beacon MCP session in Beacon.' :
       'Use your currently signed-in Beacon account.') + '</p>' +
+      (consent ? personalConsent : '') +
       '<form method="post"><button name="decision" value="allow">Continue</button> ' +
       '<button name="decision" value="deny">Cancel</button></form>');
   });
@@ -204,13 +217,13 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
     if (info.session?.accountId !== user || consenting.has(info.uid) || linkingUsers.has(user)) return res.sendStatus(403);
     const requested = info.prompt.details.missingResourceScopes ?? {};
     if (Object.keys(requested).some(resource => resource !== cfg.resource) ||
-        Object.values(requested).flat().some(scope => scope !== SCOPE)) return res.sendStatus(403);
+        Object.values(requested).flat().some(scope => !resourceScopes(cfg).includes(scope))) return res.sendStatus(403);
     const oidcScopes = info.prompt.details.missingOIDCScope ?? [];
     if (oidcScopes.some(scope => !['openid','offline_access'].includes(scope)) ||
         (info.prompt.details.missingOIDCClaims ?? []).length) return res.sendStatus(403);
     const grant = new provider.Grant({ accountId: user, clientId: info.params.client_id });
     if (oidcScopes.length) grant.addOIDCScope(oidcScopes.join(' '));
-    if (requested[cfg.resource]?.includes(SCOPE)) grant.addResourceScope(cfg.resource, SCOPE);
+    if (requested[cfg.resource]?.includes(SCOPE)) grant.addResourceScope(cfg.resource, requested[cfg.resource]);
     else return res.sendStatus(403);
     consenting.add(info.uid);
     linkingUsers.add(user);
@@ -249,6 +262,51 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
     if (cfg.policy.mode === 'disabled') return res.sendStatus(404);
     if (!validRegistration(req.body, cfg.policy)) return res.status(400).json({ error: 'invalid_client_metadata' });
     next();
+  });
+  // Dedicated resource-server interface, not a generic HTTP proxy. Require
+  // both the gateway credential and the user's actual OAuth access token.
+  // Never accept a caller-selected user ID, grant ID, URL, method or headers.
+  router.post('/delegated', security, (req, res, next) => {
+    if (!cfg.personal) return res.sendStatus(404);
+    const expected = Buffer.from('Basic ' + Buffer.from(cfg.clientId + ':' + cfg.secret).toString('base64'));
+    const supplied = Buffer.from(req.headers.authorization ?? '');
+    if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return res.sendStatus(401);
+    next();
+  }, express.json({ limit: '12kb', strict: true }), async (req, res) => {
+    const input = req.body;
+    if (!input || Array.isArray(input) || Object.keys(input).length !== 2 ||
+        !Object.hasOwn(input, 'operation') || !Object.hasOwn(input, 'token') ||
+        typeof input.token !== 'string' || !/^[A-Za-z0-9._~+/-]{1,8192}={0,2}$/.test(input.token) ||
+        typeof input.operation !== 'string' || !Object.hasOwn(PERSONAL_SCOPES, input.operation)) {
+      return res.status(400).json({ error: 'invalid_request' });
+    }
+    const scope = PERSONAL_SCOPES[input.operation];
+    const authorized = async () => {
+      const token = await provider.AccessToken.find(input.token);
+      if (!token?.isValid || token.kind !== 'AccessToken' || token.isSenderConstrained() ||
+          !uuid(token.accountId) || !cfg.allowed(token.accountId) || !token.grantId ||
+          token.clientId === cfg.clientId) return undefined;
+      const audience = [token.aud].flat();
+      if (audience.length !== 1 || audience[0] !== cfg.resource) return undefined;
+      const grant = await provider.Grant.find(token.grantId);
+      if (!grant || grant.isExpired || grant.clientId !== token.clientId || grant.accountId !== token.accountId ||
+          !(await provider.Client.find(token.clientId))) return undefined;
+      if (![SCOPE, scope].every(s => hasScope(token.scope, s) && hasScope(grant.getResourceScope(cfg.resource), s))) {
+        return { insufficient: true };
+      }
+      return { grantId: token.grantId, subject: token.accountId };
+    };
+    const auth = await authorized();
+    if (!auth) return res.status(401).json({ error: 'invalid_token' });
+    if (auth.insufficient) return res.status(403).json({ error: 'insufficient_scope' });
+    const result = await vault.personalRead(auth.grantId, auth.subject, input.operation);
+    if (!result) return res.status(401).json({ error: 'invalid_token' });
+    const after = await authorized();
+    if (!after || after.insufficient || after.grantId !== auth.grantId || after.subject !== auth.subject) {
+      return res.status(401).json({ error: 'invalid_token' });
+    }
+    if (result.data === null) return res.status(404).json({ error: 'feature_unavailable' });
+    return res.json({ data: result.data });
   });
   router.use(provider.callback());
   app.use(PREFIX, router);

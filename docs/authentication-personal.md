@@ -1,0 +1,58 @@
+# OAuth delegated Atlas and Alerts — first functional milestone
+
+## Goal and scope
+
+Users must be able to work with their own Atlas and Alerts through their
+Beacon-backed OAuth authorization. Phase 1 and 2 provide identity and live
+stream foundations. PR #185 is an independent verification prerequisite, not
+the feature itself. This milestone implements the two actual personal reads.
+
+Pinned Beacon v2.3.4 at d67ab0c7a9d9b8e7c41375a41cc0a4fd0cbc23af:
+`internal/api/handlers/me_atlas.go`, `me_alerts.go`, `internal/api/atlas.go`
+and `alerts.go` reviewed at that commit. The user is derived from the native
+session by upstream middleware, never a request parameter.
+
+| MCP tool | Required extra scope | Fixed upstream method/path |
+| --- | --- | --- |
+| beacon_atlas | beacon:atlas:read | GET /api/v1/me/atlas |
+| beacon_alerts | beacon:alerts:read | GET /api/v1/me/alerts |
+
+Both require baseline beacon:read. Default public catalog remains 14 tools;
+personal tools are listed only for the authenticated request's relevant
+scope. No arguments accepted. No user ID, account selection, generic endpoint
+or upstream credentials in MCP input or output. The broker rechecks the
+access token, grant, client, audience, scopes and isolated native account
+session before a read; rechecks authorization before returning the result.
+Native session tokens remain in the broker's durable vault. No retries.
+
+## Enable
+
+Set MCP_OAUTH_PERSONAL_ENABLED=true on both components of the trusted Beacon
+broker overlay. The gateway requires the broker issuer path /mcp-auth and
+derives the exact /delegated endpoint from that issuer. Reconnect and
+explicitly consent to the additional scopes. Older public-only tokens remain
+valid for public tools and cannot read personal data. No database migration
+or dependency changes. Do not expose the broker's internal route without
+its existing TLS proxy, rate limits and authorization header redaction.
+
+## Next functional milestone: writes
+
+Write scopes must be separate (beacon:atlas:write and beacon:alerts:write),
+explicitly consented, and disabled by default until the write contract is
+tested. Upstream PUT /me/atlas replaces the complete document with
+baseRevision, range and pins; preserve unrelated pins and settings, surface
+409 atlas_conflict, never auto-retry a stale revision. Alerts supports
+PUT /me/alerts/rules (upsert by target and kind), DELETE /me/alerts/rules/{id}
+and PUT /me/alerts/channels. Validate target keys, thresholds, rule UUID and
+channel switches; do not silently enable notifications or remove rules.
+Do not implement device registration, user administration, or arbitrary
+API forwarding. Mutations need explicit user intent, destructive annotations,
+and a separate write authorization and test gate.
+
+## Verification
+
+Broker tests exercise a real issued scoped token with the durable vault,
+reject wrong scopes, refresh/native tokens, missing gateway credentials,
+user-ID injection, arbitrary operations and revocation. Gateway wire tests
+must verify discovery and invocation scope isolation. Live Beacon and ChatGPT
+scope negotiation and interoperability require controlled deployment validation.

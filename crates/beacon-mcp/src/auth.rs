@@ -29,6 +29,9 @@ use url::Url;
 use uuid::Uuid;
 
 const SCOPE: &str = "beacon:read";
+const ATLAS_SCOPE: &str = "beacon:atlas:read";
+const ALERTS_SCOPE: &str = "beacon:alerts:read";
+const MAX_PERSONAL_RESPONSE: usize = 1024 * 1024;
 const METADATA: &str = "/.well-known/oauth-protected-resource";
 const MAX_TOKEN: usize = 8192;
 const MAX_RESPONSE: usize = 16 * 1024;
@@ -86,6 +89,7 @@ pub struct Auth {
     issuer: String,
     host: String,
     introspection: Url,
+    personal: Option<Url>,
     client_id: String,
     client_secret: String,
     allow_all: bool,
@@ -196,6 +200,11 @@ impl Auth {
             Some("true") => true,
             _ => return Err("MCP_OAUTH_SUBSCRIPTIONS_ENABLED must be true or false".into()),
         };
+        let personal_enabled = match get("MCP_OAUTH_PERSONAL_ENABLED").as_deref() {
+            None | Some("false") => false,
+            Some("true") => true,
+            _ => return Err("MCP_OAUTH_PERSONAL_ENABLED must be true or false".into()),
+        };
         let mut required = |name: &str| {
             get(name)
                 .filter(|value| !value.is_empty() && value.len() <= 2048)
@@ -211,7 +220,15 @@ impl Auth {
             None => public.host_str().unwrap_or_default().to_owned(),
         };
         let issuer = required("MCP_OAUTH_ISSUER")?;
-        https_url(&issuer, "MCP_OAUTH_ISSUER")?;
+        let issuer_url = https_url(&issuer, "MCP_OAUTH_ISSUER")?;
+        let personal = if personal_enabled {
+            if issuer_url.path() != "/mcp-auth" {
+                return Err("personal access requires the Beacon broker issuer /mcp-auth".into());
+            }
+            Some(https_url(&format!("{issuer}/delegated"), "delegated broker URL")?)
+        } else {
+            None
+        };
         let introspection = https_url(
             &required("MCP_OAUTH_INTROSPECTION_URL")?,
             "MCP_OAUTH_INTROSPECTION_URL",
@@ -243,9 +260,14 @@ impl Auth {
             .timeout(Duration::from_secs(5))
             .build()
             .map_err(|_| "cannot initialize OAuth introspection client")?;
+        let requested_scope = if personal.is_some() {
+            format!("{SCOPE} {ATLAS_SCOPE} {ALERTS_SCOPE}")
+        } else {
+            SCOPE.to_owned()
+        };
         let challenge = |error: &str| {
             HeaderValue::from_str(&format!(
-                "Bearer {error}resource_metadata=\"{resource}{METADATA}\", scope=\"{SCOPE}\""
+                "Bearer {error}resource_metadata=\"{resource}{METADATA}\", scope=\"{requested_scope}\""
             ))
             .map_err(|_| "invalid OAuth challenge")
         };
@@ -257,6 +279,7 @@ impl Auth {
             issuer,
             host,
             introspection,
+            personal,
             client_id,
             client_secret,
             allow_all,
@@ -348,11 +371,12 @@ impl Auth {
         serde_json::from_slice::<Claims>(&body).map_err(|_| Denial::Unavailable)
     }
 
-    async fn verify(&self, token: &str) -> Result<(Uuid, i64), Denial> {
+    async fn verify(&self, token: &str) -> Result<(Uuid, i64, String), Denial> {
         let claims = self.introspect(token).await?;
         let expires = claims.exp.ok_or(Denial::Invalid)?;
+        let scopes = claims.scope.clone().unwrap_or_default();
         let user = self.check(claims, chrono::Utc::now().timestamp())?;
-        Ok((user, expires))
+        Ok((user, expires, scopes))
     }
 
     pub fn subscriptions_enabled(&self) -> bool {
@@ -399,7 +423,9 @@ impl Auth {
         json!({
             "resource": self.resource,
             "authorization_servers": [self.issuer],
-            "scopes_supported": [SCOPE],
+            "scopes_supported": if self.personal.is_some() {
+                vec![SCOPE, ATLAS_SCOPE, ALERTS_SCOPE]
+            } else { vec![SCOPE] },
             "bearer_methods_supported": ["header"],
         })
     }
@@ -492,7 +518,7 @@ impl StreamLease {
                 if !auth.admit(None) || !auth.admit(Some(self.permit.user)) {
                     return None;
                 }
-                let (user, expires) =
+                let (user, expires, _) =
                     tokio::time::timeout_at(self.deadline, auth.verify(&self.token))
                         .await
                         .ok()?
@@ -582,7 +608,7 @@ async fn require_auth(State(auth): State<Arc<Auth>>, mut request: Request, next:
     }
     let checked_at = tokio::time::Instant::now();
     match auth.verify(token).await {
-        Ok((user, expires)) => {
+        Ok((user, expires, scopes)) => {
             if !auth.admit(Some(user)) {
                 return auth.rate_limited();
             }
@@ -592,6 +618,14 @@ async fn require_auth(State(auth): State<Arc<Auth>>, mut request: Request, next:
                 return auth.response(StatusCode::METHOD_NOT_ALLOWED, None);
             }
             let stream_token = auth.subscriptions.then(|| token.to_owned());
+            // Personal context is request-local and never serialized; its Debug
+            // representation omits credentials. Only the dedicated tool handler
+            // consumes it, never public REST or subscription code.
+            if auth.personal.is_some() {
+                request.extensions_mut().insert(PersonalContext {
+                    auth: auth.clone(), token: token.to_owned(), scopes,
+                });
+            }
             request.headers_mut().remove(AUTHORIZATION);
             request.extensions_mut().insert(user);
             let mut response = next.run(request).await;
@@ -630,6 +664,68 @@ async fn require_auth(State(auth): State<Arc<Auth>>, mut request: Request, next:
         Err(Denial::Scope) => auth.response(StatusCode::FORBIDDEN, Some(&auth.insufficient)),
         Err(Denial::Forbidden) => auth.response(StatusCode::FORBIDDEN, None),
         Err(Denial::Unavailable) => auth.response(StatusCode::SERVICE_UNAVAILABLE, None),
+    }
+}
+
+// Personal tools are independently scope-gated at discovery and invocation.
+// The broker verifies the access token and grant again before any account read.
+#[derive(Clone)]
+pub(crate) struct PersonalContext {
+    auth: Arc<Auth>,
+    token: String,
+    scopes: String,
+}
+
+impl std::fmt::Debug for PersonalContext {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PersonalContext([redacted])")
+    }
+}
+
+impl PersonalContext {
+    pub(crate) fn from_request(
+        context: &rmcp::service::RequestContext<rmcp::service::RoleServer>,
+    ) -> Option<&Self> {
+        context.extensions.get::<axum::http::request::Parts>()?.extensions.get::<Self>()
+    }
+
+    pub(crate) fn allows(&self, operation: &str) -> bool {
+        let scope = match operation {
+            "atlas" => ATLAS_SCOPE,
+            "alerts" => ALERTS_SCOPE,
+            _ => return false,
+        };
+        self.scopes.split_ascii_whitespace().any(|value| value == scope)
+    }
+
+    pub(crate) async fn read(&self, operation: &str) -> Result<Value, &'static str> {
+        if !self.allows(operation) {
+            return Err("INSUFFICIENT_SCOPE");
+        }
+        let url = self.auth.personal.clone().ok_or("UNAVAILABLE")?;
+        let _permit = self.auth.permits.try_acquire().map_err(|_| "UNAVAILABLE")?;
+        let response = self.auth.http.post(url)
+            .basic_auth(&self.auth.client_id, Some(&self.auth.client_secret))
+            .json(&json!({"operation": operation, "token": self.token}))
+            .send().await.map_err(|_| "UNAVAILABLE")?;
+        match response.status() {
+            StatusCode::OK => {},
+            StatusCode::UNAUTHORIZED => return Err("INVALID_TOKEN"),
+            StatusCode::FORBIDDEN => return Err("INSUFFICIENT_SCOPE"),
+            StatusCode::NOT_FOUND => return Err("UNSUPPORTED"),
+            _ => return Err("UNAVAILABLE"),
+        }
+        let mut stream = response.bytes_stream();
+        let mut body = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|_| "UNAVAILABLE")?;
+            if body.len().saturating_add(chunk.len()) > MAX_PERSONAL_RESPONSE {
+                return Err("RESPONSE_TOO_LARGE");
+            }
+            body.extend_from_slice(&chunk);
+        }
+        let value: Value = serde_json::from_slice(&body).map_err(|_| "UNAVAILABLE")?;
+        value.get("data").filter(|data| data.is_object()).cloned().ok_or("UNAVAILABLE")
     }
 }
 

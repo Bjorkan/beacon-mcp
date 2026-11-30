@@ -224,3 +224,14 @@ Every open POST SSE response is subject to bounded, periodically revalidated
 authorization and is closed on revocation, identity change or broker failure.
 See [Phase 2](../docs/authentication-phase-2.md). Public mode and broker storage
 are unchanged; personal Atlas and alerts are not exposed.
+
+## Delegated personal access (opt-in)
+
+Set `MCP_OAUTH_PERSONAL_ENABLED=true` on both broker and gateway to advertise
+and grant explicit `beacon:atlas:read` and `beacon:alerts:read` resource scopes.
+Existing grants cannot gain them silently; reconnect and consent. The fixed
+broker POST /mcp-auth/delegated requires gateway Basic credentials AND a
+current OAuth access token with the relevant scope. The native session stays
+in the encrypted vault and is used only for the two fixed upstream GETs.
+See [delegated account access](../docs/authentication-personal.md). No writes,
+user selectors or general HTTP forwarding.

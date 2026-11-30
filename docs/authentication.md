@@ -1,7 +1,9 @@
 # Optional OAuth authentication — Phases 1 and 2
 
-Public behavior is unchanged by default (`MCP_AUTH_MODE=none`). The 14 tools and
-54 public upstream GET operations are unchanged. No account data or writes are exposed.
+Public behavior is unchanged by default (`MCP_AUTH_MODE=none`). The 14 public tools and
+54 public upstream GET operations are unchanged. Optional separately scoped
+personal reads are documented in [delegated account access](authentication-personal.md).
+No writes are exposed.
 
 ## Deployment and prerequisites
 
@@ -71,9 +73,8 @@ account DTOs, /me middleware, and app-code/token contract were checked against
 v2.3.0; those relevant contracts are unchanged. Prove the browser
 identity handoff, consent, session binding, revocation and refresh with both
 account modes before claiming compatibility. Do not collect Beacon passwords in
-MCP or forward session cookies between origins. The broker isolates dedicated sessions per grant in a local encrypted Turso/libSQL database mounted at /data. The Rust gateway remains stateless. Future Atlas
-and alerts require separate delegated scopes and a narrowly allowlisted broker
-interface; those personal tools are not part of this PR.
+MCP or forward session cookies between origins. The broker isolates dedicated sessions per grant in a local encrypted Turso/libSQL database mounted at /data. The Rust gateway remains stateless. Atlas and alerts use separate delegated scopes and a narrowly allowlisted broker
+interface when explicitly enabled. Write operations remain excluded.
 
 ## Verification
 

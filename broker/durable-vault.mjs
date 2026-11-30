@@ -42,6 +42,23 @@ export class DurableVault {
     return !!current && !current.revoked && current.token === record.token &&
       current.subject === subject && current.expires > this.now();
   }
+  async personalRead(grantId, subject, operation) {
+    // The dedicated native credential never leaves the vault/broker. Validate
+    // before reading and recheck durable authorization after the upstream read.
+    if (!(await this.valid(grantId, subject))) return undefined;
+    const record = await this.records.find(grantId);
+    if (!record || record.revoked || record.expires <= this.now() || record.subject !== subject) return undefined;
+    const data = await this.beacon.personalRead(record.token, operation);
+    if (data === undefined) {
+      await this.remove(grantId);
+      return undefined;
+    }
+    const current = await this.records.find(grantId);
+    if (!current || current.revoked || current.token !== record.token ||
+        current.subject !== subject || current.expires <= this.now() ||
+        !(await this.grants.find(grantId))) return undefined;
+    return { data };
+  }
   async cleanup() {
     if (this.#cleaning) return;
     this.#cleaning = true;
