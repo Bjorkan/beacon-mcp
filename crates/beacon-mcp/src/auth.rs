@@ -492,7 +492,7 @@ impl StreamLease {
                 let remaining = Duration::from_secs(
                     self.expires.saturating_sub(chrono::Utc::now().timestamp()).max(0) as u64,
                 );
-                self.deadline = self.deadline.min(now + remaining);
+                self.deadline = self.deadline.min(now + remaining.min(auth.stream_lifetime));
                 self.recheck = now + auth.stream_recheck;
                 continue;
             }
@@ -504,7 +504,9 @@ impl StreamLease {
                 _ = tokio::time::sleep_until(self.recheck) => continue,
                 item = self.body.next() => {
                     let item = item?;
-                    if chrono::Utc::now().timestamp() >= self.expires {
+                    if tokio::time::Instant::now() >= self.deadline
+                        || chrono::Utc::now().timestamp() >= self.expires
+                    {
                         return None;
                     }
                     return Some((item, self));
