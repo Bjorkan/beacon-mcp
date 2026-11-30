@@ -233,3 +233,79 @@ async fn gateway_serves_through_mcp_with_legacy_catalog_retained() {
     task.abort();
     backend_task.abort();
 }
+
+#[tokio::test]
+async fn explore_continuation_preserves_numeric_and_compound_cursors() {
+    let upstream = Router::new().fallback(get(|request: axum::http::Request<Body>| async move {
+        let uri = request.uri();
+        let query = uri.query().unwrap_or_default();
+        let data = match uri.path() {
+            "/api/v1/nodes" if !query.contains("cursor=") => {
+                json!({"items": [{"id": UUID}], "hasMore": true, "nextCursor": 42})
+            }
+            "/api/v1/nodes" if query.contains("cursor=42") => {
+                json!({"items": [], "hasMore": false})
+            }
+            "/api/v1/routes" if !query.contains("cursor=") => {
+                json!([{"id": 7, "lastSeen": 42}])
+            }
+            "/api/v1/routes" if query.contains("cursor=42") && query.contains("cursorId=7") => {
+                json!([])
+            }
+            "/api/v1/traces" if !query.contains("cursor=") => {
+                json!([{"traceTag": "abcdef01", "lastHeardAt": 42}])
+            }
+            "/api/v1/traces"
+                if query.contains("cursor=42") && query.contains("cursorTag=abcdef01") =>
+            {
+                json!([])
+            }
+            _ => {
+                return Response::builder()
+                    .status(StatusCode::BAD_REQUEST)
+                    .body(Body::empty())
+                    .unwrap();
+            }
+        };
+        Response::builder()
+            .status(StatusCode::OK)
+            .body(Body::from(data.to_string()))
+            .unwrap()
+    }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/", listener.local_addr().unwrap());
+    let backend = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+    let client = BeaconClient::new(
+        base.parse().unwrap(),
+        Duration::from_secs(2),
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    let tools = explore::ExploreTools::new(client);
+    for operation in ["node.search", "route.list", "trace.search"] {
+        let first = tools
+            .execute(
+                "beacon_explore",
+                Some(
+                    json!({"mode": "execute", "operation": operation, "args": {"limit": 1}})
+                        .as_object()
+                        .unwrap()
+                        .clone(),
+                ),
+            )
+            .await
+            .unwrap();
+        let continuation = first["continuation"].as_str().expect(operation);
+        let replay = tools
+            .execute(
+                "beacon_explore",
+                Some(json!({"mode": "execute", "operation": operation, "args": {"limit": 1}, "continuation": continuation})
+                    .as_object().unwrap().clone()),
+            )
+            .await
+            .unwrap();
+        assert_eq!(replay["data"]["items"], json!([]), "{operation}: {replay}");
+        assert!(replay.get("continuation").is_none());
+    }
+    backend.abort();
+}
