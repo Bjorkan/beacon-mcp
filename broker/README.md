@@ -81,9 +81,11 @@ public MCP tools.
 
 Verified in CI against a simulated Beacon: full DCR, browser consent, PKCE,
 refresh, introspection and revocation. The upstream v2.3.4 account and app-code
-contracts were reviewed. Before production: verify database restart, audit the pinned npm lockfile and test full real
-browser/client flow (local and portal), redirects, DCR, refresh, revocation,
-account switching, proxy TLS, concurrency and failure cases. The companion container is built and smoke-tested by the repository CI on
+contracts were reviewed. Release verification uses upstream source review and automated integration tests,
+including database restart, dependency audit, DCR, signed CIMD, refresh and
+revocation with simulated Beacon. Live Beacon and ChatGPT interoperability are
+not independently verified; operators should validate their deployment's TLS,
+account configuration and client connection before making it available to users. The companion container is built and smoke-tested by the repository CI on
 pull requests and main/tag pushes. After all Rust and broker gates pass, the
 existing release workflow publishes both matching SHA-tagged images on main or
 version-tag pushes; pull requests do not publish. No production login is implied.
