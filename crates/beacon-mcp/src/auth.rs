@@ -14,7 +14,9 @@ use axum::{
 use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{collections::{HashMap, HashSet},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},};
 use tokio::sync::Semaphore;
 use url::Url;
 use uuid::Uuid;
@@ -23,6 +25,47 @@ const SCOPE: &str = "beacon:read";
 const METADATA: &str = "/.well-known/oauth-protected-resource";
 const MAX_TOKEN: usize = 8192;
 const MAX_RESPONSE: usize = 16 * 1024;
+const MAX_USERS: usize = 4096;
+const GLOBAL_PER_MINUTE: u32 = 600;
+const USER_PER_MINUTE: u32 = 120;
+
+struct RateWindow {
+    since: Instant,
+    total: u32,
+    users: HashMap<Uuid, u32>,
+}
+
+impl RateWindow {
+    fn new() -> Self {
+        Self {
+            since: Instant::now(),
+            total: 0,
+            users: HashMap::new(),
+        }
+    }
+
+    fn take(&mut self, user: Option<Uuid>) -> bool {
+        if self.since.elapsed() >= Duration::from_secs(60) {
+            *self = Self::new();
+        }
+        if let Some(user) = user {
+            if !self.users.contains_key(&user) && self.users.len() >= MAX_USERS {
+                return false;
+            }
+            let count = self.users.entry(user).or_default();
+            if *count >= USER_PER_MINUTE {
+                return false;
+            }
+            *count += 1;
+        } else {
+            if self.total >= GLOBAL_PER_MINUTE {
+                return false;
+            }
+            self.total += 1;
+        }
+        true
+    }
+}
 
 // Deliberately no Debug implementation: this contains a client secret.
 pub struct Auth {
@@ -36,6 +79,7 @@ pub struct Auth {
     allowed: HashSet<Uuid>,
     http: reqwest::Client,
     permits: Semaphore,
+    rates: Mutex<RateWindow>,
     challenge: HeaderValue,
     invalid: HeaderValue,
     insufficient: HeaderValue,
@@ -49,6 +93,7 @@ struct Claims {
     aud: Option<Audience>,
     scope: Option<String>,
     exp: Option<i64>,
+    token_type: Option<String>,
     nbf: Option<i64>,
 }
 
@@ -161,6 +206,7 @@ impl Auth {
             allowed,
             http,
             permits: Semaphore::new(32),
+            rates: Mutex::new(RateWindow::new()),
             challenge: missing,
             invalid,
             insufficient,
@@ -170,12 +216,13 @@ impl Auth {
     fn check(&self, claims: Claims, now: i64) -> Result<Uuid, Denial> {
         let audience = match claims.aud {
             Some(Audience::One(aud)) => aud == self.resource,
-            Some(Audience::Many(aud)) => aud.iter().any(|aud| aud == &self.resource),
+            Some(Audience::Many(aud)) => aud.len() == 1 && aud[0] == self.resource,
             None => false,
         };
         if !claims.active
             || claims.iss.as_deref() != Some(self.issuer.as_str())
             || !audience
+            || !claims.token_type.as_deref().is_some_and(|kind| kind.eq_ignore_ascii_case("Bearer"))
             || !claims.exp.is_some_and(|exp| exp > now)
             || claims.nbf.is_some_and(|nbf| nbf > now)
         {
@@ -236,6 +283,16 @@ impl Auth {
         }
         let claims = serde_json::from_slice::<Claims>(&body).map_err(|_| Denial::Unavailable)?;
         self.check(claims, chrono::Utc::now().timestamp())
+    }
+
+    fn admit(&self, user: Option<Uuid>) -> bool {
+        self.rates.lock().is_ok_and(|mut rates| rates.take(user))
+    }
+
+    fn rate_limited(&self) -> Response {
+        let mut response = self.response(StatusCode::TOO_MANY_REQUESTS, None);
+        response.headers_mut().insert("retry-after", HeaderValue::from_static("60"));
+        response
     }
 
     fn metadata(&self) -> Value {
@@ -307,8 +364,14 @@ async fn require_auth(State(auth): State<Arc<Auth>>, mut request: Request, next:
     let Some(token) = bearer(request.headers()) else {
         return auth.response(StatusCode::UNAUTHORIZED, Some(&auth.challenge));
     };
+    if !auth.admit(None) {
+        return auth.rate_limited();
+    }
     match auth.verify(token).await {
         Ok(user) => {
+            if !auth.admit(Some(user)) {
+                return auth.rate_limited();
+            }
             // Keep the credential out of rmcp and all public Beacon API requests.
             request.headers_mut().remove(AUTHORIZATION);
             request.extensions_mut().insert(user);
@@ -394,6 +457,7 @@ mod tests {
             "aud": "https://mcp.example.org",
             "sub": USER,
             "scope": SCOPE,
+            "token_type": "Bearer",
             "exp": chrono::Utc::now().timestamp() + 600,
         })
     }
@@ -411,6 +475,9 @@ mod tests {
             ("exp", json!(now), Denial::Invalid),
             ("nbf", json!(now + 60), Denial::Invalid),
             ("scope", json!("beacon:read-other"), Denial::Scope),
+            ("token_type", json!(null), Denial::Invalid),
+            ("aud", json!(["https://mcp.example.org", "https://other.example.org"]), Denial::Invalid),
+            ("sub", json!("not-a-uuid"), Denial::Invalid),
             (
                 "sub",
                 json!("123e4567-e89b-42d3-a456-426614174001"),
@@ -421,6 +488,23 @@ mod tests {
             claims[key] = value;
             assert_eq!(check(claims), Err(expected), "{key}");
         }
+    }
+
+    #[test]
+    fn rate_windows_bound_global_and_user_requests() {
+        let mut window = RateWindow::new();
+        let user = Uuid::parse_str(USER).unwrap();
+        for _ in 0..USER_PER_MINUTE {
+            assert!(window.take(Some(user)));
+        }
+        assert!(!window.take(Some(user)));
+        for _ in 0..GLOBAL_PER_MINUTE {
+            assert!(window.take(None));
+        }
+        assert!(!window.take(None));
+        window.since -= Duration::from_secs(60);
+        assert!(window.take(None));
+        assert!(window.take(Some(user)));
     }
 
     #[tokio::test]
