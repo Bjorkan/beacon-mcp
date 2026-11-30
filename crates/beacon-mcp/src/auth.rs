@@ -1304,6 +1304,11 @@ mod tests {
                     .unwrap();
                 assert_eq!(response["result"]["isError"], false, "{response}");
                 assert!(response["result"]["structuredContent"]["data"].is_object());
+                let text = response["result"]["content"][0]["text"].as_str().unwrap();
+                assert_eq!(
+                    serde_json::from_str::<Value>(text).unwrap(),
+                    response["result"]["structuredContent"]
+                );
             }
             let denied: Value = rpc(token, "tools/call", json!({"name":other,"arguments":{}}))
                 .send()
@@ -1366,6 +1371,13 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(response["result"]["isError"], !allowed, "{response}");
+            if allowed {
+                let text = response["result"]["content"][0]["text"].as_str().unwrap();
+                assert_eq!(
+                    serde_json::from_str::<Value>(text).unwrap(),
+                    response["result"]["structuredContent"]
+                );
+            }
         }
         assert_eq!(reads.load(Ordering::SeqCst), 3);
         shutdown.cancel();
