@@ -1,0 +1,60 @@
+// Beacon credentials are stored only as encrypted database records. Expiration
+// disables authorization immediately; the credential remains in a bounded
+// cleanup queue until its own upstream session has been ended.
+export class DurableVault {
+  #cleaning = false;
+  constructor(beacon, database, { now = Date.now, ttl = 86400000, limit = 512 } = {}) {
+    this.beacon = beacon;
+    this.records = database.adapter('BeaconGrant');
+    this.grants = database.adapter('Grant');
+    this.now = now;
+    this.ttl = ttl;
+    this.limit = limit;
+  }
+  async available(pending = 0) {
+    return (await this.records.list()).length + pending < this.limit;
+  }
+  async put(grantId, link) {
+    await this.records.insert(grantId, {
+      grantId, subject: link.subject, token: link.token,
+      expires: Math.min(link.expires, this.now() + this.ttl), upstreamExpires: link.expires,
+    });
+  }
+  async remove(grantId) {
+    const record = await this.records.find(grantId);
+    if (record && !record.revoked) await this.records.upsert(grantId, { ...record, revoked: true });
+  }
+  async valid(grantId, subject) {
+    if (typeof grantId !== 'string') return false;
+    const record = await this.records.find(grantId);
+    if (!record || record.revoked || record.expires <= this.now() || record.subject !== subject) return false;
+    const actual = await this.beacon.user(record.token, true);
+    if (actual !== subject) {
+      await this.remove(grantId);
+      return false;
+    }
+    const current = await this.records.find(grantId);
+    return !!current && !current.revoked && current.token === record.token &&
+      current.subject === subject && current.expires > this.now();
+  }
+  async cleanup() {
+    if (this.#cleaning) return;
+    this.#cleaning = true;
+    try {
+      let attempted = 0;
+      for (const record of await this.records.list()) {
+        if (record.upstreamExpires <= this.now()) {
+          await this.records.destroy(record.grantId);
+          continue;
+        }
+        if (!record.revoked && record.expires > this.now() && await this.grants.find(record.grantId)) continue;
+        if (++attempted > 16) break;
+        // Never send a web cookie or terminate any other device's session.
+        await this.remove(record.grantId);
+        try {
+          if (await this.beacon.logout(record.token)) await this.records.destroy(record.grantId);
+        } catch { /* Retry a transient upstream failure on the next sweep. */ }
+      }
+    } finally { this.#cleaning = false; }
+  }
+}

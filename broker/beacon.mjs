@@ -20,7 +20,7 @@ export class Beacon {
     this.fetcher = fetcher;
   }
 
-  async #request(path, { session, bearer, body } = {}) {
+  async #request(path, { session, bearer, body, logout = false } = {}) {
     if (this.#pending >= 32) throw new Error('Beacon unavailable');
     this.#pending++;
     try {
@@ -39,8 +39,9 @@ export class Beacon {
       });
       if (response.status === 401) {
         await response.body?.cancel();
-        return undefined;
+        return logout ? true : undefined;
       }
+      if (logout && response.status === 204) return true;
       if (!response.ok || !response.body) {
         await response.body?.cancel();
         throw new Error('Beacon unavailable');
@@ -74,8 +75,17 @@ export class Beacon {
     return uuid(value?.user?.id);
   }
 
+  async logout(token) {
+    if (!token || !TOKEN.test(token)) return false;
+    return (await this.#request('/auth/logout', { bearer: token, body: {}, logout: true })) === true;
+  }
+
   async link(session, expected) {
     if (!session || !TOKEN.test(session) || !uuid(expected)) return undefined;
+    // Beacon v2.3.4 ends the oldest app session at the 11th login. Refuse
+    // to create a new session when all 10 slots are already occupied.
+    const sessions = await this.#request('/me/sessions', { session });
+    if (!Array.isArray(sessions?.sessions) || sessions.sessions.filter(s => s.kind === 'app').length >= 10) return undefined;
     const verifier = randomBytes(32).toString('base64url');
     const challenge = createHash('sha256').update(verifier).digest('base64url');
     const state = randomBytes(24).toString('base64url');

@@ -2,6 +2,8 @@ import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { memoryAdapter } from './store.mjs';
+import { openDatabase } from './database.mjs';
+import { DurableVault } from './durable-vault.mjs';
 import express from 'express';
 import Provider, { errors } from 'oidc-provider';
 import { Beacon, Vault, browserSession, uuid } from './beacon.mjs';
@@ -36,17 +38,18 @@ export function config(env) {
 const esc = value => String(value).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export function build(cfg, beacon = new Beacon(cfg.beaconOrigin)) {
-  const vault = new Vault(beacon);
-  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const key = privateKey.export({ format: 'jwk' });
+export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database) {
+  const vault = database ? new DurableVault(beacon, database) : new Vault(beacon);
+  const key = database?.jwk ?? { ...generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'jwk' }),
+    use: 'sig', alg: 'RS256', kid: randomBytes(16).toString('hex') };
+  const consenting = new Set(), linkingUsers = new Set();
   const provider = new Provider(cfg.issuer, {
-    adapter: memoryAdapter(),
+    adapter: database?.adapter ?? memoryAdapter(),
     // Public DCR must not turn the authorization server into an SSRF proxy.
     // Neither client metadata URL resolution nor remote key retrieval is used.
     fetch: async () => { throw new Error('Remote OAuth metadata disabled'); },
-    jwks: { keys: [{ ...key, use: 'sig', alg: 'RS256', kid: randomBytes(16).toString('hex') }] },
-    cookies: { keys: [randomBytes(32).toString('base64url')], names: {
+    jwks: { keys: [key] },
+    cookies: { keys: [database?.cookieKey ?? randomBytes(32).toString('base64url')], names: {
       session: '_beacon_mcp_session', interaction: '_beacon_mcp_interaction',
       resume: '_beacon_mcp_resume',
     }},
@@ -101,8 +104,9 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin)) {
   // Only the loopback-bound broker / trusted TLS reverse proxy may reach this
   // service. The entry point replaces forwarded host/protocol headers.
   provider.proxy = true;
-  provider.on('grant.revoked', (_ctx, grantId) => vault.remove(grantId));
-  provider.on('grant.destroyed', grant => vault.remove(grant.jti));
+  const revoke = grantId => Promise.resolve(vault.remove(grantId)).catch(() => {});
+  provider.on('grant.revoked', (_ctx, grantId) => { void revoke(grantId); });
+  provider.on('grant.destroyed', grant => { void revoke(grant.jti); });
   const app = express();
   app.disable('x-powered-by');
   const router = express.Router();
@@ -170,7 +174,7 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin)) {
     if (!user || !cfg.allowed(user)) return res.sendStatus(403);
     if (info.prompt.name === 'login') return provider.interactionFinished(req, res,
       { login: { accountId: user, remember: false } }, { mergeWithLastSubmission: false });
-    if (info.session?.accountId !== user || !vault.available()) return res.sendStatus(403);
+    if (info.session?.accountId !== user || consenting.has(info.uid) || linkingUsers.has(user)) return res.sendStatus(403);
     const requested = info.prompt.details.missingResourceScopes ?? {};
     if (Object.keys(requested).some(resource => resource !== cfg.resource) ||
         Object.values(requested).flat().some(scope => scope !== SCOPE)) return res.sendStatus(403);
@@ -181,11 +185,26 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin)) {
     if (oidcScopes.length) grant.addOIDCScope(oidcScopes.join(' '));
     if (requested[cfg.resource]?.includes(SCOPE)) grant.addResourceScope(cfg.resource, SCOPE);
     else return res.sendStatus(403);
-    const linked = await beacon.link(session, user);
-    if (!linked) return res.sendStatus(403);
-    const grantId = await grant.save();
-    vault.put(grantId, linked);
-    return provider.interactionFinished(req, res, { consent: { grantId } }, { mergeWithLastSubmission: true });
+    consenting.add(info.uid);
+    linkingUsers.add(user);
+    let linked, grantId, saved = false;
+    try {
+      if (!(await vault.available(consenting.size - 1))) return res.sendStatus(503);
+      grantId = await grant.save();
+      linked = await beacon.link(session, user);
+      if (!linked) { await grant.destroy(); return res.sendStatus(403); }
+      await vault.put(grantId, linked);
+      saved = true;
+      return await provider.interactionFinished(req, res, { consent: { grantId } }, { mergeWithLastSubmission: true });
+    } catch (error) {
+      if (saved) await revoke(grantId);
+      else if (linked && beacon.logout) await beacon.logout(linked.token).catch(() => {});
+      if (grantId) await grant.destroy().catch(() => {});
+      throw error;
+    } finally {
+      consenting.delete(info.uid);
+      linkingUsers.delete(user);
+    }
   });
   router.use(provider.callback());
   app.use(PREFIX, router);
@@ -194,7 +213,7 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin)) {
     else res.end();
   });
   let windowStart = Date.now(), requests = 0, registrations = 0;
-  return createServer({ requestTimeout: 10000, headersTimeout: 10000, maxHeaderSize: 16384 }, (req, res) => {
+  const server = createServer({ requestTimeout: 10000, headersTimeout: 10000, maxHeaderSize: 16384 }, (req, res) => {
     if (req.headers.host !== new URL(cfg.beaconOrigin).host) {
       res.writeHead(403).end(); return;
     }
@@ -215,11 +234,27 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin)) {
     }
     app(req, res);
   });
+  if (database) {
+    const sweep = () => { void vault.cleanup().catch(() => {}); };
+    const timer = setInterval(sweep, 60000);
+    timer.unref();
+    server.once('listening', sweep);
+    server.once('close', () => clearInterval(timer));
+  }
+  return server;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const cfg = config(process.env);
   const bind = process.env.BROKER_BIND ?? '127.0.0.1';
   if (!['127.0.0.1', '0.0.0.0'].includes(bind)) throw new Error('Invalid BROKER_BIND');
-  build(cfg).listen(3001, bind, () => console.log('Beacon OAuth broker listening on port 3001'));
+  // No fallback to RAM if the mounted directory or encryption key is invalid.
+  process.umask(0o077);
+  const database = await openDatabase({ directory: required(process.env, 'BROKER_DATA_DIR'),
+    key: required(process.env, 'BROKER_STORAGE_KEY'), issuer: cfg.issuer, resource: cfg.resource });
+  const server = build(cfg, new Beacon(cfg.beaconOrigin), database);
+  server.listen(3001, bind, () => console.log('Beacon OAuth broker listening on port 3001'));
+  for (const signal of ['SIGINT','SIGTERM']) process.once(signal, () => {
+    server.close(async () => { await database.close(); });
+  });
 }

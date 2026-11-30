@@ -17,6 +17,7 @@ test('dedicated PKCE session is isolated from the browser cookie and revocable',
     assert.equal(opts.redirect, 'error');
     const path = new URL(url).pathname;
     const body = opts.body && JSON.parse(opts.body);
+    if (path.endsWith('/me/sessions')) return Response.json({ sessions: [] });
     if (path.endsWith('/app/code')) {
       assert.equal(opts.headers.Cookie, 'beacon_session=browser');
       assert.equal(opts.headers['X-Beacon-CSRF'], '1');
@@ -45,4 +46,23 @@ test('dedicated PKCE session is isolated from the browser cookie and revocable',
 test('upstream outage is not interpreted as successful authentication', async () => {
   const beacon = new Beacon(origin, async () => new Response(null, { status: 503 }));
   await assert.rejects(beacon.user('token', true), /Beacon unavailable/);
+});
+
+test('does not request a new app session when Beacon has no free slots', async () => {
+  const beacon = new Beacon(origin, async (url, opts) => {
+    assert.equal(new URL(url).pathname, '/api/v1/me/sessions');
+    assert.equal(opts.headers.Cookie, 'beacon_session=browser');
+    return Response.json({ sessions: Array.from({ length: 10 }, () => ({ kind: 'app' })) });
+  });
+  assert.equal(await beacon.link('browser', user), undefined);
+});
+test('logout ends only the dedicated bearer session', async () => {
+  const beacon = new Beacon(origin, async (url, opts) => {
+    assert.equal(new URL(url).pathname, '/api/v1/auth/logout');
+    assert.equal(opts.method, 'POST');
+    assert.equal(opts.headers.Authorization, 'Bearer dedicated');
+    assert.equal(opts.headers.Cookie, undefined);
+    return new Response(null, { status: 204 });
+  });
+  assert.equal(await beacon.logout('dedicated'), true);
 });
