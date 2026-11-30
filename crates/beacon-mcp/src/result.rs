@@ -106,6 +106,12 @@ fn telemetry_facts(data: &Value, sources: &Value) -> Vec<String> {
 
 fn polling_facts(data: &Value) -> Vec<String> {
     let mut facts = Vec::new();
+    if data.pointer("/node/isForeignPoller").and_then(Value::as_bool) == Some(true) {
+        facts.push("node reports foreign poller flag".to_owned());
+    }
+    if data.pointer("/node/isLocalPoller").and_then(Value::as_bool) == Some(true) {
+        facts.push("node reports local poller flag".to_owned());
+    }
     if let Some(polling) = data.get("node.polling") {
         match polling.get("poller") {
             Some(Value::Null) => facts.push("polling unassigned by this server (readings may still arrive)".to_owned()),
