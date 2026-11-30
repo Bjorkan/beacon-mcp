@@ -40,10 +40,38 @@ function threshold(v) {
     default: return false;
   }
 }
+// Canonical identities from the pinned GET/PUT Atlas DTOs. Read-only
+// resolved IDs never identify a removal; the radio public key does.
+function pinIdentity(p) {
+  if (p?.kind === 'node' && key(p.publicKey)) return 'node:' + p.publicKey.toLowerCase();
+  if (p?.kind === 'observer' && key(p.observerPublicKey)) return 'observer:' + p.observerPublicKey.toLowerCase();
+}
+function removalList(v) {
+  if (!Array.isArray(v) || v.length > 100 ||
+      !v.every(x => typeof x === 'string' && /^(node|observer):[a-fA-F0-9]{64}$/.test(x))) return undefined;
+  const normalized = v.map(x => x.toLowerCase());
+  return new Set(normalized).size === normalized.length ? normalized : undefined;
+}
+// Compare against a fresh authenticated GET, not a document supplied by
+// the model. The subsequent PUT still uses upstream's atomic revision check.
+export function atlasPrecondition(current, args) {
+  if (!current || !Number.isSafeInteger(current.revision) || !Array.isArray(current.pins)) return 'invalid_atlas';
+  if (current.revision !== args.baseRevision) return 'atlas_conflict';
+  const existing = current.pins.map(pinIdentity);
+  const desired = args.pins.map(pinIdentity);
+  if (existing.some(x => !x) || desired.some(x => !x) ||
+      new Set(existing).size !== existing.length) return 'invalid_atlas';
+  const acknowledged = removalList(args.removePins ?? []);
+  if (!acknowledged) return 'atlas_removals_mismatch';
+  const next = new Set(desired);
+  const removed = existing.filter(id => !next.has(id));
+  if (removed.length !== acknowledged.length || removed.some(id => !acknowledged.includes(id))) return 'atlas_removals_mismatch';
+}
 export function writeRequest(operation, v) {
   if (!v || v.confirm !== true) return undefined;
   if (operation === 'atlas_replace') {
-    if (!object(v,['confirm','baseRevision','range','pins']) || !Number.isSafeInteger(v.baseRevision) ||
+    if (!object(v,['confirm','baseRevision','range','pins','removePins']) ||
+        (own(v,'removePins') && !removalList(v.removePins)) || !Number.isSafeInteger(v.baseRevision) ||
         v.baseRevision < 0 || !['24h','3d','7d'].includes(v.range) ||
         !Array.isArray(v.pins) || v.pins.length > 100 || !v.pins.every(pin)) return undefined;
     const ids = v.pins.map(p => p.kind + ':' + (p.publicKey ?? p.observerPublicKey).toLowerCase());

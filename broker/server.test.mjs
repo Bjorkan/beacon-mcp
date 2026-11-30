@@ -301,7 +301,7 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
       ...(authorized ? { Authorization: 'Basic ' + Buffer.from(cfg.clientId + ':' + cfg.secret).toString('base64') } : {}) },
     body: JSON.stringify({ token, operation, ...extra }),
   });
-  const atlasArgs = { confirm: true, baseRevision: 1, range: '24h', pins: [] };
+  const atlasArgs = { confirm: true, baseRevision: 1, range: '24h', pins: [pin] };
   const alertArgs = { confirm: true, email: false };
   const writeOperation = isCimd ? 'alert_channels' : 'atlas_replace';
   const writeArgs = isCimd ? alertArgs : atlasArgs;
@@ -339,7 +339,18 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
         const conflict = await mutate('atlas_replace', {...atlasArgs,baseRevision:0});
         assert.equal(conflict.status,409);
         assert.equal(conflict.json().error,'atlas_conflict');
-        assert.equal(mutations.length,2);
+        // A stale revision and an unacknowledged removal must not dispatch.
+        assert.equal(mutations.length,1);
+        const remove = {...atlasArgs,baseRevision:atlas.revision,pins:[]};
+        const denied = await mutate('atlas_replace',remove);
+        assert.equal(denied.status,412);
+        assert.equal(denied.json().error,'atlas_removals_mismatch');
+        assert.equal(mutations.length,1);
+        assert.equal((await mutate('atlas_replace',{...remove,removePins:['node:'+radioKey]})).status,200);
+        assert.deepEqual(atlas.pins,[]);
+        assert.equal((await mutate('atlas_replace',{...atlasArgs,baseRevision:atlas.revision})).status,200);
+        assert.deepEqual(atlas.pins,[pin]);
+        assert.equal(mutations.length,3);
       }
     } else assert.equal(mutations.length, 0);
   } else {
@@ -388,7 +399,10 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
           assert.equal(updatedAtlas.pins[0].name,'Renamed fixture');
           assert.equal((await gateway.callTool(tokens.access_token,'beacon_alerts')).targets[0].name,'Renamed fixture');
           await gateway.callTool(tokens.access_token,'beacon_atlas_replace',replace,'CONFLICT');
-          assert.equal(mutations.length,before+5);
+          await gateway.callTool(tokens.access_token,'beacon_atlas_replace',
+            {...replace,baseRevision:updatedAtlas.revision,pins:[]},'ATLAS_REMOVAL_MISMATCH');
+          assert.equal((await gateway.callTool(tokens.access_token,'beacon_atlas')).pins[0].name,'Renamed fixture');
+          assert.equal(mutations.length,before+4);
         }
       } else {
         const args = {confirm:true,baseRevision:current.revision,range:'7d',pins:[pin]};
@@ -398,7 +412,7 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
         assert.deepEqual(nextAtlas.pins,[pin]);
         await gateway.callTool(tokens.access_token,'beacon_atlas_replace',args,'CONFLICT');
         assert.equal((await gateway.callTool(tokens.access_token,readTool)).revision,nextAtlas.revision);
-        assert.equal(mutations.length,before+2);
+        assert.equal(mutations.length,before+1);
       }
     }
     if (!writing) assert.equal(mutations.length,before);

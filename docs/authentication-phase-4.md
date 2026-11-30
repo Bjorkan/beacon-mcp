@@ -42,3 +42,9 @@ or rule IDs safely. Both representations carry the same already-authorized
 and projected DTO; there is no added access, cache or upstream request. This
 is a deliberate personal-tool exception to the compact public text fallback.
 The integration suite verifies exact parity and credential exclusion.
+
+Atlas replacement additionally verifies the exact explicit removal list against
+the authenticated current Atlas. Stale revisions and implicit removals are
+rejected before dispatch, while upstream still enforces the atomic revision
+check. Broker and gateway tests cover accepted explicit removal, denied
+implicit removal and stale revision without mutation.

@@ -81,3 +81,11 @@ including invalid credentials, and eight concurrent account operations).
 The single fixed bucket is intentional for the single-replica broker behind
 a trusted proxy. It cannot be bypassed with forwarded IP headers. The gateway
 has its separate per-user request quota. Restart resets in-memory limits.
+
+Atlas replacement has an additional broker-enforced precondition: `removePins`
+contains the exact intentional removals as `node:<publicKey>` or
+`observer:<observerPublicKey>`. It defaults to empty. The broker reads the
+current Atlas and rejects a stale revision (409) or mismatched removals (412)
+without dispatching a PUT. The upstream revision check still protects against
+concurrent changes after preflight. Exclude read-only IDs from the replacement
+payload. This guard does not independently prove human confirmation.

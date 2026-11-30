@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeRequest } from './personal-write.mjs';
+import { atlasPrecondition, writeRequest } from './personal-write.mjs';
 const key = 'a'.repeat(64);
 const pin = {kind:'node',publicKey:key,name:'node',telemetryTiles:['humidity','pressure','gas','power']};
 const atlas = {confirm:true,baseRevision:1,range:'7d',pins:[pin]};
@@ -18,4 +18,18 @@ test('alert thresholds use exact native units and target shape', () => {
   assert.equal(writeRequest('alert_delete',{confirm:true,id:'../devices'}),undefined);
   assert.equal(writeRequest('alert_channels',{confirm:true}),undefined);
   assert.deepEqual(writeRequest('alert_channels',{confirm:true,push:false}).body,{push:false});
+});
+
+test('Atlas removal precondition requires exact explicitly acknowledged identities', () => {
+  const observer = {kind:'observer',observerPublicKey:'b'.repeat(64),name:'observer'};
+  const current = {revision:1,pins:[pin,observer]};
+  const next = {...atlas,pins:[pin]};
+  const id = 'observer:' + observer.observerPublicKey;
+  assert.equal(atlasPrecondition(current,next),'atlas_removals_mismatch');
+  assert.equal(atlasPrecondition(current,{...next,removePins:[id]}),undefined);
+  assert.equal(atlasPrecondition(current,{...next,removePins:['node:'+key]}),'atlas_removals_mismatch');
+  assert.equal(atlasPrecondition(current,{...next,baseRevision:0,removePins:[id]}),'atlas_conflict');
+  assert.equal(atlasPrecondition({...current,pins:[{}]},next),'invalid_atlas');
+  assert.equal(writeRequest('atlas_replace',{...next,removePins:[id,id]}),undefined);
+  assert.equal(writeRequest('atlas_replace',{...next,removePins:[id]}).body.removePins,undefined);
 });

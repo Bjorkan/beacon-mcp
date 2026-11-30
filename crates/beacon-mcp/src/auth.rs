@@ -771,7 +771,7 @@ impl PersonalContext {
             .auth
             .http
             .post(url)
-            .timeout(Duration::from_secs(12))
+            .timeout(Duration::from_secs(if operation == "atlas_replace" { 20 } else { 12 }))
             .basic_auth(&self.auth.client_id, Some(&self.auth.client_secret))
             .json(&body)
             .send()
@@ -783,6 +783,9 @@ impl PersonalContext {
             StatusCode::FORBIDDEN => return Err("INSUFFICIENT_SCOPE"),
             StatusCode::NOT_FOUND => return Err("UNSUPPORTED"),
             StatusCode::CONFLICT if writing => return Err("CONFLICT"),
+            StatusCode::PRECONDITION_FAILED if operation == "atlas_replace" => {
+                return Err("ATLAS_REMOVAL_MISMATCH");
+            }
             StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY if writing => {
                 return Err("INVALID_ARGUMENT");
             }

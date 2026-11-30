@@ -1030,6 +1030,9 @@ impl ServerHandler for BeaconServer {
                         "CONFLICT" => {
                             "Conflict: re-read current Atlas or Alerts and confirm a revised change. Do not retry automatically."
                         }
+                        "ATLAS_REMOVAL_MISMATCH" => {
+                            "Atlas removal list does not match the current pins. Re-read Atlas and confirm exactly which pins and associated alert rules may be removed."
+                        }
                         "WRITE_OUTCOME_UNKNOWN" => {
                             "Write outcome unknown. Re-read current state before any further mutation; do not retry automatically."
                         }

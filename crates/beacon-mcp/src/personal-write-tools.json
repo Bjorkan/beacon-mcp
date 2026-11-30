@@ -1,7 +1,7 @@
 {
   "atlas_replace": {
     "name": "beacon_atlas_replace",
-    "description": "Replace the entire personal Atlas using the revision from a fresh beacon_atlas read. Preserve all unrelated pins, names, order, tiles and settings; unpinning can delete associated alert rules. Show proposed changes and obtain explicit confirmation. On conflict re-read and obtain confirmation; never auto-retry.",
+    "description": "Replace the entire personal Atlas using the revision from a fresh beacon_atlas read. Preserve all unrelated pins, names, order, tiles and settings; unpinning can delete associated alert rules. Show proposed changes and obtain explicit confirmation. On conflict re-read and obtain confirmation; never auto-retry. Include removePins for every intentionally removed pin; broker rejects any mismatch against the current Atlas. Omit read-only id and observerId fields from replacement pins.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -105,6 +105,15 @@
               "name"
             ],
             "additionalProperties": false
+          }
+        },
+        "removePins": {
+          "type": "array",
+          "maxItems": 100,
+          "description": "Exact identities of every intentionally removed pin, as node:<64-hex publicKey> or observer:<64-hex observerPublicKey>. Omit or use [] when removing none. Must match the difference from a fresh Atlas read. Confirm associated alert deletion with the user.",
+          "items": {
+            "type": "string",
+            "pattern": "^(node|observer):[A-Fa-f0-9]{64}$"
           }
         }
       },

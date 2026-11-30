@@ -147,8 +147,11 @@ with pagination.hasMore=false and an explicit truncated flag.
 
 Tool errors use the canonical codes `INVALID_ARGUMENT`, `NOT_FOUND`,
 `DEADLINE_EXCEEDED`, `RESPONSE_TOO_LARGE`, `RESOURCE_EXHAUSTED`, `UNAVAILABLE`,
-and `INTERNAL`. Success text is a brief confirmation; structured data is
-never duplicated in the text block.
+and `INTERNAL`. Public success text is a brief confirmation. Personal account
+tools include their bounded, projected JSON envelope in text for MCP clients
+without structuredContent support. Atlas replacement requires an exact explicit
+removal list checked against a fresh authenticated GET before the PUT; revision
+checks remain authoritative upstream.
 
 ## Configuration and deployment
 
