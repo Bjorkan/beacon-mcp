@@ -43,7 +43,21 @@
           ]
         },
         "subject": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "identity": {
+              "type": "string"
+            },
+            "entity": {
+              "type": "string"
+            }
+          }
         },
         "query": {
           "type": "object"
@@ -54,12 +68,125 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+              "description": "Bounded candidates; select a verified UUID, never guess.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "identity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "entity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "tools": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "protocol": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "limits": {
+              "type": "object",
+              "properties": {
+                "default": {
+                  "type": "integer"
+                },
+                "max": {
+                  "type": "integer"
+                }
+              }
+            },
+            "retention": {
+              "type": "object"
+            },
+            "featureSupport": {
+              "type": "object",
+              "properties": {
+                "polling": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "sensors": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "server": {
+              "type": "object"
             }
           }
         },
         "evidence": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "section": {
+                "type": "string"
+              },
+              "sourceOp": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "provenance": {
+                "type": "string"
+              },
+              "effectiveQuery": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "fetchedAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "httpStatus": {
+                "type": "integer"
+              }
+            }
+          }
         },
         "coverage": {
           "type": "string"
@@ -109,7 +236,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -127,7 +257,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -147,7 +280,7 @@
   },
   "beacon_search": {
     "name": "beacon_search",
-    "description": "Search and resolve MeshCore entities. Accepts name, UUID, full public key, or supported prefix plus optional IATA area. Exact matches resolve deterministically; ambiguous or colliding inputs return bounded candidates, never a guess. Missing means not found, never zero.",
+    "description": "Search and resolve MeshCore entities. Accepts name, UUID, full public key, or supported prefix plus optional IATA area. Exact matches resolve deterministically; ambiguous or colliding inputs return bounded candidates, never a guess. Missing means not found, never zero. IATA filters describe where nodes have been observed, not necessarily their physical location.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -177,14 +310,16 @@
         },
         "iata": {
           "type": "string",
-          "maxLength": 3
+          "maxLength": 3,
+          "description": "IATA observation-area filter; a node may be observed in multiple areas. Not a physical-location filter."
         },
         "iatas": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "maxItems": 20
+          "maxItems": 20,
+          "description": "Observation-area codes; membership does not prove a node's physical location."
         },
         "region": {
           "type": "string",
@@ -261,7 +396,21 @@
           ]
         },
         "subject": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "identity": {
+              "type": "string"
+            },
+            "entity": {
+              "type": "string"
+            }
+          }
         },
         "query": {
           "type": "object"
@@ -272,12 +421,303 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+              "description": "Bounded candidates; select a verified UUID, never guess.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "identity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "entity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "identity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "entity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "pagination": {
+              "type": "object",
+              "properties": {
+                "hasMore": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "truncated": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "nextCursor": {}
+              }
+            },
+            "continuation": {
+              "type": "string"
+            },
+            "identity": {
+              "type": "string"
+            },
+            "entity": {
+              "type": "string"
+            },
+            "node": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "publicKey": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "lastSeen": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "lastAdvertAt": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "knownNeighborCount": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "isPoller": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "isObserver": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "isForeignPoller": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "isLocalPoller": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "stale": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "iatas": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "neighbors": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "snr": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "lastSeen": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "observer": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "displayName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "lastSeen": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "lastStatusAt": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "observationCount": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "resolved": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "truncated": {
+              "type": [
+                "boolean",
+                "null"
+              ]
             }
           }
         },
         "evidence": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "section": {
+                "type": "string"
+              },
+              "sourceOp": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "provenance": {
+                "type": "string"
+              },
+              "effectiveQuery": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "fetchedAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "httpStatus": {
+                "type": "integer"
+              }
+            }
+          }
         },
         "coverage": {
           "type": "string"
@@ -305,6 +745,62 @@
           "items": {
             "type": "string"
           }
+        },
+        "nextCalls": {
+          "type": "array",
+          "maxItems": 1,
+          "description": "Optional identity-based follow-up suggestion, not an instruction to execute.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "tool": {
+                "type": "string",
+                "enum": [
+                  "beacon_node_status",
+                  "beacon_observer_status",
+                  "beacon_history"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "arguments": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "nodeTelemetry",
+                      "observerTelemetry"
+                    ]
+                  },
+                  "range": {
+                    "type": "string",
+                    "enum": [
+                      "24h",
+                      "72h",
+                      "168h",
+                      "720h"
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "tool",
+              "reason",
+              "arguments"
+            ]
+          }
         }
       },
       "required": [
@@ -327,7 +823,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -345,7 +844,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -365,7 +867,7 @@
   },
   "beacon_node_status": {
     "name": "beacon_node_status",
-    "description": "Role-aware node health in one MCP call: identity, advert, originated activity, neighbor evidence, polling assignment vs live claim, trusted telemetry (missing is null), and poller targets where applicable. Battery and uptime without unrelated packet bodies. Sparse means missing; no live-reachability inference. Distinguish managed assignment, foreign claims, claimless local polling and independent trusted readings. Optional sensor channels and packet broker names are upstream evidence.",
+    "description": "Role-aware node health in one MCP call: identity, advert, originated activity, neighbor evidence, polling assignment vs live claim, trusted telemetry (missing is null), and poller targets where applicable. Battery and uptime without unrelated packet bodies. Sparse means missing; no live-reachability inference. Distinguish managed assignment, foreign claims, claimless local polling and independent trusted readings. Optional sensor channels and packet broker names are upstream evidence. Set compact=true to omit verbose node metadata and neighbor public keys without changing read budget, telemetry, or evidence.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -419,7 +921,12 @@
         },
         "iata": {
           "type": "string",
-          "maxLength": 3
+          "maxLength": 3,
+          "description": "IATA observation-area code (case-insensitive); not a guarantee of geographic location."
+        },
+        "compact": {
+          "type": "boolean",
+          "description": "Optional compact node projection (default false). Omits node meshmapper/metadata and embedded neighbor public keys; omitted paths are reported. Does not change detail tier or upstream reads."
         }
       },
       "required": []
@@ -444,7 +951,21 @@
           ]
         },
         "subject": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "identity": {
+              "type": "string"
+            },
+            "entity": {
+              "type": "string"
+            }
+          }
         },
         "query": {
           "type": "object"
@@ -455,12 +976,416 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+              "description": "Bounded candidates; select a verified UUID, never guess.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "identity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "entity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "node": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "publicKey": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "lastSeen": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "lastAdvertAt": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "knownNeighborCount": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "isPoller": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "isObserver": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "isForeignPoller": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "isLocalPoller": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "stale": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "iatas": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "neighbors": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "snr": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "lastSeen": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "node.telemetry": {
+              "type": "object",
+              "properties": {
+                "range": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "interval": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "points": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "t": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "readings": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "batteryMv": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "uptimeSeconds": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "temperatureC": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "counterSpanSecs": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "sensors": {
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "polled": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "untrustedReadings": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "foreign": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "node.polling": {
+              "type": "object",
+              "properties": {
+                "polled": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "poller": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "standbys": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "foreign": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "latestReadingAt": {
+                  "description": "Latest trusted reading timestamp; null means none reported."
+                }
+              }
+            },
+            "node.poller": {
+              "type": "object",
+              "properties": {
+                "claim": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "live": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "foreign": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "signed": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "slots": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "targets": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "readings24h": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "foreignReadings24h": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "node.activity": {
+              "type": "object",
+              "properties": {
+                "range": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "interval": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "points": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "summary": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "node.neighbors": {
+              "anyOf": [
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "array"
+                }
+              ]
+            },
+            "compaction": {
+              "type": "object",
+              "properties": {
+                "omittedFields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
             }
           }
         },
         "evidence": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "section": {
+                "type": "string"
+              },
+              "sourceOp": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "provenance": {
+                "type": "string"
+              },
+              "effectiveQuery": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "fetchedAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "httpStatus": {
+                "type": "integer"
+              }
+            }
+          }
         },
         "coverage": {
           "type": "string"
@@ -488,6 +1413,62 @@
           "items": {
             "type": "string"
           }
+        },
+        "nextCalls": {
+          "type": "array",
+          "maxItems": 1,
+          "description": "Optional identity-based follow-up suggestion, not an instruction to execute.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "tool": {
+                "type": "string",
+                "enum": [
+                  "beacon_node_status",
+                  "beacon_observer_status",
+                  "beacon_history"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "arguments": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "nodeTelemetry",
+                      "observerTelemetry"
+                    ]
+                  },
+                  "range": {
+                    "type": "string",
+                    "enum": [
+                      "24h",
+                      "72h",
+                      "168h",
+                      "720h"
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "tool",
+              "reason",
+              "arguments"
+            ]
+          }
         }
       },
       "required": [
@@ -510,7 +1491,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -528,7 +1512,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -587,7 +1574,8 @@
         },
         "iata": {
           "type": "string",
-          "maxLength": 3
+          "maxLength": 3,
+          "description": "IATA observation-area code (case-insensitive); not a guarantee of geographic location."
         }
       },
       "required": []
@@ -612,7 +1600,21 @@
           ]
         },
         "subject": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "identity": {
+              "type": "string"
+            },
+            "entity": {
+              "type": "string"
+            }
+          }
         },
         "query": {
           "type": "object"
@@ -623,12 +1625,237 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+              "description": "Bounded candidates; select a verified UUID, never guess.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "identity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "entity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "observer": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "displayName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "lastSeen": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "lastStatusAt": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "observationCount": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "observer.telemetry": {
+              "type": "object",
+              "properties": {
+                "range": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "interval": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "points": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "t": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "readings": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "batteryMv": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "uptimeSeconds": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "temperatureC": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "counterSpanSecs": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "sensors": {
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "polled": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "untrustedReadings": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "foreign": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "observer.activity": {
+              "type": "object",
+              "properties": {
+                "range": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "interval": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "points": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "summary": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                }
+              }
             }
           }
         },
         "evidence": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "section": {
+                "type": "string"
+              },
+              "sourceOp": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "provenance": {
+                "type": "string"
+              },
+              "effectiveQuery": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "fetchedAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "httpStatus": {
+                "type": "integer"
+              }
+            }
+          }
         },
         "coverage": {
           "type": "string"
@@ -656,6 +1883,62 @@
           "items": {
             "type": "string"
           }
+        },
+        "nextCalls": {
+          "type": "array",
+          "maxItems": 1,
+          "description": "Optional identity-based follow-up suggestion, not an instruction to execute.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "tool": {
+                "type": "string",
+                "enum": [
+                  "beacon_node_status",
+                  "beacon_observer_status",
+                  "beacon_history"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "arguments": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "nodeTelemetry",
+                      "observerTelemetry"
+                    ]
+                  },
+                  "range": {
+                    "type": "string",
+                    "enum": [
+                      "24h",
+                      "72h",
+                      "168h",
+                      "720h"
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "tool",
+              "reason",
+              "arguments"
+            ]
+          }
         }
       },
       "required": [
@@ -678,7 +1961,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -696,7 +1982,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -716,7 +2005,7 @@
   },
   "beacon_network_status": {
     "name": "beacon_network_status",
-    "description": "Area selectors are required; argless global is rejected. Scope is isolated by exact case-sensitive match against scope stats; missing vs zero vs truncated stay distinct. Regional network snapshot and coverage from the most recent rolled 24h. Not synchronized across regions; sparse buckets are missing, not zero.",
+    "description": "Area selectors are required; argless global is rejected. Scope is isolated by exact case-sensitive match against scope stats; missing vs zero vs truncated stay distinct. Regional network snapshot and coverage from the most recent rolled 24h. Not synchronized across regions; sparse buckets are missing, not zero. Supply exactly one of iata, iatas, region or regionId; scope is optional and cannot select an area alone.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -730,14 +2019,17 @@
       "properties": {
         "iata": {
           "type": "string",
-          "maxLength": 3
+          "maxLength": 3,
+          "description": "IATA observation-area code (case-insensitive); not a guarantee of geographic location."
         },
         "iatas": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "maxItems": 20
+          "maxItems": 20,
+          "description": "Observation-area codes; membership does not prove a node's physical location.",
+          "minItems": 1
         },
         "region": {
           "type": "string",
@@ -749,7 +2041,8 @@
         },
         "scope": {
           "type": "string",
-          "maxLength": 128
+          "maxLength": 128,
+          "description": "Optional exact case-sensitive scope within the selected area; not an area selector."
         },
         "detail": {
           "type": "string",
@@ -803,7 +2096,21 @@
           ]
         },
         "subject": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "identity": {
+              "type": "string"
+            },
+            "entity": {
+              "type": "string"
+            }
+          }
         },
         "query": {
           "type": "object"
@@ -814,12 +2121,129 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+              "description": "Bounded candidates; select a verified UUID, never guess.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "identity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "entity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "totalPackets": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "totalObservations": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "activeIatas": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "activeObservers": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "windowHours": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "scopeStats": {
+              "type": "object",
+              "properties": {
+                "scope": {
+                  "type": "string"
+                },
+                "stats": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "isolated": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              }
             }
           }
         },
         "evidence": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "section": {
+                "type": "string"
+              },
+              "sourceOp": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "provenance": {
+                "type": "string"
+              },
+              "effectiveQuery": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "fetchedAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "httpStatus": {
+                "type": "integer"
+              }
+            }
+          }
         },
         "coverage": {
           "type": "string"
@@ -869,7 +2293,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -887,7 +2314,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -926,14 +2356,16 @@
         },
         "iata": {
           "type": "string",
-          "maxLength": 3
+          "maxLength": 3,
+          "description": "IATA observation-area code (case-insensitive); not a guarantee of geographic location."
         },
         "iatas": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "maxItems": 20
+          "maxItems": 20,
+          "description": "Observation-area codes; membership does not prove a node's physical location."
         },
         "region": {
           "type": "string",
@@ -992,7 +2424,21 @@
           ]
         },
         "subject": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "identity": {
+              "type": "string"
+            },
+            "entity": {
+              "type": "string"
+            }
+          }
         },
         "query": {
           "type": "object"
@@ -1003,12 +2449,193 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+              "description": "Bounded candidates; select a verified UUID, never guess.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "identity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "entity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "pagination": {
+              "type": "object",
+              "properties": {
+                "hasMore": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "truncated": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "nextCursor": {}
+              }
+            },
+            "continuation": {
+              "type": "string"
+            },
+            "node.polling": {
+              "type": "object",
+              "properties": {
+                "polled": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "poller": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "standbys": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "foreign": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "latestReadingAt": {
+                  "description": "Latest trusted reading timestamp; null means none reported."
+                }
+              }
+            },
+            "node.poller": {
+              "type": "object",
+              "properties": {
+                "claim": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "live": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "foreign": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "signed": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "slots": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "targets": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "readings24h": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "foreignReadings24h": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              }
             }
           }
         },
         "evidence": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "section": {
+                "type": "string"
+              },
+              "sourceOp": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "provenance": {
+                "type": "string"
+              },
+              "effectiveQuery": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "fetchedAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "httpStatus": {
+                "type": "integer"
+              }
+            }
+          }
         },
         "coverage": {
           "type": "string"
@@ -1058,7 +2685,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -1076,7 +2706,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -1130,15 +2763,18 @@
         },
         "range": {
           "type": "string",
-          "maxLength": 16
+          "maxLength": 16,
+          "description": "Trailing duration, not a calendar window. Supported values depend on source/mode; never silently widened."
         },
         "since": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 64,
+          "description": "RFC3339 UTC ending in Z; since must precede until when both supplied."
         },
         "until": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 64,
+          "description": "RFC3339 UTC ending in Z; endpoint-specific inclusivity applies."
         },
         "interval": {
           "type": "string",
@@ -1165,14 +2801,16 @@
         },
         "iata": {
           "type": "string",
-          "maxLength": 3
+          "maxLength": 3,
+          "description": "IATA observation-area code (case-insensitive); not a guarantee of geographic location."
         },
         "iatas": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "maxItems": 20
+          "maxItems": 20,
+          "description": "Observation-area codes; membership does not prove a node's physical location."
         },
         "region": {
           "type": "string",
@@ -1221,7 +2859,21 @@
           ]
         },
         "subject": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "identity": {
+              "type": "string"
+            },
+            "entity": {
+              "type": "string"
+            }
+          }
         },
         "query": {
           "type": "object"
@@ -1232,12 +2884,180 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+              "description": "Bounded candidates; select a verified UUID, never guess.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "identity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "entity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "range": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "interval": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "points": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "object",
+                "properties": {
+                  "t": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "readings": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "batteryMv": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "uptimeSeconds": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "temperatureC": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "counterSpanSecs": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "sensors": {
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "polled": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "untrustedReadings": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "foreign": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "hours": {
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "summary": {
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "completeHours": {
+              "type": [
+                "integer",
+                "null"
+              ]
             }
           }
         },
         "evidence": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "section": {
+                "type": "string"
+              },
+              "sourceOp": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "provenance": {
+                "type": "string"
+              },
+              "effectiveQuery": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "fetchedAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "httpStatus": {
+                "type": "integer"
+              }
+            }
+          }
         },
         "coverage": {
           "type": "string"
@@ -1287,7 +3107,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -1305,7 +3128,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -1352,14 +3178,16 @@
         },
         "iata": {
           "type": "string",
-          "maxLength": 3
+          "maxLength": 3,
+          "description": "IATA observation-area code (case-insensitive); not a guarantee of geographic location."
         },
         "iatas": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "maxItems": 20
+          "maxItems": 20,
+          "description": "Observation-area codes; membership does not prove a node's physical location."
         },
         "region": {
           "type": "string",
@@ -1371,11 +3199,13 @@
         },
         "since": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 64,
+          "description": "RFC3339 UTC ending in Z; since must precede until when both supplied."
         },
         "until": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 64,
+          "description": "RFC3339 UTC ending in Z; endpoint-specific inclusivity applies."
         },
         "limit": {
           "type": "integer",
@@ -1412,7 +3242,21 @@
           ]
         },
         "subject": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "identity": {
+              "type": "string"
+            },
+            "entity": {
+              "type": "string"
+            }
+          }
         },
         "query": {
           "type": "object"
@@ -1423,12 +3267,136 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+              "description": "Bounded candidates; select a verified UUID, never guess.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "identity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "entity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "pagination": {
+              "type": "object",
+              "properties": {
+                "hasMore": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "truncated": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "nextCursor": {}
+              }
+            },
+            "continuation": {
+              "type": "string"
+            },
+            "hours": {
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "hourly": {
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "rssi": {
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "snr": {
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "summary": {
+              "type": [
+                "object",
+                "null"
+              ]
             }
           }
         },
         "evidence": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "section": {
+                "type": "string"
+              },
+              "sourceOp": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "provenance": {
+                "type": "string"
+              },
+              "effectiveQuery": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "fetchedAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "httpStatus": {
+                "type": "integer"
+              }
+            }
+          }
         },
         "coverage": {
           "type": "string"
@@ -1478,7 +3446,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -1496,7 +3467,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -1579,7 +3553,21 @@
           ]
         },
         "subject": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "identity": {
+              "type": "string"
+            },
+            "entity": {
+              "type": "string"
+            }
+          }
         },
         "query": {
           "type": "object"
@@ -1590,12 +3578,112 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+              "description": "Bounded candidates; select a verified UUID, never guess.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "identity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "entity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "pagination": {
+              "type": "object",
+              "properties": {
+                "hasMore": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "truncated": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "nextCursor": {}
+              }
+            },
+            "continuation": {
+              "type": "string"
+            },
+            "out": {
+              "type": "object"
+            },
+            "in": {
+              "type": "object"
             }
           }
         },
         "evidence": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "section": {
+                "type": "string"
+              },
+              "sourceOp": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "provenance": {
+                "type": "string"
+              },
+              "effectiveQuery": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "fetchedAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "httpStatus": {
+                "type": "integer"
+              }
+            }
+          }
         },
         "coverage": {
           "type": "string"
@@ -1645,7 +3733,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -1663,7 +3754,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -1706,7 +3800,8 @@
         },
         "iata": {
           "type": "string",
-          "maxLength": 3
+          "maxLength": 3,
+          "description": "IATA observation-area code (case-insensitive); not a guarantee of geographic location."
         },
         "pathKey": {
           "type": "string",
@@ -1767,7 +3862,21 @@
           ]
         },
         "subject": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "identity": {
+              "type": "string"
+            },
+            "entity": {
+              "type": "string"
+            }
+          }
         },
         "query": {
           "type": "object"
@@ -1778,12 +3887,118 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+              "description": "Bounded candidates; select a verified UUID, never guess.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "identity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "entity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "pagination": {
+              "type": "object",
+              "properties": {
+                "hasMore": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "truncated": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "nextCursor": {}
+              }
+            },
+            "continuation": {
+              "type": "string"
+            },
+            "packets": {
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "traceTag": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           }
         },
         "evidence": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "section": {
+                "type": "string"
+              },
+              "sourceOp": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "provenance": {
+                "type": "string"
+              },
+              "effectiveQuery": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "fetchedAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "httpStatus": {
+                "type": "integer"
+              }
+            }
+          }
         },
         "coverage": {
           "type": "string"
@@ -1833,7 +4048,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -1851,7 +4069,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -1909,15 +4130,18 @@
         },
         "since": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 64,
+          "description": "RFC3339 UTC ending in Z; since must precede until when both supplied."
         },
         "until": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 64,
+          "description": "RFC3339 UTC ending in Z; endpoint-specific inclusivity applies."
         },
         "range": {
           "type": "string",
-          "maxLength": 16
+          "maxLength": 16,
+          "description": "Trailing duration, not a calendar window. Supported values depend on source/mode; never silently widened."
         },
         "detail": {
           "type": "string",
@@ -1949,7 +4173,21 @@
           ]
         },
         "subject": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "identity": {
+              "type": "string"
+            },
+            "entity": {
+              "type": "string"
+            }
+          }
         },
         "query": {
           "type": "object"
@@ -1960,12 +4198,103 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+              "description": "Bounded candidates; select a verified UUID, never guess.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "identity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "entity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "nodeA": {
+              "type": "object"
+            },
+            "nodeB": {
+              "type": "object"
+            },
+            "observerA": {
+              "description": "Observer telemetry or comparison identity, depending on mode."
+            },
+            "observerB": {
+              "description": "Observer telemetry or comparison identity, depending on mode."
+            },
+            "regionA": {
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "regionB": {
+              "type": [
+                "object",
+                "null"
+              ]
             }
           }
         },
         "evidence": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "section": {
+                "type": "string"
+              },
+              "sourceOp": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "provenance": {
+                "type": "string"
+              },
+              "effectiveQuery": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "fetchedAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "httpStatus": {
+                "type": "integer"
+              }
+            }
+          }
         },
         "coverage": {
           "type": "string"
@@ -2015,7 +4344,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -2033,7 +4365,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -2071,14 +4406,16 @@
         },
         "iata": {
           "type": "string",
-          "maxLength": 3
+          "maxLength": 3,
+          "description": "IATA observation-area code (case-insensitive); not a guarantee of geographic location."
         },
         "iatas": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "maxItems": 20
+          "maxItems": 20,
+          "description": "Observation-area codes; membership does not prove a node's physical location."
         },
         "region": {
           "type": "string",
@@ -2094,11 +4431,13 @@
         },
         "since": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 64,
+          "description": "RFC3339 UTC ending in Z; since must precede until when both supplied."
         },
         "until": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 64,
+          "description": "RFC3339 UTC ending in Z; endpoint-specific inclusivity applies."
         },
         "payloadType": {
           "type": "string",
@@ -2147,7 +4486,21 @@
           ]
         },
         "subject": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "identity": {
+              "type": "string"
+            },
+            "entity": {
+              "type": "string"
+            }
+          }
         },
         "query": {
           "type": "object"
@@ -2158,12 +4511,130 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+              "description": "Bounded candidates; select a verified UUID, never guess.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "identity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "entity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "pagination": {
+              "type": "object",
+              "properties": {
+                "hasMore": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "truncated": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "nextCursor": {}
+              }
+            },
+            "continuation": {
+              "type": "string"
+            },
+            "packetHash": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "observationCount": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "observations": {
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "brokers": {
+              "type": [
+                "array",
+                "null"
+              ]
             }
           }
         },
         "evidence": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "section": {
+                "type": "string"
+              },
+              "sourceOp": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "provenance": {
+                "type": "string"
+              },
+              "effectiveQuery": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "fetchedAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "httpStatus": {
+                "type": "integer"
+              }
+            }
+          }
         },
         "coverage": {
           "type": "string"
@@ -2213,7 +4684,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -2231,7 +4705,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -2273,14 +4750,16 @@
         },
         "iata": {
           "type": "string",
-          "maxLength": 3
+          "maxLength": 3,
+          "description": "IATA observation-area code (case-insensitive); not a guarantee of geographic location."
         },
         "iatas": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "maxItems": 20
+          "maxItems": 20,
+          "description": "Observation-area codes; membership does not prove a node's physical location."
         },
         "region": {
           "type": "string",
@@ -2296,11 +4775,13 @@
         },
         "since": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 64,
+          "description": "RFC3339 UTC ending in Z; since must precede until when both supplied."
         },
         "until": {
           "type": "string",
-          "maxLength": 64
+          "maxLength": 64,
+          "description": "RFC3339 UTC ending in Z; endpoint-specific inclusivity applies."
         },
         "limit": {
           "type": "integer",
@@ -2345,7 +4826,21 @@
           ]
         },
         "subject": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "identity": {
+              "type": "string"
+            },
+            "entity": {
+              "type": "string"
+            }
+          }
         },
         "query": {
           "type": "object"
@@ -2356,12 +4851,124 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+              "description": "Bounded candidates; select a verified UUID, never guess.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "identity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "entity": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "pagination": {
+              "type": "object",
+              "properties": {
+                "hasMore": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "truncated": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "nextCursor": {}
+              }
+            },
+            "continuation": {
+              "type": "string"
+            },
+            "channelHash": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "messageCount": {
+              "type": [
+                "integer",
+                "null"
+              ]
             }
           }
         },
         "evidence": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "section": {
+                "type": "string"
+              },
+              "sourceOp": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "provenance": {
+                "type": "string"
+              },
+              "effectiveQuery": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "fetchedAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "httpStatus": {
+                "type": "integer"
+              }
+            }
+          }
         },
         "coverage": {
           "type": "string"
@@ -2411,7 +5018,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -2429,7 +5039,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {

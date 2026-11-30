@@ -379,13 +379,23 @@ pub async fn execute(client: &BeaconClient, key: &str, args: Value) -> Result<Va
         }
         effective.remove("continuation");
         if let Some(cursor) = decoded.cursor {
+            let cursor = cursor
+                .parse::<u64>()
+                .map_err(|_| invalid("invalid continuation cursor"))?;
             effective.insert("cursor".to_owned(), Value::from(cursor));
         }
         if let Some(page_cursor) = decoded.page_cursor {
             effective.insert("pageCursor".to_owned(), Value::from(page_cursor));
         }
         if let Some(cursor_id) = decoded.cursor_id {
-            effective.insert("cursorId".to_owned(), Value::from(cursor_id));
+            if key == "trace.search" {
+                effective.insert("cursorTag".to_owned(), Value::from(cursor_id));
+            } else {
+                let cursor_id = cursor_id
+                    .parse::<u32>()
+                    .map_err(|_| invalid("invalid continuation cursorId"))?;
+                effective.insert("cursorId".to_owned(), Value::from(cursor_id));
+            }
         }
     }
     let tool_name = tool_for_key(key).ok_or_else(|| invalid("unknown operation"))?;
@@ -413,22 +423,22 @@ pub async fn execute(client: &BeaconClient, key: &str, args: Value) -> Result<Va
             .unwrap_or(false)
         && let Some(next) = pagination.get("nextCursor")
     {
+        // The token codec stores cursor components as strings; restore numeric
+        // JSON arguments on replay. Preserve compound route/trace tie-breakers.
         let cursor = next
             .get("cursor")
-            .and_then(|v| v.as_str().or_else(|| v.as_u64().map(|_| "")))
-            .map(|s| s.to_owned());
-        let page_cursor = next
-            .get("pageCursor")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        // Numeric cursor objects serialize the number as string for the token.
-        let cursor = cursor.or_else(|| {
-            next.get("cursor").and_then(|v| {
-                v.as_u64()
-                    .map(|n| n.to_string())
-                    .or_else(|| v.as_str().map(str::to_owned))
-            })
-        });
+            .and_then(Value::as_u64)
+            .map(|n| n.to_string());
+        let page_cursor = next.get("pageCursor").and_then(Value::as_str);
+        let cursor_id = if key == "trace.search" {
+            next.get("cursorTag")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        } else {
+            next.get("cursorId")
+                .and_then(Value::as_u64)
+                .map(|n| n.to_string())
+        };
         let mut filters = serde_json::Map::new();
         for (k, v) in object {
             if k != "continuation" {
@@ -443,8 +453,8 @@ pub async fn execute(client: &BeaconClient, key: &str, args: Value) -> Result<Va
             let token = beacon_api::continuation::encode(
                 key,
                 cursor.as_deref(),
-                page_cursor.as_deref(),
-                None,
+                page_cursor,
+                cursor_id.as_deref(),
                 &Value::Object(filters),
                 sort,
                 order,
@@ -634,10 +644,19 @@ impl ExploreTools {
                     .get("operation")
                     .and_then(Value::as_str)
                     .ok_or_else(|| invalid("operation is required"))?;
-                let operation_args = args
+                let mut operation_args = args
                     .get("args")
                     .cloned()
                     .unwrap_or(Value::Object(Default::default()));
+                if let Some(continuation) = args.get("continuation") {
+                    let object = operation_args
+                        .as_object_mut()
+                        .ok_or_else(|| invalid("invalid arguments"))?;
+                    if object.contains_key("continuation") {
+                        return Err(invalid("provide continuation only once"));
+                    }
+                    object.insert("continuation".to_owned(), continuation.clone());
+                }
                 execute(&self.client, operation, operation_args).await
             }
             _ => Err(invalid("unknown mode")),
