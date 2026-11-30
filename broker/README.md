@@ -62,13 +62,13 @@ from 1–30 days via `BROKER_GRANT_TTL_DAYS`; access tokens expire after 15
 minutes. Limits remain 512 grants and a 32 MiB encrypted payload budget,
 not a hard on-disk size limit. DCR and global rate limits remain in place.
 Public DCR can still exhaust available slots temporarily; use per-client proxy
-limits. CIMD remains disabled. No multi-replica sharing is supported.
+limits. CIMD remains disabled. No multi-replica sharing is supported; an exclusive Linux flock prevents a second broker from opening the directory. The host needs a local filesystem supporting flock; non-container execution requires util-linux flock. Consumed refresh tokens have a separate 256 MiB encrypted payload quota (524288 records) and are retained through grant expiry for replay detection. These are logical limits, not disk quotas. Schema version 2 is migrated transactionally at startup.
 
 Expired or revoked grants are disabled immediately and their dedicated Beacon
 session is queued for cleanup. The broker retries logout using only that
 session's bearer token, never the user's browser cookie or other devices.
 It checks Beacon's 10-app-session limit before creating a new session and
-serializes consent per user. External apps can still race the slot check;
+serializes consent per user and durably claims each OAuth interaction before issuing a session. A failed consent must start a new interaction. External apps can still race the slot check;
 a crash between upstream token creation and database commit can leave an
 orphan session. Users can revoke such sessions in Beacon.
 
@@ -118,6 +118,7 @@ Example Nginx routing on the existing Beacon HTTPS virtual host (merge into
 its configuration, do not replace the ordinary Beacon routes):
 
 ```nginx
+location = /mcp-auth/readyz { return 404; }
 location ^~ /mcp-auth/ {
     access_log off;
     proxy_pass http://127.0.0.1:3001;

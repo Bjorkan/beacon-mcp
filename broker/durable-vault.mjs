@@ -7,12 +7,18 @@ export class DurableVault {
     this.beacon = beacon;
     this.records = database.adapter('BeaconGrant');
     this.grants = database.adapter('Grant');
+    this.consent = database.adapter('Consent');
     this.now = now;
     this.ttl = ttl;
     this.limit = limit;
   }
   async available(pending = 0) {
     return (await this.records.list()).length + pending < this.limit;
+  }
+  async claimConsent(uid, subject) {
+    // A durable, one-use marker before any upstream side effect. A failed or
+    // interrupted interaction must restart rather than mint a second session.
+    await this.consent.insert(uid, { subject }, 900);
   }
   async put(grantId, link) {
     await this.records.insert(grantId, {
@@ -26,7 +32,7 @@ export class DurableVault {
   async valid(grantId, subject) {
     if (typeof grantId !== 'string') return false;
     const record = await this.records.find(grantId);
-    if (!record || record.revoked || record.expires <= this.now() || record.subject !== subject) return false;
+    if (!record || record.revoked || record.expires <= this.now() || record.subject !== subject || !(await this.grants.find(grantId))) return false;
     const actual = await this.beacon.user(record.token, true);
     if (actual !== subject) {
       await this.remove(grantId);

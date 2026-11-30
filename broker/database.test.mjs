@@ -97,3 +97,38 @@ test('durable Beacon credentials survive restart, remain isolated, and retry own
     assert.equal((await b.adapter('BeaconGrant').list()).length, 0);
   } finally { await b.close(); }
 });
+
+test('exclusive data directory lock rejects a second process and releases on close', async t => {
+  const opts = await fixture(t);
+  const a = await openDatabase(opts);
+  try { await assert.rejects(openDatabase(opts), /locked/); }
+  finally { await a.close(); }
+  const b = await openDatabase(opts);
+  await b.close();
+});
+
+test('consumed refresh tokens have a separate quota and preserve replay detection', async t => {
+  const opts = await fixture(t);
+  const a = await openDatabase({ ...opts, limits: { RefreshToken: 1, RefreshReplay: 4 } });
+  try {
+    await a.adapter('Grant').upsert('g', { accountId: user }, 300);
+    const refresh = a.adapter('RefreshToken');
+    await refresh.upsert('old', { jti: 'old', grantId: 'g', accountId: user }, 300);
+    await refresh.consume('old');
+    await refresh.upsert('new', { jti: 'new', grantId: 'g', accountId: user }, 300);
+    assert.ok((await refresh.find('old')).consumed);
+    assert.equal((await refresh.find('old')).jti, 'old');
+    assert.equal((await refresh.find('new')).consumed, undefined);
+    await assert.rejects(refresh.consume('old'), /consumed/);
+  } finally { await a.close(); }
+});
+
+test('consent claim survives restart and cannot be submitted twice', async t => {
+  const opts = await fixture(t);
+  const a = await openDatabase(opts);
+  await new DurableVault({}, a).claimConsent('interaction', user);
+  await a.close();
+  const b = await openDatabase(opts);
+  try { await assert.rejects(new DurableVault({}, b).claimConsent('interaction', user), /already exists/); }
+  finally { await b.close(); }
+});

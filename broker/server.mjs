@@ -193,6 +193,10 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database) {
     let linked, grantId, saved = false;
     try {
       if (!(await vault.available(consenting.size - 1))) return res.sendStatus(503);
+      if (database) {
+        try { await vault.claimConsent(info.uid, user); }
+        catch { return res.status(409).type('text').send('Authorization already submitted or unavailable; restart the connection.'); }
+      }
       grantId = await grant.save();
       linked = await beacon.link(session, user);
       if (!linked) { await grant.destroy(); return res.sendStatus(403); }
@@ -208,6 +212,11 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database) {
       consenting.delete(info.uid);
       linkingUsers.delete(user);
     }
+  });
+  // Local readiness is not exposed by the documented public reverse proxy.
+  router.get('/readyz', async (_req, res) => {
+    try { if (database) await database.ready(); res.sendStatus(204); }
+    catch { res.sendStatus(503); }
   });
   router.use(provider.callback());
   app.use(PREFIX, router);
@@ -238,7 +247,7 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database) {
     app(req, res);
   });
   if (database) {
-    const sweep = () => { void vault.cleanup().catch(() => {}); };
+    const sweep = () => { void vault.cleanup().catch(() => console.warn('broker session cleanup failed')); };
     const timer = setInterval(sweep, 60000);
     timer.unref();
     server.once('listening', sweep);

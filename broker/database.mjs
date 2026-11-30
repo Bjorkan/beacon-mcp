@@ -1,6 +1,8 @@
 import { createClient } from '@libsql/client';
 import { createCipheriv, createDecipheriv, createHmac, generateKeyPairSync, hkdfSync, randomBytes } from 'node:crypto';
-import { mkdir, chmod } from 'node:fs/promises';
+import { mkdir, chmod, open, lstat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { resolve, join, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -10,7 +12,7 @@ const LIMITS = {
   Client: 512, RegistrationAccessToken: 512, Session: 512,
   Interaction: 1024, Grant: 512, AccessToken: 2048,
   RefreshToken: 2048, AuthorizationCode: 1024, ReplayDetection: 2048,
-  BeaconGrant: 512, BrokerMeta: 4,
+  BeaconGrant: 512, BrokerMeta: 4, Consent: 1024,
 };
 const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS broker_meta (name TEXT PRIMARY KEY, value TEXT NOT NULL)',
@@ -33,7 +35,7 @@ export function storageKey(value) {
 }
 
 export async function openDatabase({ directory, key, issuer, resource,
-  now = Date.now, maxBytes = 32 * 1024 * 1024, limits = {} }) {
+  now = Date.now, maxBytes = 32 * 1024 * 1024, replayBytes = 256 * 1024 * 1024, limits = {} }) {
   if (!directory || !isAbsolute(directory) || resolve(directory) === '/') {
     throw new Error('BROKER_DATA_DIR must be an absolute dedicated directory');
   }
@@ -46,8 +48,20 @@ export async function openDatabase({ directory, key, issuer, resource,
     .update(purpose + '\0' + value).digest('base64url');
   const cookieKey = derive('cookies').toString('base64url');
   await mkdir(directory, { recursive: true, mode: 0o700 });
+  const stat = await lstat(directory);
+  if (!stat.isDirectory() || (stat.mode & 0o077) !== 0) throw new Error('Broker data directory must be private (0700)');
+  // Linux flock operates on the inherited open-file description. The parent
+  // retains the descriptor for the DB lifetime; SIGKILL releases it too.
+  const lock = await open(join(directory, 'broker.lock'), constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600);
+  const locked = spawnSync('flock', ['-n', '3'], { stdio: ['ignore', 'ignore', 'ignore', lock.fd] });
+  if (locked.status !== 0) { await lock.close(); throw new Error('Broker data directory is locked or flock is unavailable'); }
   const path = join(directory, 'broker.db');
-  const db = createClient({ url: pathToFileURL(path).href });
+  let db;
+  try {
+    const existing = await lstat(path).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    if (existing && !existing.isFile()) throw new Error('Broker database must be a regular file');
+    db = createClient({ url: pathToFileURL(path).href });
+  } catch (error) { await lock.close(); throw error; }
   const sql = (executor, query, args = []) => executor.execute({ sql: query, args });
   let chain = Promise.resolve(), queued = 0, closed = false;
   function enqueue(task) {
@@ -96,15 +110,20 @@ export async function openDatabase({ directory, key, issuer, resource,
     const encrypted = seal(model, keyHash, payload, expires);
     const bytes = Buffer.byteLength(encrypted);
     await sql(tx, 'DELETE FROM oauth_records WHERE expires IS NOT NULL AND expires<=?', [now()]);
-    const old = (await sql(tx, 'SELECT bytes FROM oauth_records WHERE model=? AND id=?', [model, keyHash])).rows[0];
+    const old = (await sql(tx, 'SELECT bytes,consumed FROM oauth_records WHERE model=? AND id=?', [model, keyHash])).rows[0];
+    const consumed = model === 'RefreshToken' && payload.consumed !== undefined ? 1 : 0;
+    if (model === 'RefreshToken' && old?.consumed && !consumed) throw new Error('Cannot resurrect consumed refresh token');
     if (insertOnly && old) throw new Error('OAuth record already exists');
-    const count = Number((await sql(tx, 'SELECT count(*) AS n FROM oauth_records WHERE model=?', [model])).rows[0].n);
-    const total = Number((await sql(tx, 'SELECT coalesce(sum(bytes),0) AS n FROM oauth_records')).rows[0].n);
-    if ((!old && count >= (limits[model] ?? LIMITS[model] ?? 512)) ||
-        total - Number(old?.bytes ?? 0) + bytes > maxBytes) throw new Error('OAuth storage capacity reached');
-    await sql(tx, 'INSERT INTO oauth_records(model,id,payload,bytes,expires,uid,user_code,grant_key) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(model,id) DO UPDATE SET payload=excluded.payload,bytes=excluded.bytes,expires=excluded.expires,uid=excluded.uid,user_code=excluded.user_code,grant_key=excluded.grant_key',
+    const count = Number((await sql(tx, 'SELECT count(*) AS n FROM oauth_records WHERE model=? AND consumed=?', [model, consumed])).rows[0].n);
+    const total = Number((await sql(tx, 'SELECT coalesce(sum(bytes),0) AS n FROM oauth_records WHERE consumed=?', [consumed])).rows[0].n);
+    const samePool = old && Number(old.consumed) === consumed;
+    const limit = consumed ? (limits.RefreshReplay ?? 524288) : (limits[model] ?? LIMITS[model] ?? 512);
+    if ((!samePool && count >= limit) || total - (samePool ? Number(old.bytes) : 0) + bytes > (consumed ? replayBytes : maxBytes)) {
+      throw new Error('OAuth storage capacity reached');
+    }
+    await sql(tx, 'INSERT INTO oauth_records(model,id,payload,bytes,expires,uid,user_code,grant_key,consumed) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(model,id) DO UPDATE SET payload=excluded.payload,bytes=excluded.bytes,expires=excluded.expires,uid=excluded.uid,user_code=excluded.user_code,grant_key=excluded.grant_key,consumed=excluded.consumed',
       [model, keyHash, encrypted, bytes, expires, secondary('uid', payload.uid),
-        secondary('userCode', payload.userCode), secondary('grant', payload.grantId)]);
+        secondary('userCode', payload.userCode), secondary('grant', payload.grantId), consumed]);
   }
   function expiry(model, expiresIn) {
     if (typeof expiresIn === 'number' && Number.isFinite(expiresIn)) return now() + Math.max(0, expiresIn) * 1000;
@@ -114,7 +133,10 @@ export async function openDatabase({ directory, key, issuer, resource,
     const read = id => enqueue(async () => {
       if (typeof id !== 'string' || !id) return undefined;
       const row = await lookup(db, model, id);
-      return row ? unseal(model, row) : undefined;
+      if (!row) return undefined;
+      const payload = unseal(model, row);
+      if (model === 'RefreshToken' && payload.consumed !== undefined) payload.jti = id;
+      return payload;
     });
     function findBy(column, kind, value) {
       if (typeof value !== 'string' || !value) return Promise.resolve(undefined);
@@ -129,8 +151,8 @@ export async function openDatabase({ directory, key, issuer, resource,
       async upsert(id, payload, expiresIn) {
         return transaction(tx => write(tx, model, id, payload, expiry(model, expiresIn)));
       },
-      async insert(id, payload) {
-        return transaction(tx => write(tx, model, id, payload, null, true));
+      async insert(id, payload, expiresIn) {
+        return transaction(tx => write(tx, model, id, payload, expiry(model, expiresIn), true));
       },
       find: read,
       findByUid: uid => findBy('uid', 'uid', uid),
@@ -156,7 +178,18 @@ export async function openDatabase({ directory, key, issuer, resource,
           const payload = unseal(model, row);
           if (payload.consumed !== undefined) throw new Error('OAuth token already consumed');
           payload.consumed = Math.floor(now() / 1000);
-          await write(tx, model, id, payload, row.expires === null ? null : Number(row.expires));
+          let expires = row.expires === null ? null : Number(row.expires);
+          if (model === 'RefreshToken' && payload.grantId) {
+            const grant = await lookup(tx, 'Grant', payload.grantId);
+            if (!grant) throw new Error('OAuth grant unavailable');
+            // Retain every consumed token until its grant expires, but never
+            // longer. Replay detection remains intact across restarts.
+            if (grant.expires !== null) expires = Math.min(expires ?? Infinity, Number(grant.expires));
+            // The provider needs these fields before its consumed-token check.
+            // Preserve all claims, but the raw token id need not be persisted twice.
+            delete payload.jti;
+          }
+          await write(tx, model, id, payload, expires);
         });
       },
       async destroy(id) {
@@ -174,6 +207,20 @@ export async function openDatabase({ directory, key, issuer, resource,
     await sql(db, "INSERT OR IGNORE INTO broker_meta(name,value) VALUES ('key-check',?)", [check]);
     const existing = (await sql(db, "SELECT value FROM broker_meta WHERE name='key-check'")).rows[0];
     if (existing?.value !== check) throw new Error('Database key or deployment binding mismatch');
+    // Schema migration is transactional and refuses a newer schema.
+    await transaction(async tx => {
+      const version = (await sql(tx, "SELECT value FROM broker_meta WHERE name='schema-version'")).rows[0]?.value ?? '1';
+      if (!['1','2'].includes(version)) throw new Error('Unsupported broker schema version');
+      if (version === '1') {
+        const cols = (await sql(tx, 'PRAGMA table_info(oauth_records)')).rows;
+        if (!cols.some(col => col.name === 'consumed')) await sql(tx, 'ALTER TABLE oauth_records ADD COLUMN consumed INTEGER NOT NULL DEFAULT 0');
+        for (const row of (await sql(tx, "SELECT * FROM oauth_records WHERE model='RefreshToken'")).rows) {
+          if (unseal('RefreshToken', row).consumed !== undefined) await sql(tx, 'UPDATE oauth_records SET consumed=1 WHERE model=? AND id=?', ['RefreshToken', row.id]);
+        }
+        await sql(tx, "INSERT OR REPLACE INTO broker_meta(name,value) VALUES ('schema-version','2')");
+      }
+      await sql(tx, 'CREATE INDEX IF NOT EXISTS oauth_pool ON oauth_records(consumed,model)');
+    });
     await chmod(path, 0o600);
     const meta = adapter('BrokerMeta');
     let keyRecord = await meta.find('signing-key');
@@ -184,9 +231,16 @@ export async function openDatabase({ directory, key, issuer, resource,
       await meta.insert('signing-key', keyRecord);
     }
     return { adapter, cookieKey, jwk: keyRecord.jwk,
-      async close() { closed = true; await chain; db.close(); } };
+      async ready() { return enqueue(async () => {
+        const row = await lookup(db, 'BrokerMeta', 'signing-key');
+        if (!row || !unseal('BrokerMeta', row).jwk) throw new Error('OAuth storage unavailable');
+        const totals = (await sql(db, 'SELECT consumed,coalesce(sum(bytes),0) AS n FROM oauth_records GROUP BY consumed')).rows;
+        if (totals.some(row => Number(row.n) >= (Number(row.consumed) ? replayBytes : maxBytes))) throw new Error('OAuth storage capacity reached');
+        return true;
+      }); },
+      async close() { if (closed) return; closed = true; await chain; try { db.close(); } finally { await lock.close(); } } };
   } catch (error) {
-    db.close();
+    try { db.close(); } finally { await lock.close(); }
     throw error;
   }
 }
