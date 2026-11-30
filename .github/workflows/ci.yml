@@ -35,6 +35,8 @@ jobs:
         run: cargo +1.99.1 test --workspace --all-features --locked
       - name: Build Rust gateway
         run: cargo +1.99.1 build --workspace --release --locked
+      - name: Verify real OAuth broker and gateway together over TLS
+        run: sh tests/oauth/run.sh
 
   container:
     name: Container verification

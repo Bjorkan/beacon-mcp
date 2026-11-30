@@ -20,7 +20,7 @@ export class Beacon {
     this.fetcher = fetcher;
   }
 
-  async #request(path, { session, bearer, body, logout = false } = {}) {
+  async #request(path, { session, bearer, body, logout = false, personal = false } = {}) {
     if (this.#pending >= 32) throw new Error('Beacon unavailable');
     this.#pending++;
     try {
@@ -42,6 +42,10 @@ export class Beacon {
         return logout ? true : undefined;
       }
       if (logout && response.status === 204) return true;
+      if (personal && response.status === 404) {
+        await response.body?.cancel();
+        return null;
+      }
       if (!response.ok || !response.body) {
         await response.body?.cancel();
         throw new Error('Beacon unavailable');
@@ -54,7 +58,7 @@ export class Beacon {
           const { value, done } = await reader.read();
           if (done) break;
           size += value.length;
-          if (size > 16384) throw new Error('Beacon response too large');
+          if (size > (personal ? 1048576 : 16384)) throw new Error('Beacon response too large');
           chunks.push(value);
         }
       } finally {
@@ -73,6 +77,67 @@ export class Beacon {
     if (!session || !TOKEN.test(session)) return undefined;
     const value = await this.#request('/me', bearer ? { bearer: session } : { session });
     return uuid(value?.user?.id);
+  }
+
+  async personalRead(token, operation) {
+    if (!token || !TOKEN.test(token)) return undefined;
+    // Fixed method/path only. Never accept user IDs, URLs or arbitrary queries.
+    const path = operation === 'atlas' ? '/me/atlas'
+      : operation === 'alerts' ? '/me/alerts' : undefined;
+    if (!path) throw new Error('Invalid personal operation');
+    const data = await this.#request(path, { bearer: token, personal: true });
+    if (data === undefined || data === null) return data;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid personal response');
+    // Keep only the pinned response DTO's fields. Never expose an unexpected
+    // top-level field or credential returned by an upstream.
+    const pick = (value, fields) => {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid personal response');
+      return Object.fromEntries(fields.filter(key => Object.hasOwn(value, key)).map(key => [key, value[key]]));
+    };
+    if (operation === 'atlas') {
+      if (!Number.isSafeInteger(data.revision) || !Array.isArray(data.pins) ||
+          !['24h','3d','7d'].includes(data.range)) throw new Error('Invalid Atlas response');
+      return { revision: data.revision, range: data.range, limit: data.limit,
+        pins: data.pins.map(pin => pick(pin, ['kind','publicKey','observerPublicKey','id','observerId','name','tiles','view','telemetryTiles'])) };
+    }
+    if (!Array.isArray(data.targets) || !data.channels) throw new Error('Invalid alerts response');
+    return { channels: { email: pick(data.channels.email, ['available','enabled','reason']),
+      push: pick(data.channels.push, ['available','enabled','hasDevice']) },
+      targets: data.targets.map(target => ({
+        ...pick(target, ['id','kind','publicKey','name','polled','available','unavailable','unavailableCodes']),
+        rules: target.rules.map(rule => pick(rule, ['id','kind','threshold','thresholdHigh','enabled','state','stateChangedAt','lastSentAt'])),
+      })) };
+  }
+
+  async personalWrite(token, mutation) {
+    if (!token || !TOKEN.test(token)) return undefined;
+    // Defense in depth: no generic method/path even at the adapter boundary.
+    if (!(mutation.method === 'PUT' && ['/me/atlas','/me/alerts/rules','/me/alerts/channels'].includes(mutation.path)) &&
+        !(mutation.method === 'DELETE' && /^\/me\/alerts\/rules\/[a-f0-9-]{36}$/.test(mutation.path) &&
+          uuid(mutation.path.split('/').at(-1)))) throw new Error('Invalid personal operation');
+    if (this.#pending >= 32) return { status: 503, error: 'write_outcome_unknown' };
+    this.#pending++;
+    try {
+      const response = await this.fetcher(this.origin + '/api/v1' + mutation.path, {
+        method: mutation.method,
+        headers: { Accept: 'application/json', Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json', 'X-Beacon-CSRF': '1', Origin: this.origin },
+        body: mutation.body === undefined ? undefined : JSON.stringify(mutation.body),
+        redirect: 'error', signal: AbortSignal.timeout(5000),
+      });
+      // Never pass upstream error messages or private response bodies through
+      // a mutation result. Clients re-read to verify the committed state.
+      await response.body?.cancel();
+      if (response.status === 401) return undefined;
+      if ([200,204].includes(response.status)) return { status: 200, data: { applied: true } };
+      if (response.status === 409) return { status: 409, error: mutation.path === '/me/atlas' ? 'atlas_conflict' : 'not_on_atlas' };
+      if ([400,413,415,422].includes(response.status)) return { status: 422, error: 'invalid_input' };
+      if (response.status === 404) return { status: 404, error: 'not_found_or_disabled' };
+      if (response.status === 403) return { status: 403, error: 'forbidden' };
+      if (response.status === 429) return { status: 429, error: 'rate_limited' };
+      return { status: 503, error: 'write_outcome_unknown' };
+    } catch { return { status: 503, error: 'write_outcome_unknown' }; }
+    finally { this.#pending--; }
   }
 
   async logout(token) {

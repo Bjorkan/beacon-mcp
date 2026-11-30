@@ -66,3 +66,46 @@ test('logout ends only the dedicated bearer session', async () => {
   });
   assert.equal(await beacon.logout('dedicated'), true);
 });
+
+test('personal reads use only the fixed account routes and project pinned fields', async () => {
+  const calls = [];
+  const beacon = new Beacon(origin, async (url, opts) => {
+    calls.push(new URL(url).pathname);
+    assert.equal(opts.method, 'GET');
+    assert.equal(opts.headers.Authorization, 'Bearer dedicated');
+    assert.equal(opts.headers.Cookie, undefined);
+    assert.equal(opts.redirect, 'error');
+    if (url.endsWith('/me/atlas')) return Response.json({ revision: 2, range: '7d', limit: 20,
+      token: 'unexpected', pins: [{ kind: 'node', name: 'Test', publicKey: 'a'.repeat(64), secret: 'unexpected' }] });
+    return Response.json({ channels: { email: { available: false, enabled: false, reason: 'server_off', address: 'unexpected' },
+      push: { available: true, enabled: true, hasDevice: true, pushToken: 'unexpected' } }, targets: [] });
+  });
+  const atlas = await beacon.personalRead('dedicated', 'atlas');
+  assert.equal(atlas.pins[0].name, 'Test');
+  assert.doesNotMatch(JSON.stringify(atlas), /unexpected/);
+  const alerts = await beacon.personalRead('dedicated', 'alerts');
+  assert.equal(alerts.channels.push.hasDevice, true);
+  assert.doesNotMatch(JSON.stringify(alerts), /unexpected/);
+  await assert.rejects(beacon.personalRead('dedicated', '../me'), /Invalid personal operation/);
+  assert.deepEqual(calls, ['/api/v1/me/atlas', '/api/v1/me/alerts']);
+});
+
+test('personal mutations use only pinned methods and paths and do not retry', async () => {
+  const calls = [];
+  const beacon = new Beacon(origin, async (url, opts) => {
+    calls.push([new URL(url).pathname, opts.method]);
+    assert.equal(opts.headers.Authorization, 'Bearer dedicated');
+    assert.equal(opts.headers.Cookie, undefined);
+    assert.equal(opts.redirect,'error');
+    if (url.endsWith('/me/atlas')) return new Response(null,{status:409});
+    if (url.endsWith('/me/alerts/channels')) throw new Error('test outage');
+    return new Response(null,{status:204});
+  });
+  assert.equal((await beacon.personalWrite('dedicated',{method:'PUT',path:'/me/atlas',body:{}})).error,'atlas_conflict');
+  assert.equal((await beacon.personalWrite('dedicated',{method:'PUT',path:'/me/alerts/channels',body:{email:false}})).error,'write_outcome_unknown');
+  assert.equal((await beacon.personalWrite('dedicated',{method:'DELETE',path:'/me/alerts/rules/'+user})).data.applied,true);
+  await assert.rejects(beacon.personalWrite('dedicated',{method:'DELETE',path:'/me/devices'}),/Invalid personal operation/);
+  assert.deepEqual(calls, [
+    ['/api/v1/me/atlas','PUT'], ['/api/v1/me/alerts/channels','PUT'], ['/api/v1/me/alerts/rules/'+user,'DELETE'],
+  ]);
+});

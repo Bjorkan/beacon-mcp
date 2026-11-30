@@ -1,11 +1,14 @@
-# Optional OAuth authentication — Phases 1 and 2
+# Optional OAuth authentication
 
-Public behavior is unchanged by default (`MCP_AUTH_MODE=none`). The 14 tools and
-54 public upstream GET operations are unchanged. No account data or writes are exposed.
+Public behavior is unchanged by default (`MCP_AUTH_MODE=none`). The 14 public tools and
+54 public upstream GET operations are unchanged. Optional separately scoped
+personal reads are documented in [delegated account access](authentication-personal.md).
+Personal mutations require separate write opt-in and explicit write scopes.
+Public/network writes remain unavailable.
 
 ## Deployment and prerequisites
 
-The gateway is an OAuth resource server, not an authorization server. An experimental Beacon-backed companion is included in [broker](../broker/README.md).
+The gateway is an OAuth resource server, not an authorization server. A Beacon-backed companion is included in [broker](../broker/README.md). See the [production deployment runbook](authentication-production.md).
 A separate trusted OAuth server must be deployed and integrated with Beacon
 accounts before end-to-end Beacon sign-in works. The companion is not yet
 production-verified. Do not deploy in OAuth mode expecting Beacon
@@ -71,9 +74,10 @@ account DTOs, /me middleware, and app-code/token contract were checked against
 v2.3.0; those relevant contracts are unchanged. Prove the browser
 identity handoff, consent, session binding, revocation and refresh with both
 account modes before claiming compatibility. Do not collect Beacon passwords in
-MCP or forward session cookies between origins. The broker isolates dedicated sessions per grant in a local encrypted Turso/libSQL database mounted at /data. The Rust gateway remains stateless. Future Atlas
-and alerts require separate delegated scopes and a narrowly allowlisted broker
-interface; those personal tools are not part of this PR.
+MCP or forward session cookies between origins. The broker isolates dedicated sessions per grant in a local encrypted Turso/libSQL database mounted at /data. The Rust gateway remains stateless. Atlas and alerts use separate delegated scopes and a narrowly allowlisted broker
+interface when explicitly enabled. The write milestone adds only Atlas
+replacement, alert rule upsert/delete and notification channel updates through
+that same fixed interface. No device management or public writes.
 
 ## Verification
 
@@ -86,3 +90,6 @@ login, reverse-proxy TLS and protected subscription lifecycle. No production cre
 
 References: [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization),
 [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662), [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728).
+
+See [Phase 3](authentication-phase-3.md) and [Phase 4](authentication-phase-4.md)
+for the offline cross-service and personal account release gates.

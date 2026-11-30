@@ -1,0 +1,269 @@
+{
+  "atlas_replace": {
+    "name": "beacon_atlas_replace",
+    "description": "Replace the entire personal Atlas using the revision from a fresh beacon_atlas read. Preserve all unrelated pins, names, order, tiles and settings; unpinning can delete associated alert rules. Show proposed changes and obtain explicit confirmation. On conflict re-read and obtain confirmation; never auto-retry. Include removePins for every intentionally removed pin; broker rejects any mismatch against the current Atlas. Omit read-only id and observerId fields from replacement pins.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "confirm": {
+          "type": "boolean",
+          "const": true
+        },
+        "baseRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "range": {
+          "type": "string",
+          "enum": [
+            "24h",
+            "3d",
+            "7d"
+          ]
+        },
+        "pins": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "node",
+                  "observer"
+                ]
+              },
+              "publicKey": {
+                "type": "string",
+                "pattern": "^[A-Fa-f0-9]{64}$"
+              },
+              "observerPublicKey": {
+                "type": "string",
+                "pattern": "^[A-Fa-f0-9]{64}$"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 160
+              },
+              "tiles": {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 4,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "airtime",
+                    "battery",
+                    "uptime",
+                    "types",
+                    "packets",
+                    "snr",
+                    "rssi",
+                    "noise",
+                    "queue",
+                    "errors"
+                  ]
+                }
+              },
+              "view": {
+                "type": "string",
+                "enum": [
+                  "heard",
+                  "observer",
+                  "telemetry",
+                  "poller"
+                ]
+              },
+              "telemetryTiles": {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 4,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "battery",
+                    "noise",
+                    "uptime",
+                    "airtime",
+                    "temperature",
+                    "packets",
+                    "signal",
+                    "errors",
+                    "humidity",
+                    "pressure",
+                    "gas",
+                    "power",
+                    "current",
+                    "sensorVoltage"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "name"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "removePins": {
+          "type": "array",
+          "maxItems": 100,
+          "description": "Exact identities of every intentionally removed pin, as node:<64-hex publicKey> or observer:<64-hex observerPublicKey>. Omit or use [] when removing none. Must match the difference from a fresh Atlas read. Confirm associated alert deletion with the user.",
+          "items": {
+            "type": "string",
+            "pattern": "^(node|observer):[A-Fa-f0-9]{64}$"
+          }
+        }
+      },
+      "required": [
+        "confirm",
+        "baseRevision",
+        "range",
+        "pins"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  "alert_upsert": {
+    "name": "beacon_alert_upsert",
+    "description": "Create or update an alert rule for a pinned target and kind. Existing rule is overwritten. Read beacon_alerts first; use exact public key and native units (hours, mV, mV/day, tenths C, dBm, seconds, minutes). Confirm intended change with user. Requires explicit enabled state.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "confirm": {
+          "type": "boolean",
+          "const": true
+        },
+        "target": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "node",
+                "observer"
+              ]
+            },
+            "publicKey": {
+              "type": "string",
+              "pattern": "^[A-Fa-f0-9]{64}$"
+            }
+          },
+          "required": [
+            "kind",
+            "publicKey"
+          ],
+          "additionalProperties": false
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "gone_quiet",
+            "back_online",
+            "telemetry_stopped",
+            "clock",
+            "battery_low",
+            "battery_falling",
+            "rebooted",
+            "temperature",
+            "noise_high",
+            "observer_offline"
+          ]
+        },
+        "threshold": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "thresholdHigh": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "confirm",
+        "target",
+        "kind",
+        "enabled"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  "alert_delete": {
+    "name": "beacon_alert_delete",
+    "description": "Delete exactly one personal alert rule by UUID from a fresh beacon_alerts read. Obtain explicit user confirmation before deleting. Never guess the ID.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "confirm": {
+          "type": "boolean",
+          "const": true
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "confirm",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  "alert_channels": {
+    "name": "beacon_alert_channels",
+    "description": "Change the user's email and/or push alert channel switches. Omitted switches remain unchanged. Obtain explicit confirmation before changing delivery.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "confirm": {
+          "type": "boolean",
+          "const": true
+        },
+        "email": {
+          "type": "boolean"
+        },
+        "push": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "confirm"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  }
+}

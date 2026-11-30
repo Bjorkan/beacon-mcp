@@ -13,8 +13,9 @@ MCP client -> TLS proxy -> Beacon MCP Server (/) -> Beacon /api/v1 public GETs
 
 The MCP endpoint is public and unauthenticated by default. Operators may explicitly
 opt in to external OAuth resource-server authentication; see [authentication](docs/authentication.md). No database, persistent cache,
-volume, replay queue, admin operation, writable endpoint or arbitrary HTTP
-proxy exists in the Rust gateway. The explicitly enabled OAuth companion is
+volume, replay queue, admin operation or arbitrary HTTP proxy exists in the Rust
+gateway. Only the opt-in personal Atlas/Alerts tools may mutate account state
+through the fixed delegated broker interface; public network writes are forbidden. The explicitly enabled OAuth companion is
 permitted to use a local Turso/libSQL database in its own mounted data directory
 for encrypted OAuth state, credential isolation and cleanup of its own sessions. Every request gets a fresh MCP handler. Resource notifications
 use one process-local WebSocket and broadcast bus per replica; listeners must
@@ -88,7 +89,7 @@ only for transient network failures or HTTP 502/503/504 **without**
 from upstream 5xx must be redacted. Never log packet/message bodies, auth
 headers, upstream response bodies, stack traces or environment values.
 
-The gateway exposes exactly 14 MCP tools in fixed order
+The public gateway exposes exactly 14 MCP tools in fixed order
 (`beacon_capabilities`, `beacon_search`, `beacon_node_status`,
 `beacon_observer_status`, `beacon_network_status`, `beacon_polling`,
 `beacon_history`, `beacon_analyze_network`, `beacon_analyze_link`,
@@ -134,9 +135,11 @@ support (see `docs/ai-first/13-subscriptions.md`).
 The internal ws-ticket operation is used automatically by subscriptions.
 Beacon 2.3 adds four public node polling/telemetry reads and a node poller
 filter. Latest telemetry is capped locally with an explicit truncation flag;
-history uses bounded ranges and trusted readings by default. Account APIs, personal alerts, Atlas, telemetry requests and admin routes remain
-excluded from tools and the public upstream allowlist. Optional OAuth uses a fixed
-external introspection endpoint; it never sends credentials to public Beacon GETs.
+history uses bounded ranges and trusted readings by default. Account APIs remain excluded from the public upstream allowlist. Explicit
+OAuth personal-access opt-in permits two separately scoped account tools
+(`beacon_atlas`, `beacon_alerts`) via the trusted broker's fixed delegated
+read interface, with no account selector or native credential in Rust.
+Explicit personal write opt-in permits only the four Atlas/Alerts mutations via the broker with corresponding read/write scopes and no retries. All other account endpoints, telemetry requests, public writes and admin routes remain excluded. OAuth never sends credentials to public Beacon GETs.
 The frozen Swagger parity test checks supported query parameters.
 Beacon 2.3.4 adds `broker.sources` (original MQTT broker names from 30-day observer history, unpaged; local limit only). Packet `brokers` is MQTT provenance, not RF hops. Sensor channels are optional averages, no backfill; channel 1 board, 2+ added sensors. `sensor.<field>` or `sensors` with optional `sensorChannel` selects node telemetry; no missing-to-zero conversion. `foreign` provenance is independent of trust. Null server assignment or claim does not exclude external/claimless readings. Use actual claim slots.free (max default 8, ceiling 32). REST polled semantics unchanged; alerts use a distinct 36h threshold and remain out of scope. See docs/beacon-2.3.4-sync.md.
 Large server-side arrays without a cursor are truncated to the MCP limit
@@ -144,8 +147,11 @@ with pagination.hasMore=false and an explicit truncated flag.
 
 Tool errors use the canonical codes `INVALID_ARGUMENT`, `NOT_FOUND`,
 `DEADLINE_EXCEEDED`, `RESPONSE_TOO_LARGE`, `RESOURCE_EXHAUSTED`, `UNAVAILABLE`,
-and `INTERNAL`. Success text is a brief confirmation; structured data is
-never duplicated in the text block.
+and `INTERNAL`. Public success text is a brief confirmation. Personal account
+tools include their bounded, projected JSON envelope in text for MCP clients
+without structuredContent support. Atlas replacement requires an exact explicit
+removal list checked against a fresh authenticated GET before the PUT; revision
+checks remain authoritative upstream.
 
 ## Configuration and deployment
 
@@ -195,7 +201,8 @@ Do not buffer subscription SSE streams in public mode.
 ## Release
 
 Gateway `3.1.0` extends the AI-first major: exactly one server type, endpoint,
-binary and image; 14 tools in fixed order; all 54 public reads preserved;
+binary and image; 14 public tools in fixed order; optional explicitly scoped
+personal reads and writes are separate; all 54 public reads preserved;
 10 skills with tool-only fallback; no MCP Apps; no Tasks, Events,
 Sampling, Roots, webhooks, replay, local accounts, persistence or permanent legacy
 mode. Keep `Cargo.toml`, the Dockerfile OCI label, the upstream User-Agent
