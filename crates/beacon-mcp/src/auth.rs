@@ -14,9 +14,11 @@ use axum::{
 use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::{HashMap, HashSet},
+use std::{
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
-    time::{Duration, Instant},};
+    time::{Duration, Instant},
+};
 use tokio::sync::Semaphore;
 use url::Url;
 use uuid::Uuid;
@@ -222,7 +224,10 @@ impl Auth {
         if !claims.active
             || claims.iss.as_deref() != Some(self.issuer.as_str())
             || !audience
-            || !claims.token_type.as_deref().is_some_and(|kind| kind.eq_ignore_ascii_case("Bearer"))
+            || !claims
+                .token_type
+                .as_deref()
+                .is_some_and(|kind| kind.eq_ignore_ascii_case("Bearer"))
             || !claims.exp.is_some_and(|exp| exp > now)
             || claims.nbf.is_some_and(|nbf| nbf > now)
         {
@@ -291,7 +296,9 @@ impl Auth {
 
     fn rate_limited(&self) -> Response {
         let mut response = self.response(StatusCode::TOO_MANY_REQUESTS, None);
-        response.headers_mut().insert("retry-after", HeaderValue::from_static("60"));
+        response
+            .headers_mut()
+            .insert("retry-after", HeaderValue::from_static("60"));
         response
     }
 
@@ -476,7 +483,11 @@ mod tests {
             ("nbf", json!(now + 60), Denial::Invalid),
             ("scope", json!("beacon:read-other"), Denial::Scope),
             ("token_type", json!(null), Denial::Invalid),
-            ("aud", json!(["https://mcp.example.org", "https://other.example.org"]), Denial::Invalid),
+            (
+                "aud",
+                json!(["https://mcp.example.org", "https://other.example.org"]),
+                Denial::Invalid,
+            ),
             ("sub", json!("not-a-uuid"), Denial::Invalid),
             (
                 "sub",
