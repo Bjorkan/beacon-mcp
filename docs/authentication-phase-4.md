@@ -26,3 +26,9 @@ against the stateful fixture without starting Rust. Rollback is test-only.
 Additional durable-vault tests use two distinct account grants in the same
 encrypted database to verify cross-account rejection, isolated mutations,
 revocation before dispatch and discarding reads revoked in flight.
+
+A separate signed CIMD grant with all five resource scopes (public plus four
+personal scopes) must expose exactly 20 tools and manage both API families
+with the same token. The test renames an Atlas pin, checks the corresponding
+Alerts target name, rejects a stale revision and verifies both API families
+remain accessible after refresh and broker restart.

@@ -76,11 +76,12 @@ test('broker publishes path-issuer OAuth discovery and requires a trusted Host',
   })).status, 403);
 });
 
-for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD personal', 'DCR write', 'CIMD write']) test(mode + ': PKCE, consent, refresh across database restart and revocation through real provider', async t => {
+for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD personal', 'DCR write', 'CIMD write', 'CIMD all write']) test(mode + ': PKCE, consent, refresh across database restart and revocation through real provider', async t => {
   let revoked = false, linked = 0, personalReads = 0, mutations = [];
   let call;
   const integration = await prepareGateway(t, () => call.port);
   const cfg = integration ? {...defaultConfig, beaconOrigin: integration.origin, issuer: integration.origin + '/mcp-auth'} : defaultConfig;
+  const combined = mode === 'CIMD all write';
   const writing = mode.endsWith('write');
   const personal = writing || mode.endsWith('personal');
   let atlas = { revision: 1, range:'24h', limit:20, pins:[pin] };
@@ -145,7 +146,8 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
   const directory = await mkdtemp(join(tmpdir(), 'beacon-oauth-restart-'));
   const opts = { directory, key: randomBytes(32).toString('base64url'), issuer: cfg.issuer, resource: cfg.resource };
   const isCimd = mode.startsWith('CIMD');
-  const scope = personal ? 'beacon:read ' + (isCimd ? 'beacon:alerts:read' : 'beacon:atlas:read') +
+  const scope = combined ? 'beacon:read beacon:atlas:read beacon:alerts:read beacon:atlas:write beacon:alerts:write' :
+    personal ? 'beacon:read ' + (isCimd ? 'beacon:alerts:read' : 'beacon:atlas:read') +
     (writing ? (isCimd ? ' beacon:alerts:write' : ' beacon:atlas:write') : '') : 'beacon:read';
   const operation = isCimd ? 'alerts' : 'atlas';
   const otherOperation = isCimd ? 'atlas' : 'alerts';
@@ -230,7 +232,11 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
       const isConsent = reply.text.includes('Authorize Beacon MCP');
       if (personal && isConsent) {
         assert.match(reply.text, isCimd ? /Read your personal alert rules/ : /Read your personal Atlas/);
-        assert.doesNotMatch(reply.text, isCimd ? /Read your personal Atlas/ : /Read your personal alert rules/);
+        if (combined) {
+          assert.match(reply.text, /Read your personal Atlas/);
+          assert.match(reply.text, /Change or remove your Atlas/);
+          assert.match(reply.text, /Create, change or delete alert rules/);
+        } else assert.doesNotMatch(reply.text, isCimd ? /Read your personal Atlas/ : /Read your personal alert rules/);
         const writeLabel = isCimd ? /Create, change or delete alert rules/ : /Change or remove your Atlas/;
         if (writing) assert.match(reply.text, writeLabel);
         else assert.doesNotMatch(reply.text, writeLabel);
@@ -301,7 +307,7 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
   const writeArgs = isCimd ? alertArgs : atlasArgs;
   if (personal) {
     assert.equal((await delegated(tokens.access_token, operation, {}, false)).status, 401);
-    assert.equal((await delegated(tokens.access_token, otherOperation)).status, 403);
+    if (!combined) assert.equal((await delegated(tokens.access_token, otherOperation)).status, 403);
     assert.equal((await delegated(tokens.refresh_token, operation)).status, 401);
     assert.equal((await delegated('dedicated', operation)).status, 401);
     assert.equal((await delegated(tokens.access_token, operation, { userId: user })).status, 400);
@@ -316,7 +322,7 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
     assert.equal((await mutate(writeOperation, { ...writeArgs, confirm: false })).status, 400);
     assert.equal((await mutate(writeOperation, { ...writeArgs, userId: user })).status, 400);
     assert.equal((await mutate(writeOperation, writeArgs, tokens.refresh_token)).status, 401);
-    assert.equal((await mutate(isCimd ? 'atlas_replace' : 'alert_channels', isCimd ? atlasArgs : alertArgs)).status, 403);
+    if (!combined) assert.equal((await mutate(isCimd ? 'atlas_replace' : 'alert_channels', isCimd ? atlasArgs : alertArgs)).status, 403);
     assert.equal(mutations.length, 0);
     const updated = await mutate(writeOperation, writeArgs);
     assert.equal(updated.status, writing ? 200 : 403);
@@ -343,7 +349,8 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
   assert.ok(!JSON.stringify(active).includes(nativeToken));
   const readTool = isCimd ? 'beacon_alerts' : 'beacon_atlas';
   const otherTool = isCimd ? 'beacon_atlas' : 'beacon_alerts';
-  const allowedTools = personal ? [readTool, ...(writing ? (isCimd ?
+  const allowedTools = combined ? ['beacon_atlas','beacon_alerts','beacon_atlas_replace','beacon_alert_upsert','beacon_alert_delete','beacon_alert_channels'] :
+    personal ? [readTool, ...(writing ? (isCimd ?
     ['beacon_alert_upsert','beacon_alert_delete','beacon_alert_channels'] : ['beacon_atlas_replace']) : [])] : [];
   if (gateway) {
     await gateway.search(undefined,401);
@@ -353,7 +360,7 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
     await gateway.search(tokens.access_token);
     await gateway.tools(tokens.access_token,allowedTools);
     const before = mutations.length;
-    await gateway.callTool(tokens.access_token,otherTool,{},'any');
+    if (!combined) await gateway.callTool(tokens.access_token,otherTool,{},'any');
     if (!personal) await gateway.callTool(tokens.access_token,readTool,{},'any');
     if (personal) {
       const current = await gateway.callTool(tokens.access_token,readTool);
@@ -370,6 +377,19 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
         await gateway.callTool(tokens.access_token,'beacon_alert_delete',{confirm:true,id:ruleId});
         assert.deepEqual((await gateway.callTool(tokens.access_token,readTool)).targets[0].rules,[]);
         assert.equal(mutations.length,before+3);
+        if (combined) {
+          // Same actual OAuth grant, same user, both API families.
+          const currentAtlas = await gateway.callTool(tokens.access_token,'beacon_atlas');
+          assert.deepEqual(currentAtlas.pins,[pin]);
+          const replace = {confirm:true,baseRevision:currentAtlas.revision,range:'7d',pins:[{...pin,name:'Renamed fixture'}]};
+          await gateway.callTool(tokens.access_token,'beacon_atlas_replace',replace);
+          const updatedAtlas = await gateway.callTool(tokens.access_token,'beacon_atlas');
+          assert.equal(updatedAtlas.revision,currentAtlas.revision+1);
+          assert.equal(updatedAtlas.pins[0].name,'Renamed fixture');
+          assert.equal((await gateway.callTool(tokens.access_token,'beacon_alerts')).targets[0].name,'Renamed fixture');
+          await gateway.callTool(tokens.access_token,'beacon_atlas_replace',replace,'CONFLICT');
+          assert.equal(mutations.length,before+5);
+        }
       } else {
         const args = {confirm:true,baseRevision:current.revision,range:'7d',pins:[pin]};
         await gateway.callTool(tokens.access_token,'beacon_atlas_replace',args);
@@ -407,6 +427,10 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
     await gateway.search(rotated.access_token);
     await gateway.tools(rotated.access_token,allowedTools);
     if (personal) await gateway.callTool(rotated.access_token,readTool);
+    if (combined) {
+      assert.equal((await gateway.callTool(rotated.access_token,'beacon_atlas')).pins[0].name,'Renamed fixture');
+      assert.equal((await gateway.callTool(rotated.access_token,'beacon_alerts')).channels.email.enabled,true);
+    }
   }
   const stream = gateway && mode === 'CIMD private_key_jwt' ? await gateway.listen(rotated.access_token) : undefined;
   const readsBeforeRevocation = personalReads;
