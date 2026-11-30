@@ -140,6 +140,15 @@ export async function openDatabase({ directory, key, issuer, resource,
           'SELECT * FROM oauth_records WHERE model=? AND (expires IS NULL OR expires>?)',
           [model, now()])).rows.map(row => unseal(model, row)));
       },
+      async mutate(id, update) {
+        return transaction(async tx => {
+          const row = await lookup(tx, model, id);
+          if (!row) return undefined;
+          const payload = update(unseal(model, row));
+          await write(tx, model, id, payload, row.expires === null ? null : Number(row.expires));
+          return payload;
+        });
+      },
       async consume(id) {
         return transaction(async tx => {
           const row = await lookup(tx, model, id);

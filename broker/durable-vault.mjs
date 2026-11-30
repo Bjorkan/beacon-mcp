@@ -21,8 +21,7 @@ export class DurableVault {
     });
   }
   async remove(grantId) {
-    const record = await this.records.find(grantId);
-    if (record && !record.revoked) await this.records.upsert(grantId, { ...record, revoked: true });
+    await this.records.mutate(grantId, record => ({ ...record, revoked: true }));
   }
   async valid(grantId, subject) {
     if (typeof grantId !== 'string') return false;
@@ -42,15 +41,13 @@ export class DurableVault {
     this.#cleaning = true;
     try {
       let attempted = 0;
-      for (const record of await this.records.list()) {
-        if (record.upstreamExpires <= this.now()) {
-          await this.records.destroy(record.grantId);
-          continue;
-        }
+      const records = (await this.records.list()).sort((a,b) => (a.lastAttempt ?? 0) - (b.lastAttempt ?? 0));
+      for (const record of records) {
+        if (record.lastAttempt && this.now() - record.lastAttempt < 60000) continue;
         if (!record.revoked && record.expires > this.now() && await this.grants.find(record.grantId)) continue;
         if (++attempted > 16) break;
         // Never send a web cookie or terminate any other device's session.
-        await this.remove(record.grantId);
+        await this.records.mutate(record.grantId, current => ({ ...current, revoked: true, lastAttempt: this.now() }));
         try {
           if (await this.beacon.logout(record.token)) await this.records.destroy(record.grantId);
         } catch { /* Retry a transient upstream failure on the next sweep. */ }

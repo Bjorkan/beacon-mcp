@@ -1,0 +1,99 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { randomBytes } from 'node:crypto';
+import { openDatabase } from './database.mjs';
+import { DurableVault } from './durable-vault.mjs';
+
+const user = '123e4567-e89b-42d3-a456-426614174000';
+const other = '123e4567-e89b-42d3-a456-426614174001';
+async function fixture(t) {
+  const directory = await mkdtemp(join(tmpdir(), 'beacon-turso-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  return { directory, key: randomBytes(32).toString('base64url'),
+    issuer: 'https://beacon.example.org/mcp-auth', resource: 'https://mcp.example.org' };
+}
+
+test('encrypted local database retains clients, tokens, cookies and signing key over restart', async t => {
+  const opts = await fixture(t);
+  const a = await openDatabase(opts);
+  const key = a.cookieKey, kid = a.jwk.kid;
+  const secret = 'unique-test-client-secret-should-not-be-on-disk';
+  const token = 'unique-test-opaque-access-token-should-not-be-on-disk';
+  await a.adapter('Client').upsert('client', { client_id: 'client', client_secret: secret });
+  await a.adapter('AccessToken').upsert(token, { jti: token, accountId: user, grantId: 'grant' }, 60);
+  await a.adapter('Session').upsert('session', { uid: 'uid' }, 60);
+  await a.close();
+  for (const name of await readdir(opts.directory)) {
+    const bytes = await readFile(join(opts.directory, name));
+    assert.equal(bytes.includes(Buffer.from(secret)), false);
+    assert.equal(bytes.includes(Buffer.from(token)), false);
+    assert.equal(bytes.includes(Buffer.from(user)), false);
+  }
+  await assert.rejects(openDatabase({ ...opts, key: randomBytes(32).toString('base64url') }), /mismatch/);
+  await assert.rejects(openDatabase({ ...opts, resource: 'https://wrong.example.org' }), /mismatch/);
+  const b = await openDatabase(opts);
+  try {
+    assert.equal(b.cookieKey, key);
+    assert.equal(b.jwk.kid, kid);
+    assert.equal((await b.adapter('Client').find('client')).client_secret, secret);
+    assert.equal((await b.adapter('AccessToken').find(token)).accountId, user);
+    assert.equal((await b.adapter('Session').findByUid('uid')).uid, 'uid');
+    await b.adapter('AccessToken').revokeByGrantId('grant');
+    assert.equal(await b.adapter('AccessToken').find(token), undefined);
+  } finally { await b.close(); }
+});
+
+test('transactional code consumption, model quota and expiration survive reopen', async t => {
+  const opts = await fixture(t);
+  let now = 100000;
+  const a = await openDatabase({ ...opts, now: () => now, limits: { AuthorizationCode: 1 } });
+  try {
+    const codes = a.adapter('AuthorizationCode');
+    await codes.upsert('code', { jti: 'code' }, 60);
+    const outcomes = await Promise.allSettled([codes.consume('code'), codes.consume('code')]);
+    assert.equal(outcomes.filter(x => x.status === 'fulfilled').length, 1);
+    await assert.rejects(codes.upsert('two', {}, 60), /capacity/);
+  } finally { await a.close(); }
+  const b = await openDatabase({ ...opts, now: () => now, limits: { AuthorizationCode: 1 } });
+  try {
+    assert.ok((await b.adapter('AuthorizationCode').find('code')).consumed);
+    await assert.rejects(b.adapter('AuthorizationCode').consume('code'), /consumed/);
+    now += 60000;
+    await b.adapter('AuthorizationCode').upsert('two', {}, 60);
+    assert.equal(await b.adapter('AuthorizationCode').find('code'), undefined);
+  } finally { await b.close(); }
+});
+
+test('durable Beacon credentials survive restart, remain isolated, and retry own session cleanup', async t => {
+  const opts = await fixture(t);
+  let now = 100000, attempts = 0;
+  const beacon = {
+    async user(token, bearer) { assert.equal(bearer, true); return token === 'dedicated' ? user : other; },
+    async logout(token) { assert.equal(token, 'dedicated'); return ++attempts > 1; },
+  };
+  const a = await openDatabase({ ...opts, now: () => now });
+  try {
+    await a.adapter('Grant').upsert('grant', { accountId: user }, 300);
+    const vault = new DurableVault(beacon, a, { now: () => now, ttl: 1000 });
+    await vault.put('grant', { subject: user, token: 'dedicated', expires: now + 600000 });
+    assert.equal(await vault.valid('grant', user), true);
+    assert.equal(await vault.valid('grant', other), false);
+  } finally { await a.close(); }
+  const b = await openDatabase({ ...opts, now: () => now });
+  try {
+    const vault = new DurableVault(beacon, b, { now: () => now });
+    assert.equal(await vault.valid('grant', user), true);
+    now += 1000;
+    assert.equal(await vault.valid('grant', user), false);
+    await vault.cleanup();
+    assert.equal(attempts, 1);
+    assert.equal((await b.adapter('BeaconGrant').list()).length, 1);
+    now += 60000;
+    await vault.cleanup();
+    assert.equal(attempts, 2);
+    assert.equal((await b.adapter('BeaconGrant').list()).length, 0);
+  } finally { await b.close(); }
+});

@@ -4,6 +4,10 @@ import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { build, config } from './server.mjs';
+import { openDatabase } from './database.mjs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 const cfg = config({
   BROKER_BEACON_ORIGIN: 'https://beacon.example.org',
@@ -14,11 +18,12 @@ const cfg = config({
 });
 const user = '123e4567-e89b-42d3-a456-426614174000';
 
-async function setup(t, beacon) {
-  const server = build(cfg, beacon);
+async function setup(t, beacon, database) {
+  const server = build(cfg, beacon, database);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  t.after(() => server.close());
+  const close = () => new Promise(resolve => server.close(() => resolve()));
+  t.after(close);
   // Raw HTTP is intentional: Node fetch normalizes the Host header in newer
   // Node/Undici releases. Emulate the reverse proxy without weakening checks.
   const call = (path, { method = 'GET', headers = {}, body } = {}) => new Promise((resolve, reject) => {
@@ -36,6 +41,7 @@ async function setup(t, beacon) {
     req.on('error', reject);
     req.end(body);
   });
+  call.close = close;
   return call;
 }
 
@@ -55,7 +61,7 @@ test('broker publishes path-issuer OAuth discovery and requires a trusted Host',
   })).status, 403);
 });
 
-test('DCR, PKCE, consent, refresh and revoked Beacon session through real provider', async t => {
+test('DCR, PKCE, consent, refresh across database restart and revoked Beacon session through real provider', async t => {
   let revoked = false, linked = 0;
   const beacon = {
     async user(token, bearer) {
@@ -68,7 +74,11 @@ test('DCR, PKCE, consent, refresh and revoked Beacon session through real provid
       return { subject: user, token: 'dedicated', expires: Date.now() + 3600000 };
     },
   };
-  const call = await setup(t, beacon);
+  const directory = await mkdtemp(join(tmpdir(), 'beacon-oauth-restart-'));
+  const opts = { directory, key: randomBytes(32).toString('base64url'), issuer: cfg.issuer, resource: cfg.resource };
+  let database = await openDatabase(opts);
+  let call = await setup(t, beacon, database);
+  t.after(async () => { await call.close(); await database.close(); await rm(directory, { recursive: true, force: true }); });
   const metadata = (await call('/.well-known/oauth-authorization-server/mcp-auth')).json();
   const path = url => new URL(url).pathname + new URL(url).search;
   const redirectUri = 'https://client.example.org/callback';
@@ -154,6 +164,11 @@ test('DCR, PKCE, consent, refresh and revoked Beacon session through real provid
   assert.equal(active.scope, 'beacon:read');
   assert.equal((await introspect(tokens.refresh_token)).json().active, false);
   assert.ok(!JSON.stringify(active).includes('dedicated'));
+  await call.close();
+  await database.close();
+  database = await openDatabase(opts);
+  call = await setup(t, beacon, database);
+  assert.equal((await introspect(tokens.access_token)).json().active, true);
   const refresh = await form(metadata.token_endpoint, { grant_type: 'refresh_token',
     client_id: client, refresh_token: tokens.refresh_token, resource: cfg.resource });
   assert.equal(refresh.status, 200, refresh.text);

@@ -70,7 +70,7 @@ account DTOs, /me middleware, and app-code/token contract were checked against
 v2.3.0; those relevant contracts are unchanged. Prove the browser
 identity handoff, consent, session binding, revocation and refresh with both
 account modes before claiming compatibility. Do not collect Beacon passwords in
-MCP or forward session cookies between origins. The broker already isolates dedicated sessions per grant in memory. Future Atlas
+MCP or forward session cookies between origins. The broker isolates dedicated sessions per grant in a local encrypted Turso/libSQL database mounted at /data. The Rust gateway remains stateless. Future Atlas
 and alerts require separate delegated scopes and a narrowly allowlisted broker
 interface; those personal tools are not part of this PR.
 
@@ -81,7 +81,7 @@ tests exercise configuration, claim policy and the actual MCP router using a moc
 introspection server. The broker tests exercise DCR, consent, PKCE exchange,
 refresh and revoked sessions using the real OAuth library and simulated Beacon.
 Before release verify actual Beacon local/portal accounts and real MCP client
-login, reverse-proxy TLS and protected subscription lifecycle. No production credentials are needed for offline CI.
+login, reverse-proxy TLS and protected subscription lifecycle. No production credentials are needed for offline CI. The companion database and restart tests use temporary directories and throwaway encryption keys; see the [broker deployment guide](../broker/README.md).
 
 References: [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization),
 [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662), [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728).

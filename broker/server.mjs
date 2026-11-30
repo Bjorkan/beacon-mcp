@@ -32,14 +32,17 @@ export function config(env) {
   const users = (env.MCP_AUTH_ALLOWED_USERS ?? '').split(',').map(s => s.trim()).filter(Boolean);
   if (!['true','false'].includes(allowAll) || users.some(s => !uuid(s)) ||
       (allowAll === 'true') === (users.length > 0)) throw new Error('Choose an explicit UUID allowlist or allow-all');
-  return { beaconOrigin, issuer: beaconOrigin + PREFIX, resource, clientId, secret,
+  const days = env.BROKER_GRANT_TTL_DAYS ?? '7';
+  if (!/^([1-9]|[12][0-9]|30)$/.test(days)) throw new Error('BROKER_GRANT_TTL_DAYS must be 1–30');
+  return { beaconOrigin, issuer: beaconOrigin + PREFIX, resource, clientId, secret, grantDays: Number(days),
     allowed: id => allowAll === 'true' || users.map(uuid).includes(id) };
 }
 const esc = value => String(value).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database) {
-  const vault = database ? new DurableVault(beacon, database) : new Vault(beacon);
+  const grantSeconds = (cfg.grantDays ?? 7) * 86400;
+  const vault = database ? new DurableVault(beacon, database, { ttl: grantSeconds * 1000 }) : new Vault(beacon, 512, grantSeconds * 1000);
   const key = database?.jwk ?? { ...generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'jwk' }),
     use: 'sig', alg: 'RS256', kid: randomBytes(16).toString('hex') };
   const consenting = new Set(), linkingUsers = new Set();
@@ -62,7 +65,7 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database) {
     responseTypes: ['code'],
     subjectTypes: ['public'],
     pkce: { required: () => true },
-    ttl: { AccessToken: 900, RefreshToken: 86400, Grant: 86400,
+    ttl: { AccessToken: 900, RefreshToken: grantSeconds, Grant: grantSeconds,
       Session: 900, Interaction: 600, AuthorizationCode: 60 },
     expiresWithSession: () => false,
     issueRefreshToken: (_ctx, client) => client.grantTypeAllowed('refresh_token'),
@@ -152,7 +155,7 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database) {
     return page(res, consent ? 'Authorize Beacon MCP' : 'Continue with Beacon',
       '<p>Account: ' + esc(user) + '</p><p>Client: ' + esc(client?.clientName ?? info.params.client_id) +
       '</p><p>Registered callback: ' + esc(info.params.redirect_uri) +
-      '</p><p>' + (consent ? 'Allow this client to use read-only public network tools for up to 24 hours. You can revoke the dedicated Beacon MCP session in Beacon.' :
+      '</p><p>' + (consent ? 'Allow this client to use read-only public network tools for up to ' + esc(cfg.grantDays ?? 7) + ' days. You can revoke the dedicated Beacon MCP session in Beacon.' :
       'Use your currently signed-in Beacon account.') + '</p>' +
       '<form method="post"><button name="decision" value="allow">Continue</button> ' +
       '<button name="decision" value="deny">Cancel</button></form>');

@@ -1,8 +1,9 @@
 # MCP Events: deliberately out of scope
 
 Beacon MCP is a read-only gateway, public by default, with optional external
-OAuth authentication and **no persistence outside process RAM**. The optional
-resource-server mode does not change the Events non-implementation policy.
+OAuth authentication and **no persistence outside process RAM in the Rust gateway**. The optional
+resource-server mode and separate broker's authentication-only database do not
+change the Events non-implementation policy.
 
 MCP Events subscriptions, outgoing webhook registrations, callback secrets,
 durable event outboxes and polling/replay storage are **not supported and must

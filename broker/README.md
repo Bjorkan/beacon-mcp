@@ -3,7 +3,7 @@
 This opt-in companion implements the browser OAuth bridge with the maintained
 `oidc-provider` library (authorization code, mandatory PKCE, dynamic client
 registration, resource indicators, opaque access tokens and introspection).
-It is a **single-replica proof of concept**, not a production-ready deployment.
+It is a **single-replica implementation under verification**, not yet a production-ready deployment.
 The normal Rust image and Compose remain unchanged; public deployments do not
 run Node or the broker. The separate optional Compose overlay and broker image
 recipe are intended for validation and subsequent immutable image publication. No password collection or administrator key is used.
@@ -44,21 +44,40 @@ Set Rust MCP configuration additionally to
 Use the introspection URL advertised by discovery if the library route changes.
 
 Development with Node >=22.12: `npm ci --ignore-scripts`, `npm test`,
-then `npm start` with the above environment. Open the MCP connection in a
+then `npm start` with the above environment, an absolute `BROKER_DATA_DIR`
+and a `BROKER_STORAGE_KEY` as described below. Open the MCP connection in a
 client, use the browser's Beacon session and approve the displayed client.
-The broker's grant vault is memory-only, bounded to 512 grants and 24 hours,
-and the bounded OAuth adapter state is ephemeral (32 MiB aggregate serialized
-payload budget, plus per-model record limits). Public registration cannot
-fetch remote client metadata; CIMD is disabled pending a safe allowlist policy.
-The broker also bounds total requests to 1200/minute and DCR to 30/minute per
-process; use reverse-proxy per-client limits as well. Restart requires reconnecting; dedicated
-Beacon app sessions may remain listed until manually revoked. No persistence,
-replication or production deployment is claimed. Native app sessions remain
-broader than MCP scopes; Phase 1 exposes only public MCP tools.
+The broker uses an embedded Turso libSQL database (`@libsql/client`, no cloud
+service or remote database needed). OAuth clients, grants, tokens, session
+state, the signing key and isolated Beacon credentials survive restarts.
+The separate 32-byte storage key derives AES-256-GCM record encryption,
+HMAC lookup indexes and stable cookie signing material, bound to the exact
+issuer and MCP resource. The database fails closed on a wrong key or changed
+deployment identity. Database metadata (record counts and expiration times)
+is not encrypted. A compromised running broker can still use its credentials.
+
+Client registrations have a fixed 90-day lifetime; they may need to be
+registered again after expiration. Grants default to seven days, configurable
+from 1–30 days via `BROKER_GRANT_TTL_DAYS`; access tokens expire after 15
+minutes. Limits remain 512 grants and a 32 MiB encrypted payload budget,
+not a hard on-disk size limit. DCR and global rate limits remain in place.
+Public DCR can still exhaust available slots temporarily; use per-client proxy
+limits. CIMD remains disabled. No multi-replica sharing is supported.
+
+Expired or revoked grants are disabled immediately and their dedicated Beacon
+session is queued for cleanup. The broker retries logout using only that
+session's bearer token, never the user's browser cookie or other devices.
+It checks Beacon's 10-app-session limit before creating a new session and
+serializes consent per user. External apps can still race the slot check;
+a crash between upstream token creation and database commit can leave an
+orphan session. Users can revoke such sessions in Beacon.
+
+Native app sessions remain broader than MCP scopes; Phase 1 exposes only
+public MCP tools.
 
 Verified in CI against a simulated Beacon: full DCR, browser consent, PKCE,
 refresh, introspection and revocation. The upstream v2.3.4 account and app-code
-contracts were reviewed. Before production: audit the pinned npm lockfile and test full real
+contracts were reviewed. Before production: verify database restart, audit the pinned npm lockfile and test full real
 browser/client flow (local and portal), redirects, DCR, refresh, revocation,
 account switching, proxy TLS, concurrency and failure cases. The companion container is built and smoke-tested in PR CI. Image publication
 still requires explicit approval after all repository quality gates pass.
@@ -67,7 +86,23 @@ still requires explicit approval after all repository quality gates pass.
 
 Once an immutable broker image has been published, set its SHA/digest in
 `BEACON_MCP_BROKER_IMAGE` along with the normal MCP image and environment above,
-then explicitly include the overlay:
+then prepare a private data folder owned by the broker's container UID (1000).
+Do not put the storage key inside that folder or commit it to Git:
+
+```sh
+sudo install -d -m 0700 -o 1000 -g 1000 ./data/broker
+# Run once; save the printed key securely in your deployment environment.
+node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))'
+```
+
+Set `BROKER_STORAGE_KEY` to that value (do not regenerate on restart). Set
+`BROKER_HOST_DATA_DIR` if you want another existing host folder. Docker mounts
+it at `/data`, with the database at `/data/broker.db`. Back up the entire
+folder with the broker stopped and separately protect the storage key; losing
+it makes records unrecoverable. Do not copy the live database alone, because
+journal/WAL files may be required. Monitor disk use and use filesystem quotas
+if needed. Never share the same folder between replicas. Then explicitly
+include the overlay:
 
 ```sh
 docker compose -f compose.yaml -f compose.oauth.yaml up -d
