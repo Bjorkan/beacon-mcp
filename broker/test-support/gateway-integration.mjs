@@ -230,6 +230,12 @@ async function startGateway(t, cfg, localOrigin, binary, publicReads, credential
     const result = JSON.parse(response.text).result;
     assert.equal(result.isError, !!code, JSON.stringify(result));
     if (code && code !== 'any') assert.equal(result.structuredContent.error.code, code);
+    if (!code) {
+      // Text-only clients must have every pin, revision and rule they need
+      // to safely construct the next mutation, not just a success sentence.
+      assert.equal(result.content[0].type,'text');
+      assert.deepEqual(JSON.parse(result.content[0].text),result.structuredContent);
+    }
     return result.structuredContent?.data;
   }
   return { search, listen, tools, callTool, ready: async expected => assert.equal((await get('/readyz')).status, expected) };

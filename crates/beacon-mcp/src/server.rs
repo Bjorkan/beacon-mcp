@@ -953,17 +953,20 @@ impl ServerHandler for BeaconServer {
             };
             let result = match result {
                 Ok(data) => {
-                    let mut result = rmcp::model::CallToolResult::structured(json!({
+                    let envelope = json!({
                         "schemaVersion":"1.0", "status":"Complete",
                         "subject":{"kind":"authenticatedAccount"},
                         "query":{"operation":operation}, "data":data,
                         "evidence":[], "coverage":"Personal Beacon data for the current authorized account.",
                         "sources":[format!("me.{operation}")], "limitations":[], "warnings":[],
                         "nextActions":[]
-                    }));
-                    result.content = vec![rmcp::model::ContentBlock::text(
-                        "Read personal Beacon data for the authenticated account.",
-                    )];
+                    });
+                    // Some MCP clients only consume text content. Unlike public
+                    // packet/message results, this bounded account DTO must be
+                    // available in full so clients can preserve pins and rules.
+                    let text = envelope.to_string();
+                    let mut result = rmcp::model::CallToolResult::structured(envelope);
+                    result.content = vec![rmcp::model::ContentBlock::text(text)];
                     result
                 }
                 Err(code) => {
@@ -1006,16 +1009,16 @@ impl ServerHandler for BeaconServer {
             };
             let result = match result {
                 Ok(data) => {
-                    let mut result = rmcp::model::CallToolResult::structured(json!({
+                    let envelope = json!({
                         "schemaVersion":"1.0","status":"Complete","subject":{"kind":"authenticatedAccount"},
                         "query":{"operation":operation},"data":data,"evidence":[],
                         "coverage":"Beacon accepted the requested mutation; re-read to verify current state.",
                         "sources":[format!("me.{operation}")],"limitations":[],"warnings":[],
                         "nextActions":["Re-read personal Atlas or Alerts to verify state."]
-                    }));
-                    result.content = vec![rmcp::model::ContentBlock::text(
-                        "Beacon accepted the change. Re-read the current state.",
-                    )];
+                    });
+                    let text = envelope.to_string();
+                    let mut result = rmcp::model::CallToolResult::structured(envelope);
+                    result.content = vec![rmcp::model::ContentBlock::text(text)];
                     result
                 }
                 Err(code) => {

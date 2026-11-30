@@ -21,7 +21,7 @@ credentials or production writes are involved. The previous SSE gate remains.
 
 Run on a disposable runner using `sh tests/oauth/run.sh` after building the
 release binary. Ordinary broker tests also exercise the real native adapter
-against the stateful fixture without starting Rust. Rollback is test-only.
+against the stateful fixture without starting Rust. The test gate can be reverted independently of the compatibility fix.
 
 Additional durable-vault tests use two distinct account grants in the same
 encrypted database to verify cross-account rejection, isolated mutations,
@@ -32,3 +32,13 @@ personal scopes) must expose exactly 20 tools and manage both API families
 with the same token. The test renames an Atlas pin, checks the corresponding
 Alerts target name, rejects a stale revision and verifies both API families
 remain accessible after refresh and broker restart.
+
+## MCP client compatibility
+
+Personal tool success results now provide the same bounded account envelope
+as structuredContent and JSON text content. A text-only MCP client otherwise
+received only a generic success sentence and could not read pins, revisions
+or rule IDs safely. Both representations carry the same already-authorized
+and projected DTO; there is no added access, cache or upstream request. This
+is a deliberate personal-tool exception to the compact public text fallback.
+The integration suite verifies exact parity and credential exclusion.
