@@ -56,15 +56,8 @@
             },
             "entity": {
               "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "input": {
-              "type": "object"
             }
-          },
-          "additionalProperties": true
+          }
         },
         "query": {
           "type": "object"
@@ -75,7 +68,7 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity.",
+              "description": "Bounded candidates; select a verified UUID, never guess.",
               "items": {
                 "type": "object",
                 "properties": {
@@ -97,32 +90,13 @@
                       "null"
                     ]
                   },
-                  "displayName": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "iata": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "entity": {
                     "type": [
                       "string",
                       "null"
                     ]
-                  },
-                  "publicKey": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
                   }
-                },
-                "additionalProperties": true
+                }
               }
             },
             "links": {
@@ -152,23 +126,10 @@
                 "max": {
                   "type": "integer"
                 }
-              },
-              "additionalProperties": true
+              }
             },
             "retention": {
-              "type": "object",
-              "properties": {
-                "activity": {
-                  "type": "string"
-                },
-                "telemetry": {
-                  "type": "string"
-                },
-                "series": {
-                  "type": "string"
-                }
-              },
-              "additionalProperties": true
+              "type": "object"
             },
             "featureSupport": {
               "type": "object",
@@ -185,8 +146,7 @@
                     "null"
                   ]
                 }
-              },
-              "additionalProperties": true
+              }
             },
             "server": {
               "type": "object"
@@ -214,8 +174,7 @@
                 "type": [
                   "object",
                   "null"
-                ],
-                "description": "Actual upstream query for an attempt; null for a section outcome."
+                ]
               },
               "fetchedAt": {
                 "type": [
@@ -223,20 +182,10 @@
                   "null"
                 ]
               },
-              "startedAtMs": {
-                "type": "integer"
-              },
-              "endedAtMs": {
-                "type": "integer"
-              },
               "httpStatus": {
                 "type": "integer"
-              },
-              "timestampUnit": {
-                "type": "string"
               }
-            },
-            "additionalProperties": true
+            }
           }
         },
         "coverage": {
@@ -287,7 +236,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -305,7 +257,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -454,15 +409,8 @@
             },
             "entity": {
               "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "input": {
-              "type": "object"
             }
-          },
-          "additionalProperties": true
+          }
         },
         "query": {
           "type": "object"
@@ -473,7 +421,7 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity.",
+              "description": "Bounded candidates; select a verified UUID, never guess.",
               "items": {
                 "type": "object",
                 "properties": {
@@ -495,32 +443,13 @@
                       "null"
                     ]
                   },
-                  "displayName": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "iata": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "entity": {
                     "type": [
                       "string",
                       "null"
                     ]
-                  },
-                  "publicKey": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
                   }
-                },
-                "additionalProperties": true
+                }
               }
             },
             "links": {
@@ -552,226 +481,32 @@
                       "null"
                     ]
                   },
-                  "displayName": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "iata": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "entity": {
                     "type": [
                       "string",
                       "null"
                     ]
-                  },
-                  "publicKey": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "knownNeighborCount": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "isPoller": {
-                    "type": [
-                      "boolean",
-                      "null"
-                    ]
-                  },
-                  "isForeignPoller": {
-                    "type": [
-                      "boolean",
-                      "null"
-                    ]
-                  },
-                  "isLocalPoller": {
-                    "type": [
-                      "boolean",
-                      "null"
-                    ]
-                  },
-                  "isObserver": {
-                    "type": [
-                      "boolean",
-                      "null"
-                    ]
-                  },
-                  "stale": {
-                    "type": [
-                      "boolean",
-                      "null"
-                    ]
-                  },
-                  "lastSeen": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "lastAdvertAt": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "clockDriftSeconds": {
-                    "type": [
-                      "number",
-                      "null"
-                    ]
-                  },
-                  "neighbors": {
-                    "anyOf": [
-                      {
-                        "type": "array",
-                        "items": {
-                          "type": "object",
-                          "properties": {
-                            "id": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            },
-                            "identity": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            },
-                            "name": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            },
-                            "displayName": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            },
-                            "iata": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            },
-                            "entity": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            },
-                            "publicKey": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            },
-                            "snr": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "observationCount": {
-                              "type": [
-                                "integer",
-                                "null"
-                              ]
-                            },
-                            "lastSeen": {
-                              "type": [
-                                "integer",
-                                "null"
-                              ]
-                            },
-                            "nodeTypeName": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            }
-                          },
-                          "additionalProperties": true
-                        }
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "supportsMultibytePaths": {
-                    "type": [
-                      "boolean",
-                      "null"
-                    ]
-                  },
-                  "supportsMultibyteTraces": {
-                    "type": [
-                      "boolean",
-                      "null"
-                    ]
-                  },
-                  "meshmapper": {
-                    "type": [
-                      "object",
-                      "null"
-                    ]
-                  },
-                  "iatas": {
-                    "type": [
-                      "array",
-                      "null"
-                    ],
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "iata": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "lastHeard": {
-                          "type": [
-                            "integer",
-                            "null"
-                          ]
-                        }
-                      },
-                      "additionalProperties": true
-                    }
                   }
-                },
-                "additionalProperties": true
+                }
               }
             },
             "pagination": {
               "type": "object",
               "properties": {
                 "hasMore": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
                 "truncated": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
-                "nextCursor": {
-                  "description": "Opaque or structured cursor as returned; reuse exactly."
-                }
-              },
-              "additionalProperties": true
+                "nextCursor": {}
+              }
             },
             "continuation": {
               "type": "string"
@@ -791,31 +526,7 @@
                     "null"
                   ]
                 },
-                "identity": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
                 "name": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "displayName": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "iata": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "entity": {
                   "type": [
                     "string",
                     "null"
@@ -827,6 +538,18 @@
                     "null"
                   ]
                 },
+                "lastSeen": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "lastAdvertAt": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
                 "knownNeighborCount": {
                   "type": [
                     "integer",
@@ -834,6 +557,12 @@
                   ]
                 },
                 "isPoller": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "isObserver": {
                   "type": [
                     "boolean",
                     "null"
@@ -851,133 +580,9 @@
                     "null"
                   ]
                 },
-                "isObserver": {
-                  "type": [
-                    "boolean",
-                    "null"
-                  ]
-                },
                 "stale": {
                   "type": [
                     "boolean",
-                    "null"
-                  ]
-                },
-                "lastSeen": {
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                },
-                "lastAdvertAt": {
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                },
-                "clockDriftSeconds": {
-                  "type": [
-                    "number",
-                    "null"
-                  ]
-                },
-                "neighbors": {
-                  "anyOf": [
-                    {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "identity": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "name": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "displayName": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "iata": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "entity": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "publicKey": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "snr": {
-                            "type": [
-                              "number",
-                              "null"
-                            ]
-                          },
-                          "observationCount": {
-                            "type": [
-                              "integer",
-                              "null"
-                            ]
-                          },
-                          "lastSeen": {
-                            "type": [
-                              "integer",
-                              "null"
-                            ]
-                          },
-                          "nodeTypeName": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          }
-                        },
-                        "additionalProperties": true
-                      }
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "supportsMultibytePaths": {
-                  "type": [
-                    "boolean",
-                    "null"
-                  ]
-                },
-                "supportsMultibyteTraces": {
-                  "type": [
-                    "boolean",
-                    "null"
-                  ]
-                },
-                "meshmapper": {
-                  "type": [
-                    "object",
                     "null"
                   ]
                 },
@@ -985,28 +590,44 @@
                   "type": [
                     "array",
                     "null"
+                  ]
+                },
+                "neighbors": {
+                  "type": [
+                    "array",
+                    "null"
                   ],
                   "items": {
                     "type": "object",
                     "properties": {
-                      "iata": {
+                      "id": {
                         "type": [
                           "string",
                           "null"
                         ]
                       },
-                      "lastHeard": {
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "snr": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "lastSeen": {
                         "type": [
                           "integer",
                           "null"
                         ]
                       }
-                    },
-                    "additionalProperties": true
+                    }
                   }
                 }
-              },
-              "additionalProperties": true
+              }
             },
             "observer": {
               "type": "object",
@@ -1017,37 +638,7 @@
                     "null"
                   ]
                 },
-                "identity": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "name": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
                 "displayName": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "iata": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "entity": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "publicKey": {
                   "type": [
                     "string",
                     "null"
@@ -1077,14 +668,19 @@
                     "null"
                   ]
                 }
-              },
-              "additionalProperties": true
+              }
             },
             "resolved": {
-              "type": "boolean"
+              "type": [
+                "boolean",
+                "null"
+              ]
             },
             "truncated": {
-              "type": "boolean"
+              "type": [
+                "boolean",
+                "null"
+              ]
             }
           }
         },
@@ -1109,8 +705,7 @@
                 "type": [
                   "object",
                   "null"
-                ],
-                "description": "Actual upstream query for an attempt; null for a section outcome."
+                ]
               },
               "fetchedAt": {
                 "type": [
@@ -1118,20 +713,10 @@
                   "null"
                 ]
               },
-              "startedAtMs": {
-                "type": "integer"
-              },
-              "endedAtMs": {
-                "type": "integer"
-              },
               "httpStatus": {
                 "type": "integer"
-              },
-              "timestampUnit": {
-                "type": "string"
               }
-            },
-            "additionalProperties": true
+            }
           }
         },
         "coverage": {
@@ -1163,15 +748,10 @@
         },
         "nextCalls": {
           "type": "array",
-          "description": "Optional runnable suggestions based on resolved identity. Never automatically execute; revalidate and choose based on user intent.",
+          "maxItems": 1,
+          "description": "Optional identity-based follow-up suggestion, not an instruction to execute.",
           "items": {
             "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "tool",
-              "reason",
-              "arguments"
-            ],
             "properties": {
               "tool": {
                 "type": "string",
@@ -1185,9 +765,41 @@
                 "type": "string"
               },
               "arguments": {
-                "type": "object"
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "nodeTelemetry",
+                      "observerTelemetry"
+                    ]
+                  },
+                  "range": {
+                    "type": "string",
+                    "enum": [
+                      "24h",
+                      "72h",
+                      "168h",
+                      "720h"
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false
               }
-            }
+            },
+            "additionalProperties": false,
+            "required": [
+              "tool",
+              "reason",
+              "arguments"
+            ]
           }
         }
       },
@@ -1211,7 +823,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -1229,7 +844,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -1346,15 +964,8 @@
             },
             "entity": {
               "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "input": {
-              "type": "object"
             }
-          },
-          "additionalProperties": true
+          }
         },
         "query": {
           "type": "object"
@@ -1365,7 +976,7 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity.",
+              "description": "Bounded candidates; select a verified UUID, never guess.",
               "items": {
                 "type": "object",
                 "properties": {
@@ -1387,32 +998,13 @@
                       "null"
                     ]
                   },
-                  "displayName": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "iata": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "entity": {
                     "type": [
                       "string",
                       "null"
                     ]
-                  },
-                  "publicKey": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
                   }
-                },
-                "additionalProperties": true
+                }
               }
             },
             "links": {
@@ -1430,31 +1022,7 @@
                     "null"
                   ]
                 },
-                "identity": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
                 "name": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "displayName": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "iata": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "entity": {
                   "type": [
                     "string",
                     "null"
@@ -1466,6 +1034,18 @@
                     "null"
                   ]
                 },
+                "lastSeen": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "lastAdvertAt": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
                 "knownNeighborCount": {
                   "type": [
                     "integer",
@@ -1473,6 +1053,12 @@
                   ]
                 },
                 "isPoller": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "isObserver": {
                   "type": [
                     "boolean",
                     "null"
@@ -1490,133 +1076,9 @@
                     "null"
                   ]
                 },
-                "isObserver": {
-                  "type": [
-                    "boolean",
-                    "null"
-                  ]
-                },
                 "stale": {
                   "type": [
                     "boolean",
-                    "null"
-                  ]
-                },
-                "lastSeen": {
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                },
-                "lastAdvertAt": {
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                },
-                "clockDriftSeconds": {
-                  "type": [
-                    "number",
-                    "null"
-                  ]
-                },
-                "neighbors": {
-                  "anyOf": [
-                    {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "identity": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "name": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "displayName": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "iata": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "entity": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "publicKey": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "snr": {
-                            "type": [
-                              "number",
-                              "null"
-                            ]
-                          },
-                          "observationCount": {
-                            "type": [
-                              "integer",
-                              "null"
-                            ]
-                          },
-                          "lastSeen": {
-                            "type": [
-                              "integer",
-                              "null"
-                            ]
-                          },
-                          "nodeTypeName": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          }
-                        },
-                        "additionalProperties": true
-                      }
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "supportsMultibytePaths": {
-                  "type": [
-                    "boolean",
-                    "null"
-                  ]
-                },
-                "supportsMultibyteTraces": {
-                  "type": [
-                    "boolean",
-                    "null"
-                  ]
-                },
-                "meshmapper": {
-                  "type": [
-                    "object",
                     "null"
                   ]
                 },
@@ -1624,40 +1086,65 @@
                   "type": [
                     "array",
                     "null"
+                  ]
+                },
+                "neighbors": {
+                  "type": [
+                    "array",
+                    "null"
                   ],
                   "items": {
                     "type": "object",
                     "properties": {
-                      "iata": {
+                      "id": {
                         "type": [
                           "string",
                           "null"
                         ]
                       },
-                      "lastHeard": {
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "snr": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "lastSeen": {
                         "type": [
                           "integer",
                           "null"
                         ]
                       }
-                    },
-                    "additionalProperties": true
+                    }
                   }
                 }
-              },
-              "additionalProperties": true
+              }
             },
             "node.telemetry": {
               "type": "object",
               "properties": {
                 "range": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "interval": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "points": {
-                  "type": "array",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
                   "items": {
                     "type": "object",
                     "properties": {
@@ -1679,13 +1166,13 @@
                           "null"
                         ]
                       },
-                      "temperatureC": {
+                      "uptimeSeconds": {
                         "type": [
                           "number",
                           "null"
                         ]
                       },
-                      "uptimeSeconds": {
+                      "temperatureC": {
                         "type": [
                           "number",
                           "null"
@@ -1698,77 +1185,42 @@
                         ]
                       },
                       "sensors": {
-                        "type": "array",
-                        "items": {
-                          "type": "object",
-                          "properties": {
-                            "channel": {
-                              "type": "integer"
-                            },
-                            "temperatureC": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "humidityPct": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "pressureHpa": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "voltageV": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "currentA": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "powerW": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            }
-                          },
-                          "additionalProperties": true
-                        }
+                        "type": [
+                          "array",
+                          "null"
+                        ]
                       }
-                    },
-                    "additionalProperties": true
+                    }
                   }
                 },
                 "polled": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
                 "untrustedReadings": {
-                  "type": "integer"
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
                 },
                 "foreign": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
-              },
-              "additionalProperties": true
+              }
             },
             "node.polling": {
               "type": "object",
               "properties": {
                 "polled": {
-                  "type": "boolean"
-                },
-                "latestReadingAt": {
-                  "description": "Newest trusted reading timestamp, if present; null means none reported."
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
                 "poller": {
                   "type": [
@@ -1777,19 +1229,21 @@
                   ]
                 },
                 "standbys": {
-                  "type": "array",
-                  "items": {
-                    "type": "object"
-                  }
+                  "type": [
+                    "array",
+                    "null"
+                  ]
                 },
                 "foreign": {
-                  "type": "array",
-                  "items": {
-                    "type": "object"
-                  }
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "latestReadingAt": {
+                  "description": "Latest trusted reading timestamp; null means none reported."
                 }
-              },
-              "additionalProperties": true
+              }
             },
             "node.poller": {
               "type": "object",
@@ -1801,175 +1255,87 @@
                   ],
                   "properties": {
                     "live": {
-                      "type": "boolean"
-                    },
-                    "signed": {
-                      "type": "boolean"
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
                     },
                     "foreign": {
-                      "type": "boolean"
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "signed": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
                     },
                     "slots": {
-                      "type": "object",
-                      "properties": {
-                        "free": {
-                          "type": "integer"
-                        },
-                        "max": {
-                          "type": "integer"
-                        },
-                        "used": {
-                          "type": "integer"
-                        }
-                      },
-                      "additionalProperties": true
+                      "type": [
+                        "object",
+                        "null"
+                      ]
                     }
                   }
                 },
                 "targets": {
-                  "type": "array",
-                  "items": {
-                    "type": "object"
-                  }
+                  "type": [
+                    "array",
+                    "null"
+                  ]
                 },
                 "readings24h": {
-                  "type": "integer"
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
                 },
                 "foreignReadings24h": {
-                  "type": "integer"
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
                 }
-              },
-              "additionalProperties": true
+              }
             },
             "node.activity": {
               "type": "object",
               "properties": {
                 "range": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "interval": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "points": {
-                  "type": "array",
-                  "items": {
-                    "type": "object"
-                  }
+                  "type": [
+                    "array",
+                    "null"
+                  ]
                 },
                 "summary": {
-                  "type": "object"
-                },
-                "windowStart": {},
-                "windowEnd": {}
-              },
-              "additionalProperties": true
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                }
+              }
             },
             "node.neighbors": {
               "anyOf": [
                 {
-                  "type": "object",
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "type": "object"
-                      }
-                    },
-                    "pagination": {
-                      "type": "object",
-                      "properties": {
-                        "hasMore": {
-                          "type": "boolean"
-                        },
-                        "truncated": {
-                          "type": "boolean"
-                        },
-                        "nextCursor": {
-                          "description": "Opaque or structured cursor as returned; reuse exactly."
-                        }
-                      },
-                      "additionalProperties": true
-                    },
-                    "continuation": {
-                      "type": "string"
-                    }
-                  },
-                  "additionalProperties": true
+                  "type": "object"
                 },
                 {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "identity": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "name": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "displayName": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "iata": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "entity": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "publicKey": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "snr": {
-                        "type": [
-                          "number",
-                          "null"
-                        ]
-                      },
-                      "observationCount": {
-                        "type": [
-                          "integer",
-                          "null"
-                        ]
-                      },
-                      "lastSeen": {
-                        "type": [
-                          "integer",
-                          "null"
-                        ]
-                      },
-                      "nodeTypeName": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      }
-                    },
-                    "additionalProperties": true
-                  }
+                  "type": "array"
                 }
               ]
             },
@@ -1982,8 +1348,7 @@
                     "type": "string"
                   }
                 }
-              },
-              "additionalProperties": true
+              }
             }
           }
         },
@@ -2008,8 +1373,7 @@
                 "type": [
                   "object",
                   "null"
-                ],
-                "description": "Actual upstream query for an attempt; null for a section outcome."
+                ]
               },
               "fetchedAt": {
                 "type": [
@@ -2017,20 +1381,10 @@
                   "null"
                 ]
               },
-              "startedAtMs": {
-                "type": "integer"
-              },
-              "endedAtMs": {
-                "type": "integer"
-              },
               "httpStatus": {
                 "type": "integer"
-              },
-              "timestampUnit": {
-                "type": "string"
               }
-            },
-            "additionalProperties": true
+            }
           }
         },
         "coverage": {
@@ -2062,15 +1416,10 @@
         },
         "nextCalls": {
           "type": "array",
-          "description": "Optional runnable suggestions based on resolved identity. Never automatically execute; revalidate and choose based on user intent.",
+          "maxItems": 1,
+          "description": "Optional identity-based follow-up suggestion, not an instruction to execute.",
           "items": {
             "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "tool",
-              "reason",
-              "arguments"
-            ],
             "properties": {
               "tool": {
                 "type": "string",
@@ -2084,9 +1433,41 @@
                 "type": "string"
               },
               "arguments": {
-                "type": "object"
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "nodeTelemetry",
+                      "observerTelemetry"
+                    ]
+                  },
+                  "range": {
+                    "type": "string",
+                    "enum": [
+                      "24h",
+                      "72h",
+                      "168h",
+                      "720h"
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false
               }
-            }
+            },
+            "additionalProperties": false,
+            "required": [
+              "tool",
+              "reason",
+              "arguments"
+            ]
           }
         }
       },
@@ -2110,7 +1491,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -2128,7 +1512,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -2226,15 +1613,8 @@
             },
             "entity": {
               "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "input": {
-              "type": "object"
             }
-          },
-          "additionalProperties": true
+          }
         },
         "query": {
           "type": "object"
@@ -2245,7 +1625,7 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity.",
+              "description": "Bounded candidates; select a verified UUID, never guess.",
               "items": {
                 "type": "object",
                 "properties": {
@@ -2267,32 +1647,13 @@
                       "null"
                     ]
                   },
-                  "displayName": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "iata": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "entity": {
                     "type": [
                       "string",
                       "null"
                     ]
-                  },
-                  "publicKey": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
                   }
-                },
-                "additionalProperties": true
+                }
               }
             },
             "links": {
@@ -2310,37 +1671,7 @@
                     "null"
                   ]
                 },
-                "identity": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "name": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
                 "displayName": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "iata": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "entity": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "publicKey": {
                   "type": [
                     "string",
                     "null"
@@ -2370,20 +1701,28 @@
                     "null"
                   ]
                 }
-              },
-              "additionalProperties": true
+              }
             },
             "observer.telemetry": {
               "type": "object",
               "properties": {
                 "range": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "interval": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "points": {
-                  "type": "array",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
                   "items": {
                     "type": "object",
                     "properties": {
@@ -2405,13 +1744,13 @@
                           "null"
                         ]
                       },
-                      "temperatureC": {
+                      "uptimeSeconds": {
                         "type": [
                           "number",
                           "null"
                         ]
                       },
-                      "uptimeSeconds": {
+                      "temperatureC": {
                         "type": [
                           "number",
                           "null"
@@ -2424,91 +1763,62 @@
                         ]
                       },
                       "sensors": {
-                        "type": "array",
-                        "items": {
-                          "type": "object",
-                          "properties": {
-                            "channel": {
-                              "type": "integer"
-                            },
-                            "temperatureC": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "humidityPct": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "pressureHpa": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "voltageV": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "currentA": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "powerW": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            }
-                          },
-                          "additionalProperties": true
-                        }
+                        "type": [
+                          "array",
+                          "null"
+                        ]
                       }
-                    },
-                    "additionalProperties": true
+                    }
                   }
                 },
                 "polled": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
                 "untrustedReadings": {
-                  "type": "integer"
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
                 },
                 "foreign": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
-              },
-              "additionalProperties": true
+              }
             },
             "observer.activity": {
               "type": "object",
               "properties": {
                 "range": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "interval": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "points": {
-                  "type": "array",
-                  "items": {
-                    "type": "object"
-                  }
+                  "type": [
+                    "array",
+                    "null"
+                  ]
                 },
                 "summary": {
-                  "type": "object"
-                },
-                "windowStart": {},
-                "windowEnd": {}
-              },
-              "additionalProperties": true
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                }
+              }
             }
           }
         },
@@ -2533,8 +1843,7 @@
                 "type": [
                   "object",
                   "null"
-                ],
-                "description": "Actual upstream query for an attempt; null for a section outcome."
+                ]
               },
               "fetchedAt": {
                 "type": [
@@ -2542,20 +1851,10 @@
                   "null"
                 ]
               },
-              "startedAtMs": {
-                "type": "integer"
-              },
-              "endedAtMs": {
-                "type": "integer"
-              },
               "httpStatus": {
                 "type": "integer"
-              },
-              "timestampUnit": {
-                "type": "string"
               }
-            },
-            "additionalProperties": true
+            }
           }
         },
         "coverage": {
@@ -2587,15 +1886,10 @@
         },
         "nextCalls": {
           "type": "array",
-          "description": "Optional runnable suggestions based on resolved identity. Never automatically execute; revalidate and choose based on user intent.",
+          "maxItems": 1,
+          "description": "Optional identity-based follow-up suggestion, not an instruction to execute.",
           "items": {
             "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "tool",
-              "reason",
-              "arguments"
-            ],
             "properties": {
               "tool": {
                 "type": "string",
@@ -2609,9 +1903,41 @@
                 "type": "string"
               },
               "arguments": {
-                "type": "object"
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "nodeTelemetry",
+                      "observerTelemetry"
+                    ]
+                  },
+                  "range": {
+                    "type": "string",
+                    "enum": [
+                      "24h",
+                      "72h",
+                      "168h",
+                      "720h"
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false
               }
-            }
+            },
+            "additionalProperties": false,
+            "required": [
+              "tool",
+              "reason",
+              "arguments"
+            ]
           }
         }
       },
@@ -2635,7 +1961,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -2653,7 +1982,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -2688,15 +2020,12 @@
         "iata": {
           "type": "string",
           "maxLength": 3,
-          "description": "IATA observation-area code (case-insensitive); not a guarantee of geographic location.",
-          "minLength": 3
+          "description": "IATA observation-area code (case-insensitive); not a guarantee of geographic location."
         },
         "iatas": {
           "type": "array",
           "items": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 3
+            "type": "string"
           },
           "maxItems": 20,
           "description": "Observation-area codes; membership does not prove a node's physical location.",
@@ -2704,8 +2033,7 @@
         },
         "region": {
           "type": "string",
-          "maxLength": 128,
-          "minLength": 1
+          "maxLength": 128
         },
         "regionId": {
           "type": "integer",
@@ -2781,15 +2109,8 @@
             },
             "entity": {
               "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "input": {
-              "type": "object"
             }
-          },
-          "additionalProperties": true
+          }
         },
         "query": {
           "type": "object"
@@ -2800,7 +2121,7 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity.",
+              "description": "Bounded candidates; select a verified UUID, never guess.",
               "items": {
                 "type": "object",
                 "properties": {
@@ -2822,32 +2143,13 @@
                       "null"
                     ]
                   },
-                  "displayName": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "iata": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "entity": {
                     "type": [
                       "string",
                       "null"
                     ]
-                  },
-                  "publicKey": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
                   }
-                },
-                "additionalProperties": true
+                }
               }
             },
             "links": {
@@ -2868,8 +2170,18 @@
                 "null"
               ]
             },
-            "activeIatas": {},
-            "activeObservers": {},
+            "activeIatas": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "activeObservers": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "windowHours": {
               "type": [
                 "number",
@@ -2889,10 +2201,12 @@
                   ]
                 },
                 "isolated": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 }
-              },
-              "additionalProperties": true
+              }
             }
           }
         },
@@ -2917,8 +2231,7 @@
                 "type": [
                   "object",
                   "null"
-                ],
-                "description": "Actual upstream query for an attempt; null for a section outcome."
+                ]
               },
               "fetchedAt": {
                 "type": [
@@ -2926,20 +2239,10 @@
                   "null"
                 ]
               },
-              "startedAtMs": {
-                "type": "integer"
-              },
-              "endedAtMs": {
-                "type": "integer"
-              },
               "httpStatus": {
                 "type": "integer"
-              },
-              "timestampUnit": {
-                "type": "string"
               }
-            },
-            "additionalProperties": true
+            }
           }
         },
         "coverage": {
@@ -2990,7 +2293,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -3008,7 +2314,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -3128,15 +2437,8 @@
             },
             "entity": {
               "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "input": {
-              "type": "object"
             }
-          },
-          "additionalProperties": true
+          }
         },
         "query": {
           "type": "object"
@@ -3147,7 +2449,7 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity.",
+              "description": "Bounded candidates; select a verified UUID, never guess.",
               "items": {
                 "type": "object",
                 "properties": {
@@ -3169,32 +2471,13 @@
                       "null"
                     ]
                   },
-                  "displayName": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "iata": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "entity": {
                     "type": [
                       "string",
                       "null"
                     ]
-                  },
-                  "publicKey": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
                   }
-                },
-                "additionalProperties": true
+                }
               }
             },
             "links": {
@@ -3213,96 +2496,31 @@
               "type": "object",
               "properties": {
                 "hasMore": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
                 "truncated": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
-                "nextCursor": {
-                  "description": "Opaque or structured cursor as returned; reuse exactly."
-                }
-              },
-              "additionalProperties": true
+                "nextCursor": {}
+              }
             },
             "continuation": {
               "type": "string"
-            },
-            "polled": {
-              "type": "boolean"
-            },
-            "latestReadingAt": {
-              "description": "Newest trusted reading timestamp, if present; null means none reported."
-            },
-            "poller": {
-              "type": [
-                "object",
-                "null"
-              ]
-            },
-            "standbys": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "foreign": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "claim": {
-              "type": [
-                "object",
-                "null"
-              ],
-              "properties": {
-                "live": {
-                  "type": "boolean"
-                },
-                "signed": {
-                  "type": "boolean"
-                },
-                "foreign": {
-                  "type": "boolean"
-                },
-                "slots": {
-                  "type": "object",
-                  "properties": {
-                    "free": {
-                      "type": "integer"
-                    },
-                    "max": {
-                      "type": "integer"
-                    },
-                    "used": {
-                      "type": "integer"
-                    }
-                  },
-                  "additionalProperties": true
-                }
-              }
-            },
-            "targets": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "readings24h": {
-              "type": "integer"
-            },
-            "foreignReadings24h": {
-              "type": "integer"
             },
             "node.polling": {
               "type": "object",
               "properties": {
                 "polled": {
-                  "type": "boolean"
-                },
-                "latestReadingAt": {
-                  "description": "Newest trusted reading timestamp, if present; null means none reported."
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
                 "poller": {
                   "type": [
@@ -3311,19 +2529,21 @@
                   ]
                 },
                 "standbys": {
-                  "type": "array",
-                  "items": {
-                    "type": "object"
-                  }
+                  "type": [
+                    "array",
+                    "null"
+                  ]
                 },
                 "foreign": {
-                  "type": "array",
-                  "items": {
-                    "type": "object"
-                  }
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "latestReadingAt": {
+                  "description": "Latest trusted reading timestamp; null means none reported."
                 }
-              },
-              "additionalProperties": true
+              }
             },
             "node.poller": {
               "type": "object",
@@ -3335,45 +2555,50 @@
                   ],
                   "properties": {
                     "live": {
-                      "type": "boolean"
-                    },
-                    "signed": {
-                      "type": "boolean"
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
                     },
                     "foreign": {
-                      "type": "boolean"
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "signed": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
                     },
                     "slots": {
-                      "type": "object",
-                      "properties": {
-                        "free": {
-                          "type": "integer"
-                        },
-                        "max": {
-                          "type": "integer"
-                        },
-                        "used": {
-                          "type": "integer"
-                        }
-                      },
-                      "additionalProperties": true
+                      "type": [
+                        "object",
+                        "null"
+                      ]
                     }
                   }
                 },
                 "targets": {
-                  "type": "array",
-                  "items": {
-                    "type": "object"
-                  }
+                  "type": [
+                    "array",
+                    "null"
+                  ]
                 },
                 "readings24h": {
-                  "type": "integer"
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
                 },
                 "foreignReadings24h": {
-                  "type": "integer"
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
                 }
-              },
-              "additionalProperties": true
+              }
             }
           }
         },
@@ -3398,8 +2623,7 @@
                 "type": [
                   "object",
                   "null"
-                ],
-                "description": "Actual upstream query for an attempt; null for a section outcome."
+                ]
               },
               "fetchedAt": {
                 "type": [
@@ -3407,20 +2631,10 @@
                   "null"
                 ]
               },
-              "startedAtMs": {
-                "type": "integer"
-              },
-              "endedAtMs": {
-                "type": "integer"
-              },
               "httpStatus": {
                 "type": "integer"
-              },
-              "timestampUnit": {
-                "type": "string"
               }
-            },
-            "additionalProperties": true
+            }
           }
         },
         "coverage": {
@@ -3471,7 +2685,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -3489,7 +2706,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -3549,12 +2769,12 @@
         "since": {
           "type": "string",
           "maxLength": 64,
-          "description": "UTC timestamp; use ISO 8601. For a paired window, since must be earlier than until."
+          "description": "RFC3339 UTC ending in Z; since must precede until when both supplied."
         },
         "until": {
           "type": "string",
           "maxLength": 64,
-          "description": "UTC timestamp; use ISO 8601. Endpoint inclusivity differs; see tool description and coverage."
+          "description": "RFC3339 UTC ending in Z; endpoint-specific inclusivity applies."
         },
         "interval": {
           "type": "string",
@@ -3652,15 +2872,8 @@
             },
             "entity": {
               "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "input": {
-              "type": "object"
             }
-          },
-          "additionalProperties": true
+          }
         },
         "query": {
           "type": "object"
@@ -3671,7 +2884,7 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity.",
+              "description": "Bounded candidates; select a verified UUID, never guess.",
               "items": {
                 "type": "object",
                 "properties": {
@@ -3693,32 +2906,13 @@
                       "null"
                     ]
                   },
-                  "displayName": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "iata": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "entity": {
                     "type": [
                       "string",
                       "null"
                     ]
-                  },
-                  "publicKey": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
                   }
-                },
-                "additionalProperties": true
+                }
               }
             },
             "links": {
@@ -3728,13 +2922,22 @@
               }
             },
             "range": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "interval": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "points": {
-              "type": "array",
+              "type": [
+                "array",
+                "null"
+              ],
               "items": {
                 "type": "object",
                 "properties": {
@@ -3756,13 +2959,13 @@
                       "null"
                     ]
                   },
-                  "temperatureC": {
+                  "uptimeSeconds": {
                     "type": [
                       "number",
                       "null"
                     ]
                   },
-                  "uptimeSeconds": {
+                  "temperatureC": {
                     "type": [
                       "number",
                       "null"
@@ -3775,78 +2978,50 @@
                     ]
                   },
                   "sensors": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "channel": {
-                          "type": "integer"
-                        },
-                        "temperatureC": {
-                          "type": [
-                            "number",
-                            "null"
-                          ]
-                        },
-                        "humidityPct": {
-                          "type": [
-                            "number",
-                            "null"
-                          ]
-                        },
-                        "pressureHpa": {
-                          "type": [
-                            "number",
-                            "null"
-                          ]
-                        },
-                        "voltageV": {
-                          "type": [
-                            "number",
-                            "null"
-                          ]
-                        },
-                        "currentA": {
-                          "type": [
-                            "number",
-                            "null"
-                          ]
-                        },
-                        "powerW": {
-                          "type": [
-                            "number",
-                            "null"
-                          ]
-                        }
-                      },
-                      "additionalProperties": true
-                    }
+                    "type": [
+                      "array",
+                      "null"
+                    ]
                   }
-                },
-                "additionalProperties": true
+                }
               }
             },
             "polled": {
-              "type": "boolean"
+              "type": [
+                "boolean",
+                "null"
+              ]
             },
             "untrustedReadings": {
-              "type": "integer"
+              "type": [
+                "integer",
+                "null"
+              ]
             },
             "foreign": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "hours": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
+              "type": [
+                "array",
+                "null"
+              ]
             },
             "summary": {
-              "type": "object"
+              "type": [
+                "object",
+                "null"
+              ]
             },
-            "completeHours": {},
-            "windowStart": {},
-            "windowEnd": {}
+            "completeHours": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
           }
         },
         "evidence": {
@@ -3870,8 +3045,7 @@
                 "type": [
                   "object",
                   "null"
-                ],
-                "description": "Actual upstream query for an attempt; null for a section outcome."
+                ]
               },
               "fetchedAt": {
                 "type": [
@@ -3879,20 +3053,10 @@
                   "null"
                 ]
               },
-              "startedAtMs": {
-                "type": "integer"
-              },
-              "endedAtMs": {
-                "type": "integer"
-              },
               "httpStatus": {
                 "type": "integer"
-              },
-              "timestampUnit": {
-                "type": "string"
               }
-            },
-            "additionalProperties": true
+            }
           }
         },
         "coverage": {
@@ -3943,7 +3107,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -3961,7 +3128,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -4030,12 +3200,12 @@
         "since": {
           "type": "string",
           "maxLength": 64,
-          "description": "UTC timestamp; use ISO 8601. For a paired window, since must be earlier than until."
+          "description": "RFC3339 UTC ending in Z; since must precede until when both supplied."
         },
         "until": {
           "type": "string",
           "maxLength": 64,
-          "description": "UTC timestamp; use ISO 8601. Endpoint inclusivity differs; see tool description and coverage."
+          "description": "RFC3339 UTC ending in Z; endpoint-specific inclusivity applies."
         },
         "limit": {
           "type": "integer",
@@ -4085,15 +3255,8 @@
             },
             "entity": {
               "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "input": {
-              "type": "object"
             }
-          },
-          "additionalProperties": true
+          }
         },
         "query": {
           "type": "object"
@@ -4104,7 +3267,7 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity.",
+              "description": "Bounded candidates; select a verified UUID, never guess.",
               "items": {
                 "type": "object",
                 "properties": {
@@ -4126,32 +3289,13 @@
                       "null"
                     ]
                   },
-                  "displayName": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "iata": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "entity": {
                     "type": [
                       "string",
                       "null"
                     ]
-                  },
-                  "publicKey": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
                   }
-                },
-                "additionalProperties": true
+                }
               }
             },
             "links": {
@@ -4170,40 +3314,52 @@
               "type": "object",
               "properties": {
                 "hasMore": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
                 "truncated": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
-                "nextCursor": {
-                  "description": "Opaque or structured cursor as returned; reuse exactly."
-                }
-              },
-              "additionalProperties": true
+                "nextCursor": {}
+              }
             },
             "continuation": {
               "type": "string"
             },
             "hours": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
+              "type": [
+                "array",
+                "null"
+              ]
             },
             "hourly": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
+              "type": [
+                "array",
+                "null"
+              ]
             },
             "rssi": {
-              "type": "object"
+              "type": [
+                "object",
+                "null"
+              ]
             },
             "snr": {
-              "type": "object"
+              "type": [
+                "object",
+                "null"
+              ]
             },
             "summary": {
-              "type": "object"
+              "type": [
+                "object",
+                "null"
+              ]
             }
           }
         },
@@ -4228,8 +3384,7 @@
                 "type": [
                   "object",
                   "null"
-                ],
-                "description": "Actual upstream query for an attempt; null for a section outcome."
+                ]
               },
               "fetchedAt": {
                 "type": [
@@ -4237,20 +3392,10 @@
                   "null"
                 ]
               },
-              "startedAtMs": {
-                "type": "integer"
-              },
-              "endedAtMs": {
-                "type": "integer"
-              },
               "httpStatus": {
                 "type": "integer"
-              },
-              "timestampUnit": {
-                "type": "string"
               }
-            },
-            "additionalProperties": true
+            }
           }
         },
         "coverage": {
@@ -4301,7 +3446,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -4319,7 +3467,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -4415,15 +3566,8 @@
             },
             "entity": {
               "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "input": {
-              "type": "object"
             }
-          },
-          "additionalProperties": true
+          }
         },
         "query": {
           "type": "object"
@@ -4434,7 +3578,7 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity.",
+              "description": "Bounded candidates; select a verified UUID, never guess.",
               "items": {
                 "type": "object",
                 "properties": {
@@ -4456,32 +3600,13 @@
                       "null"
                     ]
                   },
-                  "displayName": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "iata": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "entity": {
                     "type": [
                       "string",
                       "null"
                     ]
-                  },
-                  "publicKey": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
                   }
-                },
-                "additionalProperties": true
+                }
               }
             },
             "links": {
@@ -4500,19 +3625,28 @@
               "type": "object",
               "properties": {
                 "hasMore": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
                 "truncated": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
-                "nextCursor": {
-                  "description": "Opaque or structured cursor as returned; reuse exactly."
-                }
-              },
-              "additionalProperties": true
+                "nextCursor": {}
+              }
             },
             "continuation": {
               "type": "string"
+            },
+            "out": {
+              "type": "object"
+            },
+            "in": {
+              "type": "object"
             }
           }
         },
@@ -4537,8 +3671,7 @@
                 "type": [
                   "object",
                   "null"
-                ],
-                "description": "Actual upstream query for an attempt; null for a section outcome."
+                ]
               },
               "fetchedAt": {
                 "type": [
@@ -4546,20 +3679,10 @@
                   "null"
                 ]
               },
-              "startedAtMs": {
-                "type": "integer"
-              },
-              "endedAtMs": {
-                "type": "integer"
-              },
               "httpStatus": {
                 "type": "integer"
-              },
-              "timestampUnit": {
-                "type": "string"
               }
-            },
-            "additionalProperties": true
+            }
           }
         },
         "coverage": {
@@ -4610,7 +3733,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -4628,7 +3754,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -4746,15 +3875,8 @@
             },
             "entity": {
               "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "input": {
-              "type": "object"
             }
-          },
-          "additionalProperties": true
+          }
         },
         "query": {
           "type": "object"
@@ -4765,7 +3887,7 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity.",
+              "description": "Bounded candidates; select a verified UUID, never guess.",
               "items": {
                 "type": "object",
                 "properties": {
@@ -4787,32 +3909,13 @@
                       "null"
                     ]
                   },
-                  "displayName": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "iata": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "entity": {
                     "type": [
                       "string",
                       "null"
                     ]
-                  },
-                  "publicKey": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
                   }
-                },
-                "additionalProperties": true
+                }
               }
             },
             "links": {
@@ -4831,28 +3934,34 @@
               "type": "object",
               "properties": {
                 "hasMore": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
                 "truncated": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
-                "nextCursor": {
-                  "description": "Opaque or structured cursor as returned; reuse exactly."
-                }
-              },
-              "additionalProperties": true
+                "nextCursor": {}
+              }
             },
             "continuation": {
               "type": "string"
             },
             "packets": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
+              "type": [
+                "array",
+                "null"
+              ]
             },
             "traceTag": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             }
           }
         },
@@ -4877,8 +3986,7 @@
                 "type": [
                   "object",
                   "null"
-                ],
-                "description": "Actual upstream query for an attempt; null for a section outcome."
+                ]
               },
               "fetchedAt": {
                 "type": [
@@ -4886,20 +3994,10 @@
                   "null"
                 ]
               },
-              "startedAtMs": {
-                "type": "integer"
-              },
-              "endedAtMs": {
-                "type": "integer"
-              },
               "httpStatus": {
                 "type": "integer"
-              },
-              "timestampUnit": {
-                "type": "string"
               }
-            },
-            "additionalProperties": true
+            }
           }
         },
         "coverage": {
@@ -4950,7 +4048,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -4968,7 +4069,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -5027,12 +4131,12 @@
         "since": {
           "type": "string",
           "maxLength": 64,
-          "description": "UTC timestamp; use ISO 8601. For a paired window, since must be earlier than until."
+          "description": "RFC3339 UTC ending in Z; since must precede until when both supplied."
         },
         "until": {
           "type": "string",
           "maxLength": 64,
-          "description": "UTC timestamp; use ISO 8601. Endpoint inclusivity differs; see tool description and coverage."
+          "description": "RFC3339 UTC ending in Z; endpoint-specific inclusivity applies."
         },
         "range": {
           "type": "string",
@@ -5082,15 +4186,8 @@
             },
             "entity": {
               "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "input": {
-              "type": "object"
             }
-          },
-          "additionalProperties": true
+          }
         },
         "query": {
           "type": "object"
@@ -5101,7 +4198,7 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity.",
+              "description": "Bounded candidates; select a verified UUID, never guess.",
               "items": {
                 "type": "object",
                 "properties": {
@@ -5123,32 +4220,13 @@
                       "null"
                     ]
                   },
-                  "displayName": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "iata": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "entity": {
                     "type": [
                       "string",
                       "null"
                     ]
-                  },
-                  "publicKey": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
                   }
-                },
-                "additionalProperties": true
+                }
               }
             },
             "links": {
@@ -5158,232 +4236,10 @@
               }
             },
             "nodeA": {
-              "type": "object",
-              "properties": {
-                "range": {
-                  "type": "string"
-                },
-                "interval": {
-                  "type": "string"
-                },
-                "points": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "t": {
-                        "type": [
-                          "integer",
-                          "null"
-                        ]
-                      },
-                      "readings": {
-                        "type": [
-                          "integer",
-                          "null"
-                        ]
-                      },
-                      "batteryMv": {
-                        "type": [
-                          "number",
-                          "null"
-                        ]
-                      },
-                      "temperatureC": {
-                        "type": [
-                          "number",
-                          "null"
-                        ]
-                      },
-                      "uptimeSeconds": {
-                        "type": [
-                          "number",
-                          "null"
-                        ]
-                      },
-                      "counterSpanSecs": {
-                        "type": [
-                          "number",
-                          "null"
-                        ]
-                      },
-                      "sensors": {
-                        "type": "array",
-                        "items": {
-                          "type": "object",
-                          "properties": {
-                            "channel": {
-                              "type": "integer"
-                            },
-                            "temperatureC": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "humidityPct": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "pressureHpa": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "voltageV": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "currentA": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "powerW": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            }
-                          },
-                          "additionalProperties": true
-                        }
-                      }
-                    },
-                    "additionalProperties": true
-                  }
-                },
-                "polled": {
-                  "type": "boolean"
-                },
-                "untrustedReadings": {
-                  "type": "integer"
-                },
-                "foreign": {
-                  "type": "string"
-                }
-              },
-              "additionalProperties": true
+              "type": "object"
             },
             "nodeB": {
-              "type": "object",
-              "properties": {
-                "range": {
-                  "type": "string"
-                },
-                "interval": {
-                  "type": "string"
-                },
-                "points": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "t": {
-                        "type": [
-                          "integer",
-                          "null"
-                        ]
-                      },
-                      "readings": {
-                        "type": [
-                          "integer",
-                          "null"
-                        ]
-                      },
-                      "batteryMv": {
-                        "type": [
-                          "number",
-                          "null"
-                        ]
-                      },
-                      "temperatureC": {
-                        "type": [
-                          "number",
-                          "null"
-                        ]
-                      },
-                      "uptimeSeconds": {
-                        "type": [
-                          "number",
-                          "null"
-                        ]
-                      },
-                      "counterSpanSecs": {
-                        "type": [
-                          "number",
-                          "null"
-                        ]
-                      },
-                      "sensors": {
-                        "type": "array",
-                        "items": {
-                          "type": "object",
-                          "properties": {
-                            "channel": {
-                              "type": "integer"
-                            },
-                            "temperatureC": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "humidityPct": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "pressureHpa": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "voltageV": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "currentA": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            },
-                            "powerW": {
-                              "type": [
-                                "number",
-                                "null"
-                              ]
-                            }
-                          },
-                          "additionalProperties": true
-                        }
-                      }
-                    },
-                    "additionalProperties": true
-                  }
-                },
-                "polled": {
-                  "type": "boolean"
-                },
-                "untrustedReadings": {
-                  "type": "integer"
-                },
-                "foreign": {
-                  "type": "string"
-                }
-              },
-              "additionalProperties": true
+              "type": "object"
             },
             "observerA": {
               "description": "Observer telemetry or comparison identity, depending on mode."
@@ -5392,10 +4248,16 @@
               "description": "Observer telemetry or comparison identity, depending on mode."
             },
             "regionA": {
-              "type": "object"
+              "type": [
+                "object",
+                "null"
+              ]
             },
             "regionB": {
-              "type": "object"
+              "type": [
+                "object",
+                "null"
+              ]
             }
           }
         },
@@ -5420,8 +4282,7 @@
                 "type": [
                   "object",
                   "null"
-                ],
-                "description": "Actual upstream query for an attempt; null for a section outcome."
+                ]
               },
               "fetchedAt": {
                 "type": [
@@ -5429,20 +4290,10 @@
                   "null"
                 ]
               },
-              "startedAtMs": {
-                "type": "integer"
-              },
-              "endedAtMs": {
-                "type": "integer"
-              },
               "httpStatus": {
                 "type": "integer"
-              },
-              "timestampUnit": {
-                "type": "string"
               }
-            },
-            "additionalProperties": true
+            }
           }
         },
         "coverage": {
@@ -5493,7 +4344,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -5511,7 +4365,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -5575,12 +4432,12 @@
         "since": {
           "type": "string",
           "maxLength": 64,
-          "description": "UTC timestamp; use ISO 8601. For a paired window, since must be earlier than until."
+          "description": "RFC3339 UTC ending in Z; since must precede until when both supplied."
         },
         "until": {
           "type": "string",
           "maxLength": 64,
-          "description": "UTC timestamp; use ISO 8601. Endpoint inclusivity differs; see tool description and coverage."
+          "description": "RFC3339 UTC ending in Z; endpoint-specific inclusivity applies."
         },
         "payloadType": {
           "type": "string",
@@ -5642,15 +4499,8 @@
             },
             "entity": {
               "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "input": {
-              "type": "object"
             }
-          },
-          "additionalProperties": true
+          }
         },
         "query": {
           "type": "object"
@@ -5661,7 +4511,7 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity.",
+              "description": "Bounded candidates; select a verified UUID, never guess.",
               "items": {
                 "type": "object",
                 "properties": {
@@ -5683,32 +4533,13 @@
                       "null"
                     ]
                   },
-                  "displayName": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "iata": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "entity": {
                     "type": [
                       "string",
                       "null"
                     ]
-                  },
-                  "publicKey": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
                   }
-                },
-                "additionalProperties": true
+                }
               }
             },
             "links": {
@@ -5727,22 +4558,28 @@
               "type": "object",
               "properties": {
                 "hasMore": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
                 "truncated": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
-                "nextCursor": {
-                  "description": "Opaque or structured cursor as returned; reuse exactly."
-                }
-              },
-              "additionalProperties": true
+                "nextCursor": {}
+              }
             },
             "continuation": {
               "type": "string"
             },
             "packetHash": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "observationCount": {
               "type": [
@@ -5751,16 +4588,16 @@
               ]
             },
             "observations": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
+              "type": [
+                "array",
+                "null"
+              ]
             },
             "brokers": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
+              "type": [
+                "array",
+                "null"
+              ]
             }
           }
         },
@@ -5785,8 +4622,7 @@
                 "type": [
                   "object",
                   "null"
-                ],
-                "description": "Actual upstream query for an attempt; null for a section outcome."
+                ]
               },
               "fetchedAt": {
                 "type": [
@@ -5794,20 +4630,10 @@
                   "null"
                 ]
               },
-              "startedAtMs": {
-                "type": "integer"
-              },
-              "endedAtMs": {
-                "type": "integer"
-              },
               "httpStatus": {
                 "type": "integer"
-              },
-              "timestampUnit": {
-                "type": "string"
               }
-            },
-            "additionalProperties": true
+            }
           }
         },
         "coverage": {
@@ -5858,7 +4684,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -5876,7 +4705,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -5944,12 +4776,12 @@
         "since": {
           "type": "string",
           "maxLength": 64,
-          "description": "UTC timestamp; use ISO 8601. For a paired window, since must be earlier than until."
+          "description": "RFC3339 UTC ending in Z; since must precede until when both supplied."
         },
         "until": {
           "type": "string",
           "maxLength": 64,
-          "description": "UTC timestamp; use ISO 8601. Endpoint inclusivity differs; see tool description and coverage."
+          "description": "RFC3339 UTC ending in Z; endpoint-specific inclusivity applies."
         },
         "limit": {
           "type": "integer",
@@ -6007,15 +4839,8 @@
             },
             "entity": {
               "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "input": {
-              "type": "object"
             }
-          },
-          "additionalProperties": true
+          }
         },
         "query": {
           "type": "object"
@@ -6026,7 +4851,7 @@
             "candidates": {
               "type": "array",
               "maxItems": 10,
-              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity.",
+              "description": "Bounded candidates; select a verified UUID, never guess.",
               "items": {
                 "type": "object",
                 "properties": {
@@ -6048,32 +4873,13 @@
                       "null"
                     ]
                   },
-                  "displayName": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "iata": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "entity": {
                     "type": [
                       "string",
                       "null"
                     ]
-                  },
-                  "publicKey": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
                   }
-                },
-                "additionalProperties": true
+                }
               }
             },
             "links": {
@@ -6092,16 +4898,19 @@
               "type": "object",
               "properties": {
                 "hasMore": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
                 "truncated": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
-                "nextCursor": {
-                  "description": "Opaque or structured cursor as returned; reuse exactly."
-                }
-              },
-              "additionalProperties": true
+                "nextCursor": {}
+              }
             },
             "continuation": {
               "type": "string"
@@ -6147,8 +4956,7 @@
                 "type": [
                   "object",
                   "null"
-                ],
-                "description": "Actual upstream query for an attempt; null for a section outcome."
+                ]
               },
               "fetchedAt": {
                 "type": [
@@ -6156,20 +4964,10 @@
                   "null"
                 ]
               },
-              "startedAtMs": {
-                "type": "integer"
-              },
-              "endedAtMs": {
-                "type": "integer"
-              },
               "httpStatus": {
                 "type": "integer"
-              },
-              "timestampUnit": {
-                "type": "string"
               }
-            },
-            "additionalProperties": true
+            }
           }
         },
         "coverage": {
@@ -6220,7 +5018,10 @@
               "status": {
                 "const": "AmbiguousEntity"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
@@ -6238,7 +5039,10 @@
               "status": {
                 "const": "Partial"
               }
-            }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {

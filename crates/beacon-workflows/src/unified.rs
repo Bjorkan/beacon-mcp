@@ -341,7 +341,18 @@ impl UnifiedTools {
                 let Some(id) = envelope.pointer("/data/identity").and_then(Value::as_str) else {
                     return;
                 };
-                match envelope.pointer("/data/entity").and_then(Value::as_str) {
+                let entity = envelope.pointer("/data/entity").and_then(Value::as_str);
+                let detail = match entity {
+                    Some("node") => envelope.pointer("/data/node"),
+                    Some("observer") => envelope.pointer("/data/observer"),
+                    _ => return,
+                };
+                if detail.is_some_and(|value| {
+                    value.get("id").and_then(Value::as_str) != Some(id)
+                }) {
+                    return;
+                }
+                match entity {
                     Some("node") if NodeId::parse(id).is_some() => json!({
                         "tool": "beacon_node_status",
                         "reason": "Inspect the resolved node",
@@ -362,6 +373,7 @@ impl UnifiedTools {
                 let source = if tool == "beacon_node_status"
                     && NodeId::parse(id).is_some()
                     && envelope.pointer("/data/node/id").and_then(Value::as_str) == Some(id)
+                    && envelope.pointer("/data/node.telemetry").is_some_and(Value::is_object)
                 {
                     "nodeTelemetry"
                 } else if tool == "beacon_observer_status"
@@ -370,6 +382,7 @@ impl UnifiedTools {
                         .pointer("/data/observer/id")
                         .and_then(Value::as_str)
                         == Some(id)
+                    && envelope.pointer("/data/observer.telemetry").is_some_and(Value::is_object)
                 {
                     "observerTelemetry"
                 } else {
@@ -379,6 +392,9 @@ impl UnifiedTools {
                     .pointer("/query/telemetryRange")
                     .and_then(Value::as_str)
                     .unwrap_or("24h");
+                if !matches!(range, "24h" | "72h" | "168h" | "720h") {
+                    return;
+                }
                 json!({
                     "tool": "beacon_history",
                     "reason": "Inspect telemetry trends in the requested range",

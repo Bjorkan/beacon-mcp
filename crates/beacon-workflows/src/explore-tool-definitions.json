@@ -198,8 +198,12 @@
             "Unavailable"
           ]
         },
-        "subject": {},
-        "query": {},
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
         "evidence": {
           "type": "array",
           "items": {
@@ -221,8 +225,7 @@
                 "type": [
                   "object",
                   "null"
-                ],
-                "description": "Actual upstream query for an attempt; null for a section outcome."
+                ]
               },
               "fetchedAt": {
                 "type": [
@@ -230,20 +233,10 @@
                   "null"
                 ]
               },
-              "startedAtMs": {
-                "type": "integer"
-              },
-              "endedAtMs": {
-                "type": "integer"
-              },
               "httpStatus": {
                 "type": "integer"
-              },
-              "timestampUnit": {
-                "type": "string"
               }
-            },
-            "additionalProperties": true
+            }
           }
         },
         "coverage": {
