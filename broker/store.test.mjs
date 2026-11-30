@@ -36,3 +36,12 @@ test('adapter consumption is atomic and grant revocation is isolated', async () 
   await sessions.destroy('s');
   assert.equal(await sessions.findByUid('uid'), undefined);
 });
+
+test('aggregate byte budget spans models and releases on destroy', async () => {
+  const adapter = memoryAdapter({ maxBytes: 32 });
+  const a = adapter('Client'), b = adapter('Grant');
+  await a.upsert('one', { data: '1234567890' });
+  await assert.rejects(b.upsert('two', { data: '1234567890' }), /byte capacity/);
+  await a.destroy('one');
+  await b.upsert('two', { data: '1234567890' });
+});

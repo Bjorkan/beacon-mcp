@@ -1,8 +1,9 @@
 // Deliberately single-process and ephemeral. Bounded by model and item
 // size, with no silent eviction of live grants or client registrations.
 // The provider owns OAuth semantics; this implements its adapter contract.
-export function memoryAdapter({ now = Date.now, limits = {} } = {}) {
+export function memoryAdapter({ now = Date.now, limits = {}, maxBytes = 32 * 1024 * 1024 } = {}) {
   const models = new Map();
+  let usedBytes = 0;
   const defaults = {
     Client: 512, RegistrationAccessToken: 512, Session: 512,
     Interaction: 1024, Grant: 512, AccessToken: 2048,
@@ -12,14 +13,19 @@ export function memoryAdapter({ now = Date.now, limits = {} } = {}) {
     if (!models.has(model)) models.set(model, new Map());
     const records = models.get(model);
     const capacity = limits[model] ?? defaults[model] ?? 512;
+    const remove = id => {
+      const record = records.get(id);
+      if (record) usedBytes -= record.bytes;
+      records.delete(id);
+    };
     const prune = () => {
       const current = now();
-      for (const [id, record] of records) if (record.expires <= current) records.delete(id);
+      for (const [id, record] of records) if (record.expires <= current) remove(id);
     };
     const get = id => {
       const record = records.get(id);
       if (record && record.expires <= now()) {
-        records.delete(id);
+        remove(id);
         return undefined;
       }
       return record;
@@ -35,12 +41,18 @@ export function memoryAdapter({ now = Date.now, limits = {} } = {}) {
     return {
       async upsert(id, payload, expiresIn) {
         prune();
-        if (typeof id !== 'string' || id.length > 2048 ||
-            JSON.stringify(payload).length > 65536) throw new Error('OAuth storage input too large');
+        const bytes = Buffer.byteLength(JSON.stringify(payload));
+        if (typeof id !== 'string' || id.length > 2048 || bytes > 65536) {
+          throw new Error('OAuth storage input too large');
+        }
+        const previous = records.get(id)?.bytes ?? 0;
+        if (usedBytes - previous + bytes > maxBytes) throw new Error('OAuth storage byte capacity reached');
         if (!records.has(id) && records.size >= capacity) throw new Error('OAuth storage capacity reached');
         const expires = typeof expiresIn === 'number' && Number.isFinite(expiresIn)
           ? now() + Math.max(0, expiresIn) * 1000 : Infinity;
-        records.set(id, { expires, payload: structuredClone(payload) });
+        const copy = structuredClone(payload);
+        usedBytes += bytes - previous;
+        records.set(id, { expires, bytes, payload: copy });
       },
       async find(id) {
         const record = get(id);
@@ -55,10 +67,10 @@ export function memoryAdapter({ now = Date.now, limits = {} } = {}) {
         if (!record || record.payload.consumed !== undefined) throw new Error('OAuth token already consumed');
         record.payload.consumed = Math.floor(now() / 1000);
       },
-      async destroy(id) { records.delete(id); },
+      async destroy(id) { remove(id); },
       async revokeByGrantId(grantId) {
         for (const [id, record] of records) {
-          if (record.payload.grantId === grantId) records.delete(id);
+          if (record.payload.grantId === grantId) remove(id);
         }
       },
     };
