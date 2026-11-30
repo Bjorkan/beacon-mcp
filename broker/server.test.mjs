@@ -53,6 +53,9 @@ test('broker publishes path-issuer OAuth discovery and requires a trusted Host',
   assert.equal(response.status, 200);
   const metadata = response.json();
   assert.equal(metadata.issuer, cfg.issuer);
+  assert.ok(metadata.scopes_supported.includes('beacon:read'));
+  assert.ok(!metadata.scopes_supported.includes('beacon:atlas:read'));
+  assert.ok(!metadata.scopes_supported.includes('beacon:alerts:write'));
   assert.ok(!metadata.dpop_signing_alg_values_supported);
   assert.ok(metadata.authorization_endpoint.startsWith(cfg.issuer + '/'));
   assert.ok(metadata.token_endpoint.startsWith(cfg.issuer + '/'));
@@ -122,6 +125,8 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
   let call = await setup(t, beacon, database, effective, remote);
   t.after(async () => { await call.close(); await database.close(); await rm(directory, { recursive: true, force: true }); });
   const metadata = (await call('/.well-known/oauth-authorization-server/mcp-auth')).json();
+  const advertised = ['beacon:read', ...(personal ? ['beacon:atlas:read','beacon:alerts:read','beacon:atlas:write','beacon:alerts:write'] : [])];
+  assert.deepEqual(new Set(metadata.scopes_supported.filter(scope => scope.startsWith('beacon:'))), new Set(advertised));
   const path = url => new URL(url).pathname + new URL(url).search;
   let client = clientMetadata;
   if (!isCimd) {

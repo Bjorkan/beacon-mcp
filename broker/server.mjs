@@ -137,7 +137,16 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
         },
       },
     },
-    discovery: { scopes_supported: [...resourceScopes(cfg), 'offline_access', 'openid'] },
+  });
+  // The pinned provider's discovery extension cannot override its derived
+  // scopes_supported field. Keep resource scopes in resourceIndicators (not
+  // global OIDC scopes); advertise the union only on generated discovery.
+  provider.use(async (ctx, next) => {
+    await next();
+    if (ctx.oidc?.route === 'discovery' && ctx.status === 200 &&
+        Array.isArray(ctx.body?.scopes_supported)) {
+      ctx.body.scopes_supported = [...new Set([...ctx.body.scopes_supported, ...resourceScopes(cfg)])];
+    }
   });
   // Only the loopback-bound broker / trusted TLS reverse proxy may reach this
   // service. The entry point replaces forwarded host/protocol headers.
