@@ -1,4 +1,4 @@
-# Optional OAuth authentication — Phases 1 and 2
+# Optional OAuth authentication — Phases 1, 2 and 3
 
 Public behavior is unchanged by default (`MCP_AUTH_MODE=none`). The 14 tools and
 54 public upstream GET operations are unchanged. No account data or writes are exposed.
@@ -86,3 +86,8 @@ login, reverse-proxy TLS and protected subscription lifecycle. No production cre
 
 References: [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization),
 [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662), [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728).
+
+Phase 3 adds the [offline cross-service verification gate](authentication-phase-3.md):
+real broker-issued tokens, real Rust release binary, verified local TLS, and
+simulated Beacon account/public data. It does not expand OAuth scopes or
+replace live operator acceptance testing.

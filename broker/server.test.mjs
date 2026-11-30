@@ -5,6 +5,7 @@ import { request as httpRequest } from 'node:http';
 import { createHash, randomBytes, generateKeyPairSync, sign } from 'node:crypto';
 import { build, config } from './server.mjs';
 import { openDatabase } from './database.mjs';
+import { gatewayIntegration } from './test-support/gateway-integration.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -44,6 +45,8 @@ async function setup(t, beacon, database, configOverride = cfg, metadataFetch) {
     req.end(body);
   });
   call.close = close;
+  const port = server.address().port;
+  call.port = port;
   return call;
 }
 
@@ -212,16 +215,36 @@ for (const mode of ['DCR', 'CIMD private_key_jwt']) test(mode + ': PKCE, consent
   assert.equal(active.scope, 'beacon:read');
   assert.equal((await introspect(tokens.refresh_token)).json().active, false);
   assert.ok(!JSON.stringify(active).includes('dedicated'));
+  const gateway = await gatewayIntegration(t, effective, () => call.port);
+  if (gateway) {
+    await gateway.search(undefined, 401);
+    await gateway.search('not-an-issued-token', 401);
+    await gateway.search('dedicated', 401);
+    await gateway.search(tokens.refresh_token, 401);
+    await gateway.search(tokens.access_token);
+  }
   await call.close();
+  if (gateway) {
+    await gateway.ready(503);
+    await gateway.search(tokens.access_token, 503);
+  }
   await database.close();
   database = await openDatabase(opts);
   call = await setup(t, beacon, database, effective, remote);
   assert.equal((await introspect(tokens.access_token)).json().active, true);
+  if (gateway) {
+    await gateway.ready(200);
+    await gateway.search(tokens.access_token);
+  }
   const refresh = await form(metadata.token_endpoint, { grant_type: 'refresh_token',
     client_id: client, refresh_token: tokens.refresh_token, resource: cfg.resource, ...credentials() });
   assert.equal(refresh.status, 200, refresh.text);
   const rotated = refresh.json();
   assert.ok(rotated.access_token && rotated.refresh_token);
+  if (gateway) await gateway.search(rotated.access_token);
+  // One real 30-second revalidation is sufficient; both client registration
+  // modes still exercise the ordinary cross-service authorization path.
+  const stream = gateway && isCimd ? await gateway.listen(rotated.access_token) : undefined;
   if (isCimd) {
     // Verify actual RFC 7009 revocation, not only an upstream mock returning 401.
     const result = await form(metadata.revocation_endpoint, { token: rotated.access_token,
@@ -231,6 +254,11 @@ for (const mode of ['DCR', 'CIMD private_key_jwt']) test(mode + ': PKCE, consent
     revoked = true;
   }
   assert.equal((await introspect(rotated.access_token)).json().active, false);
+  if (gateway) {
+    await gateway.search(rotated.access_token, 401);
+    await gateway.search(rotated.refresh_token, 401);
+  }
+  if (stream) await stream.expectClosed();
   const blocked = await form(metadata.token_endpoint, { grant_type: 'refresh_token',
     client_id: client, refresh_token: rotated.refresh_token, resource: cfg.resource, ...credentials() });
   assert.notEqual(blocked.status, 200);

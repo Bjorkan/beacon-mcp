@@ -224,3 +224,13 @@ Every open POST SSE response is subject to bounded, periodically revalidated
 authorization and is closed on revocation, identity change or broker failure.
 See [Phase 2](../docs/authentication-phase-2.md). Public mode and broker storage
 are unchanged; personal Atlas and alerts are not exposed.
+
+## Cross-service verification (Phase 3)
+
+The release quality job runs the real provider's DCR and signed CIMD flows
+against the built Rust gateway over a test-only trusted TLS introspection
+endpoint. It checks access/refresh/native token separation, fail-closed broker
+outage, persisted grant restart, refresh, revocation and authenticated SSE EOF
+using the production renewal interval. The local Beacon fixture rejects
+credentials on public GETs. See [Phase 3](../docs/authentication-phase-3.md).
+This offline gate is not proof of actual ChatGPT or Beacon account login.
