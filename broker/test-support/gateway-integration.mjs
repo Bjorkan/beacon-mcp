@@ -226,6 +226,7 @@ async function startGateway(t, cfg, localOrigin, binary, publicReads, credential
     assert.equal(credentialLeaked(), false, 'credential crossed public data boundary');
     assert.ok(!response.text.includes(token), 'OAuth token in tool result');
     assert.ok(!response.text.includes(cfg.secret), 'gateway credential in tool result');
+    assert.ok(!response.text.includes(Buffer.from(cfg.clientId + ':' + cfg.secret).toString('base64')), 'encoded gateway credential in tool result');
     assert.ok(!response.text.includes('dedicated-native-fixture'), 'native credential in tool result');
     const result = JSON.parse(response.text).result;
     assert.equal(result.isError, !!code, JSON.stringify(result));

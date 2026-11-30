@@ -15,7 +15,8 @@ const cfg = config({
   BROKER_BEACON_ORIGIN: 'https://beacon.example.org',
   MCP_PUBLIC_URL: 'https://mcp.example.org',
   MCP_OAUTH_CLIENT_ID: 'gateway',
-  MCP_OAUTH_CLIENT_SECRET: 'a'.repeat(48),
+  // Distinct random fixture secret, never a substring of a radio public key.
+  MCP_OAUTH_CLIENT_SECRET: randomBytes(32).toString('base64url'),
   MCP_AUTH_ALLOW_ALL_USERS: 'true',
   BROKER_DCR_MODE: 'restricted',
   BROKER_ALLOWED_CALLBACKS: 'https://client.example.org/callback',
