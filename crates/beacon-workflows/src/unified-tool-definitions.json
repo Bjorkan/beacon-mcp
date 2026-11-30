@@ -1,0 +1,2443 @@
+{
+  "beacon_capabilities": {
+    "name": "beacon_capabilities",
+    "description": "Server features, compatibility, and limits. Reports the fixed 14-tool catalog, protocol revisions, default/max limits, retention windows, and read-only allowlist. No upstream writes; stateless.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        }
+      }
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "title": "Capabilities",
+    "_meta": {
+      "category": "discover",
+      "intent": "Show server features, compatibility, and limits."
+    }
+  },
+  "beacon_search": {
+    "name": "beacon_search",
+    "description": "Search and resolve MeshCore entities. Accepts name, UUID, full public key, or supported prefix plus optional IATA area. Exact matches resolve deterministically; ambiguous or colliding inputs return bounded candidates, never a guess. Missing means not found, never zero.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "pubkey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "sort": {
+          "type": "string",
+          "enum": [
+            "lastSeen",
+            "name",
+            "type",
+            "neighbors"
+          ]
+        },
+        "order": {
+          "type": "string",
+          "enum": [
+            "asc",
+            "desc"
+          ]
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pageCursor": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "continuation": {
+          "type": "string",
+          "maxLength": 4096
+        }
+      }
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "title": "Search",
+    "_meta": {
+      "category": "resolve",
+      "intent": "Resolve nodes/observers by name, UUID, key, or prefix."
+    }
+  },
+  "beacon_node_status": {
+    "name": "beacon_node_status",
+    "description": "Role-aware node health in one MCP call: identity, advert, originated activity, neighbor evidence, polling assignment vs live claim, trusted telemetry (missing is null), and poller targets where applicable. Battery and uptime without unrelated packet bodies. Sparse means missing; no live-reachability inference.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "activityRange": {
+          "type": "string",
+          "enum": [
+            "1h",
+            "24h",
+            "72h",
+            "168h",
+            "720h"
+          ]
+        },
+        "telemetryRange": {
+          "type": "string",
+          "enum": [
+            "24h",
+            "72h",
+            "168h",
+            "720h"
+          ]
+        },
+        "neighborLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        }
+      },
+      "required": []
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "title": "Node status",
+    "_meta": {
+      "category": "diagnose",
+      "intent": "Role-aware MeshCore node health evidence in one call."
+    }
+  },
+  "beacon_observer_status": {
+    "name": "beacon_observer_status",
+    "description": "Observer, gateway, and poller diagnostics: identity, activity, trusted telemetry, claim/targets, and directory context. Online status is as-reported, not a liveness proof.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "telemetryRange": {
+          "type": "string",
+          "enum": [
+            "24h",
+            "72h",
+            "168h",
+            "720h"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        }
+      },
+      "required": []
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "title": "Observer status",
+    "_meta": {
+      "category": "diagnose",
+      "intent": "Observer, gateway, and poller diagnostics."
+    }
+  },
+  "beacon_network_status": {
+    "name": "beacon_network_status",
+    "description": "Area selectors are required; argless global is rejected. Scope is isolated by exact case-sensitive match against scope stats; missing vs zero vs truncated stay distinct. Regional network snapshot and coverage from the most recent rolled 24h. Not synchronized across regions; sparse buckets are missing, not zero.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "iata"
+          ]
+        },
+        {
+          "required": [
+            "iatas"
+          ]
+        },
+        {
+          "required": [
+            "region"
+          ]
+        },
+        {
+          "required": [
+            "regionId"
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "title": "Network status",
+    "_meta": {
+      "category": "overview",
+      "intent": "Regional network snapshot and coverage."
+    }
+  },
+  "beacon_polling": {
+    "name": "beacon_polling",
+    "description": "Polling assignments and live claims/targets/slots by node UUID or exact name (optional IATA for name resolution). With neither selector, list observer directory. Entity-specific reads reject directory filters and limit. Assigned poller differs from live claim; polled means a stored reading exists; latestReadingAt is the newest trusted reading.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Canonical UUID, mutually exclusive with name."
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "continuation": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Exact entity name (mutually exclusive with id); optional iata restricts name resolution."
+        }
+      }
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "title": "Polling",
+    "_meta": {
+      "category": "polling",
+      "intent": "Assignments, claims, targets, standbys, and slots."
+    }
+  },
+  "beacon_history": {
+    "name": "beacon_history",
+    "description": "Historical data by UUID or exact name (optional IATA for name resolution); source selects node or observer. Trailing range for entity history; observerActivity additionally accepts until; series requires since and until. Unsupported time filters are rejected. Sparse buckets are missing, not zero; rates use counterSpanSecs.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Canonical UUID, mutually exclusive with name."
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "nodeTelemetry",
+            "observerTelemetry",
+            "nodeActivity",
+            "observerActivity",
+            "series"
+          ]
+        },
+        "metric": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "range": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "interval": {
+          "type": "string",
+          "enum": [
+            "5m",
+            "15m",
+            "1h",
+            "6h",
+            "24h"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Exact entity name (mutually exclusive with id); optional iata restricts name resolution."
+        }
+      },
+      "required": []
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "title": "History",
+    "_meta": {
+      "category": "telemetry",
+      "intent": "Historical telemetry and activity with gaps marked."
+    }
+  },
+  "beacon_analyze_network": {
+    "name": "beacon_analyze_network",
+    "description": "Trends, rankings, signal distributions and coverage. Uses since (and until for series, signal and path); relative range and custom interval unsupported. Limit only for ranked/array modes. Packet counts and observation counts differ.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "topNodes",
+            "topObservers",
+            "topTalkers",
+            "series",
+            "signal",
+            "path",
+            "scopeStats",
+            "payload"
+          ]
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        }
+      }
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "title": "Analyze network",
+    "_meta": {
+      "category": "analyze",
+      "intent": "Trends, rankings, signal, traffic, and coverage."
+    }
+  },
+  "beacon_analyze_link": {
+    "name": "beacon_analyze_link",
+    "description": "Directional route evidence between from/to hop hashes. out queries from→to, in reverses, either queries both. Hash collisions and incomplete route segments do not establish direct or current reachability.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "to": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "out",
+            "in",
+            "either"
+          ]
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      }
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "title": "Analyze link",
+    "_meta": {
+      "category": "analyze",
+      "intent": "Directional link evidence with collision handling."
+    }
+  },
+  "beacon_routes": {
+    "name": "beacon_routes",
+    "description": "Saved routes, traces, and retained evidence. Route keys are IATA-scoped; TRACE widths excluded; no present-reachability claims from retained data.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "list",
+            "search",
+            "trace",
+            "observations"
+          ]
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "pathKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "hash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "continuation": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "from": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "to": {
+          "type": "string",
+          "maxLength": 64
+        }
+      }
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "title": "Routes",
+    "_meta": {
+      "category": "routing",
+      "intent": "Saved routes, traces, and retained evidence."
+    }
+  },
+  "beacon_compare": {
+    "name": "beacon_compare",
+    "description": "Side-by-side comparison of nodes, observers, or IATA regions over comparable windows. Independent snapshots, not synchronized; coverage separated from performance.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "iataA": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iataB": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "nodeA": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "nodeB": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "observerA": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "observerB": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "range": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        }
+      }
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "title": "Compare",
+    "_meta": {
+      "category": "compare",
+      "intent": "Side-by-side node, observer, and region comparison."
+    }
+  },
+  "beacon_packets": {
+    "name": "beacon_packets",
+    "description": "Packet search, full details, node observations, and ID-ordered backfill. Server timestamps differ from observer-reported heardAt; prefer opaque pageCursor across millisecond ties.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "hash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "payloadType": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "routeType": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "continuation": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        }
+      }
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "title": "Packets",
+    "_meta": {
+      "category": "packets",
+      "intent": "Packet search, details, observations, and backfill."
+    }
+  },
+  "beacon_messages": {
+    "name": "beacon_messages",
+    "description": "Public channels, channel details, message search, and backfill. Messages carry channelHash only; hash collisions exist; region filters are mutually exclusive.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "channel": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "channelHash": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iata": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "iatas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "regionId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "until": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "continuation": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "detail": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "afterId": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Complete",
+            "Partial",
+            "AmbiguousEntity",
+            "NotFound",
+            "Unsupported",
+            "Unavailable"
+          ]
+        },
+        "subject": {
+          "type": "object"
+        },
+        "query": {
+          "type": "object"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
+        },
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nextActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "title": "Messages",
+    "_meta": {
+      "category": "messages",
+      "intent": "Public channels, messages, and backfill."
+    }
+  }
+}

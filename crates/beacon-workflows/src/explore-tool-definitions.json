@@ -1,0 +1,190 @@
+{
+  "beacon_explore": {
+    "name": "beacon_explore",
+    "description": "Allowlisted expert gateway over all 53 public Beacon reads. Modes: list (bounded category discovery), describe (exact schemas plus runnable example), execute (validated call preserving raw upstream fields). Internal WS ticket never exposed.",
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "list",
+            "describe",
+            "execute"
+          ]
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "operation": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "continuation": {
+          "type": "string",
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "describe"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "mode",
+              "operation"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "execute"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "mode",
+              "operation",
+              "args"
+            ]
+          }
+        }
+      ]
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "Bounded candidates for AmbiguousEntity (max 10, UUID required). Absent unless status is AmbiguousEntity."
+            }
+          }
+        },
+        "items": {
+          "type": "array"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "schemaVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "subject": {},
+        "query": {},
+        "evidence": {
+          "type": "array"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array"
+        },
+        "limitations": {
+          "type": "array"
+        },
+        "warnings": {
+          "type": "array"
+        },
+        "nextActions": {
+          "type": "array"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status",
+        "subject",
+        "query",
+        "data",
+        "evidence",
+        "coverage",
+        "sources",
+        "limitations",
+        "warnings",
+        "nextActions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "AmbiguousEntity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "required": [
+                  "candidates"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "Partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "warnings": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "title": "Explore",
+    "_meta": {
+      "category": "expert",
+      "intent": "Allowlisted expert gateway over all 53 public reads."
+    }
+  }
+}

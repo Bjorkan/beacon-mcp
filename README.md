@@ -44,8 +44,8 @@ Streamable HTTP. Once connected, enable the Beacon tools and start asking
 questions—there is no separate Beacon MCP Server interface to learn.
 
 The service speaks the current MCP protocol revision and still accepts older
-clients: revisions back to `2024-10-07` negotiate automatically, so an MCP
-client that predates the current revision can usually connect as-is.
+clients: supported legacy revisions begin at `2024-11-05`. Requests for
+`2024-10-07` negotiate a supported revision rather than claiming unsupported compatibility.
 
 If you run into a connection error, check that you are using the dedicated
 subdomain without an extra path and that your client supports MCP over
@@ -66,20 +66,32 @@ Want to run the service, contribute, or understand the implementation? See
 [AGENTS.md](AGENTS.md) for setup, deployment, architecture, security, and test
 details.
 
-The gateway currently exposes **55 read-only MCP tools** (53 public REST
-reads and two composites) covering the Beacon Server **2.3.0** tagged public
-REST GET API, including node activity, polling assignments, poller claims,
-and node telemetry,
+The gateway currently exposes **14 read-only MCP tools** (`beacon_capabilities`,
+`beacon_search`, `beacon_node_status`, `beacon_observer_status`,
+`beacon_network_status`, `beacon_polling`, `beacon_history`,
+`beacon_analyze_network`, `beacon_analyze_link`, `beacon_routes`,
+`beacon_compare`, `beacon_packets`, `beacon_messages`, `beacon_explore`)
+covering the Beacon Server **2.3.0** tagged public REST GET API (53 public
+operations, all still reachable), including node activity, polling
+assignments, poller claims, and node telemetry,
 node-originated observations, neighbors, observer telemetry and adverts,
 broker status, regional metadata, route evidence and additional statistics.
+This is gateway release **3.0.0**; the upstream Beacon pin stays **2.3.0**.
+The previous 55 tool names were removed in this major version — see
+[migration notes](docs/ai-first/15-release-migration.md) for the old→new
+mapping and client refresh steps.
 The WebSocket ticket is fetched internally for resource subscriptions and
 is not exposed as a user tool. Admin and write operations remain unavailable.
 Large unpaged arrays may be truncated to 50 results; narrow the filters
 for more precise answers.
 
+Ten embedded Agent Skills ship in the binary and name only the 14 tools;
+assistants without Skills support complete the same tasks through plain tool calls.
+MCP Apps are not supported.
+
 The gateway is built in Rust. For a local build, use
-`cargo test --manifest-path rust/Cargo.toml --locked` and
-`cargo run --manifest-path rust/Cargo.toml --locked` with `BEACON_BASE_URL`
+`cargo test --workspace --locked` and
+`cargo run --package beacon-mcp --locked` with `BEACON_BASE_URL`
 set to your Beacon server. Production deployments pull a published image;
 `compose.yaml` requires an explicit `BEACON_MCP_IMAGE` SHA or digest.
 
@@ -103,7 +115,12 @@ with no local cache. Clients can read them with
 `resources/read`, and open a long-lived `subscriptions/listen` POST with
 `notifications.resourceSubscriptions` containing those URIs. Every matching
 upstream `nodeUpdate` / `observerStatus` causes a
-`notifications/resources/updated` on the corresponding listening stream. The
+`notifications/resources/updated` on the corresponding listening stream: each
+`nodeUpdate` invalidates `beacon://nodes/{id}` and `beacon://nodes/{id}/status`,
+each `observerStatus` invalidates `beacon://observers/{id}` and
+`beacon://observers/{id}/status`. Polling, telemetry and neighbor resources
+have no live upstream event and are therefore readable but not subscribable
+(see `docs/ai-first/13-subscriptions.md` for the audited matrix). The
 client should re-read the resource after a notification. For legacy clients
 resource reads still work but legacy `resources/subscribe` is **not** available.
 
@@ -113,7 +130,8 @@ may carry high observation volumes. Set `BEACON_SUBSCRIPTIONS_TRAFFIC_ENABLED=tr
 `packetObservation` and `channelMessage` WebSocket events. These emit only
 canonical packet/channel resource-URI updates; message contents and packet
 payloads are not retained by the process-local bus. By default the gateway
-subscribes only to node and observer changes. Traces, regions and IATAs are
+subscribes only to node and observer changes. Traces, regions, IATAs,
+polling, telemetry, neighbor lists, server capabilities, docs and UI views are
 readable resources without live subscriptions. No authentication, persistent
 storage, callbacks, webhooks, MCP Events or replay are added. Enabling full
 traffic may increase upstream bandwidth and load; leave it off on busy

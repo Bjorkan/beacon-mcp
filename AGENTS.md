@@ -22,9 +22,10 @@ replay/outbox are therefore out of scope. See the
 [non-implementation policy](docs/mcp-events-migration.md).
 
 Pinned upstream API/release: `v2.3.0` at
-`4c391b849ade3e35884315126d61a468d51b24a6` (annotated tag; GitHub Release pending at sync).
-Vendored contract: `vendor/beacon-openapi.yaml`; docs commit
-`6660c56b2dbae965836556dbbf0f6c9fb1b06640`.
+`4c391b849ade3e35884315126d61a468d51b24a6` (annotated tag; GitHub Release
+published 2026-11-28). Gateway release: `3.0.0` (AI-first unified catalog;
+upstream pin unchanged). Vendored contract: `vendor/beacon-openapi.yaml`;
+docs commit `6660c56b2dbae965836556dbbf0f6c9fb1b06640`.
 
 **Before reviewing or changing API integration**, identify the latest
 published `MeshCore-Beacon/beacon-server` GitHub release, resolve the tag to
@@ -55,25 +56,28 @@ The gateway exposes these filters; use one region selector at a time.
 
 ## Development
 
-The Rust source, lockfile and tests live in `rust/`. Use the pinned toolchain
+The Rust source, lockfile and tests live in the workspace root (`Cargo.toml`/`Cargo.lock`)
+with four crates in `crates/`: `beacon-api`, `beacon-domain`, `beacon-workflows`,
+`beacon-mcp`. Use the pinned toolchain
 from CI (currently 1.99.1):
 
 ```sh
-cargo +1.99.1 fmt --manifest-path rust/Cargo.toml --all -- --check
-cargo +1.99.1 clippy --manifest-path rust/Cargo.toml --all-targets --locked -- -D warnings
-cargo +1.99.1 test --manifest-path rust/Cargo.toml --locked
-cargo +1.99.1 build --manifest-path rust/Cargo.toml --release --locked
+cargo +1.99.1 fmt --all -- --check
+cargo +1.99.1 clippy --workspace --all-targets --locked -- -D warnings
+cargo +1.99.1 test --workspace --locked
+cargo +1.99.1 build --workspace --release --locked
 tests/container/run.sh
 ```
 
 For local execution set `BEACON_BASE_URL=https://beacon.example.org`, then
-`cargo run --manifest-path rust/Cargo.toml --locked`. The root MCP endpoint
+`cargo run --package beacon-mcp --locked`. The root MCP endpoint
 supports modern `server/discover`, `tools/list` and `tools/call` and stateless
-legacy initialization back through `2024-10-07`. Health routes are `/healthz`
+legacy initialization back through `2024-11-05`. Requests for `2024-10-07`
+receive honest version negotiation. Health routes are `/healthz`
 and `/readyz`; they do not probe the upstream server. The binary supports
 `--healthcheck` for the Docker and Compose health checks.
 
-Only the fixed public GET `Operation` enum in `rust/src/client.rs` may contact
+Only the fixed public GET `Operation` enum in `crates/beacon-api/src/client.rs` may contact
 upstream; never accept a caller-controlled host, path, credentials, headers or
 admin route. URL and body lengths are bounded. One jittered retry is allowed
 only for transient network failures or HTTP 502/503/504 **without**
@@ -81,14 +85,22 @@ only for transient network failures or HTTP 502/503/504 **without**
 from upstream 5xx must be redacted. Never log packet/message bodies, auth
 headers, upstream response bodies, stack traces or environment values.
 
-Each of the 55 tools publishes an input/output schema, description and
-read-only/idempotent/open-world hints. The checked-in JSON documents in
-`rust/src/*-tool-definitions.json` freeze the MCP discovery contract; update
-them with a reviewed contract change, not with a build-time download.
-Lists default to 20 and reject limits above 50; they never return more than
-requested. Numeric, opaque and compound cursors vary per endpoint. Four
-upstream-array tools return `hasMore:false` and only set `truncated:true` if
-the response was cut short; they have no fake continuation cursor.
+The gateway exposes exactly 14 MCP tools in fixed order
+(`beacon_capabilities`, `beacon_search`, `beacon_node_status`,
+`beacon_observer_status`, `beacon_network_status`, `beacon_polling`,
+`beacon_history`, `beacon_analyze_network`, `beacon_analyze_link`,
+`beacon_routes`, `beacon_compare`, `beacon_packets`, `beacon_messages`,
+`beacon_explore`), freezing discovery in
+`crates/beacon-workflows/src/unified-tool-definitions.json` (13) plus
+`explore-tool-definitions.json` (1); update them only with a reviewed
+contract change, not with a build-time download. All 53 public REST GET
+operations remain reachable through the unified tools plus the validated
+`beacon_explore` operation keys; the old 55 tool names return clean
+`INVALID_ARGUMENT` with no alias. Lists default to 20 and reject limits
+above 50; they never return more than requested. Numeric, opaque and
+compound cursors vary per endpoint. Upstream-array tools report
+`hasMore:false` with an explicit `truncated` flag when the response was cut
+short; they have no fake continuation cursor.
 Beacon 2.2 adds node-originated hourly activity (`/nodes/{id}/activity`)
 over a 1h–720h range in Beacon 2.3; results draw on rollups plus the raw tail, so a
 freshly migrated server may initially have sparse historical points while
@@ -97,7 +109,25 @@ pages (`/nodes/{id}/observations`) use an observation-ID cursor but are
 ordered by packet first-heard time then observation ID: the IDs are not
 globally monotonic across pages. Preserve and reuse the exact nextCursor.
 
-The gateway exposes 53 public REST GET tools and two composite tools.
+The 14 tools return a common envelope (`schemaVersion`, `status`:
+Complete/Partial/AmbiguousEntity/NotFound/Unsupported/Unavailable,
+`subject`, `query`, `data`, `evidence`, `coverage`, `sources`,
+`limitations`, `warnings`, `nextActions`); text carries only status,
+coverage, limitations and next actions. Domain absence is a successful
+call, not a transport error. Ten embedded Agent Skills
+(`crates/beacon-mcp/skills/*`, `skills/list`+`skills/get`, no directory
+read) name only the 14 tools. Every task must work without Skills support.
+MCP Apps are explicitly out of scope; do not advertise or implement the UI extension.
+`completion/complete` serves prompt/resource-template args only (≤10,
+honest `hasMore`); genuine identity ambiguity on a `2026-07-28`+ peer with
+form elicitation yields stateless `input_required` with independent
+revalidation, otherwise an ordinary ambiguous-entity fallback. Subscriptions
+(`subscriptions/listen`) notify canonical URI changes only — `nodeUpdate`
+covers `nodes/{id}` + `nodes/{id}/status`, `observerStatus` covers
+`observers/{id}` + `observers/{id}/status`, traffic-gated packet/channel
+hints optional; polling, telemetry, neighbors, traces, IATAs, regions,
+server capabilities, docs and UI views are readable but have no live
+support (see `docs/ai-first/13-subscriptions.md`).
 The internal ws-ticket operation is used automatically by subscriptions.
 Beacon 2.3 adds four public node polling/telemetry reads and a node poller
 filter. Latest telemetry is capped locally with an explicit truncation flag;
@@ -153,6 +183,29 @@ The Compose example drops capabilities, sets a read-only rootfs, no-new-
 privileges, bounded memory/CPU/PIDs, rotates logs and terminates gracefully.
 Terminate TLS and apply any client access policy at the reverse proxy; the
 gateway does not trust `X-Forwarded-*`. Do not buffer subscription SSE streams.
+
+## Release
+
+Gateway `3.0.0` is the AI-first major: exactly one server type, endpoint,
+binary and image; 14 tools in fixed order; all 53 public reads preserved;
+10 skills with tool-only fallback; no MCP Apps; no Tasks, Events,
+Sampling, Roots, webhooks, replay, auth, persistence or permanent legacy
+mode. Keep `Cargo.toml`, the Dockerfile OCI label, the upstream User-Agent
+and `serverInfo.version` on the same version. Record releases in
+`CHANGELOG.md`; migration, canary/smoke and rollback live in
+`docs/ai-first/15-release-migration.md`. Publish a new immutable image only
+after the full gates pass (`fmt`, `clippy -D warnings`, workspace tests
+including the 119-scenario eval corpus (strict mock, public-wire parity),
+12-test conformance (real model evaluation WAIVED by maintainer decision,
+see `docs/ai-first/release-evidence.json`),
+release build, `tests/container/run.sh`); production pulls a published
+SHA/digest via `BEACON_MCP_IMAGE`, never builds on the host. Keep release
+PRs Draft until green; never merge automatically and never release from a
+partial stack. Single-hash mode is removed by contract:
+`beacon_analyze_link` `{hash}`-only calls are rejected pre-upstream
+(`unknown filter`); use `beacon_explore` `route.search` with explicit
+`from`/`to` until a follow-up restores the mode (eval R-011/012/049/050
+prove the workaround on the public wire).
 
 The offline tests mock upstream REST/WebSocket behavior. Live checks against
 `beacon.meshat.se` must remain small and read-only; do not print message or
