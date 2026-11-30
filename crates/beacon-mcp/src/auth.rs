@@ -141,8 +141,8 @@ impl Auth {
         };
         let secret = if mode.as_deref() == Some("oauth") {
             let env_secret = std::env::var("MCP_OAUTH_CLIENT_SECRET").ok();
-            let file = std::env::var_os("MCP_OAUTH_CLIENT_SECRET_FILE")
-                .filter(|value| !value.is_empty());
+            let file =
+                std::env::var_os("MCP_OAUTH_CLIENT_SECRET_FILE").filter(|value| !value.is_empty());
             if let Some(path) = file {
                 if env_secret.as_ref().is_some_and(|value| !value.is_empty()) {
                     return Err("set only one MCP OAuth client secret source".into());
@@ -669,8 +669,22 @@ mod tests {
             403
         );
         mock.abort();
-        assert_eq!(http.get(format!("{root}/readyz")).send().await.unwrap().status(), 503);
-        assert_eq!(http.get(format!("{root}/healthz")).send().await.unwrap().status(), 200);
+        assert_eq!(
+            http.get(format!("{root}/readyz"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            503
+        );
+        assert_eq!(
+            http.get(format!("{root}/healthz"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            200
+        );
         assert_eq!(
             request()
                 .bearer_auth("valid")
