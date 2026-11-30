@@ -379,7 +379,9 @@ pub async fn execute(client: &BeaconClient, key: &str, args: Value) -> Result<Va
         }
         effective.remove("continuation");
         if let Some(cursor) = decoded.cursor {
-            let cursor = cursor.parse::<u64>().map_err(|_| invalid("invalid continuation cursor"))?;
+            let cursor = cursor
+                .parse::<u64>()
+                .map_err(|_| invalid("invalid continuation cursor"))?;
             effective.insert("cursor".to_owned(), Value::from(cursor));
         }
         if let Some(page_cursor) = decoded.page_cursor {
@@ -389,7 +391,9 @@ pub async fn execute(client: &BeaconClient, key: &str, args: Value) -> Result<Va
             if key == "trace.search" {
                 effective.insert("cursorTag".to_owned(), Value::from(cursor_id));
             } else {
-                let cursor_id = cursor_id.parse::<u32>().map_err(|_| invalid("invalid continuation cursorId"))?;
+                let cursor_id = cursor_id
+                    .parse::<u32>()
+                    .map_err(|_| invalid("invalid continuation cursorId"))?;
                 effective.insert("cursorId".to_owned(), Value::from(cursor_id));
             }
         }
@@ -421,12 +425,19 @@ pub async fn execute(client: &BeaconClient, key: &str, args: Value) -> Result<Va
     {
         // The token codec stores cursor components as strings; restore numeric
         // JSON arguments on replay. Preserve compound route/trace tie-breakers.
-        let cursor = next.get("cursor").and_then(Value::as_u64).map(|n| n.to_string());
+        let cursor = next
+            .get("cursor")
+            .and_then(Value::as_u64)
+            .map(|n| n.to_string());
         let page_cursor = next.get("pageCursor").and_then(Value::as_str);
         let cursor_id = if key == "trace.search" {
-            next.get("cursorTag").and_then(Value::as_str).map(str::to_owned)
+            next.get("cursorTag")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
         } else {
-            next.get("cursorId").and_then(Value::as_u64).map(|n| n.to_string())
+            next.get("cursorId")
+                .and_then(Value::as_u64)
+                .map(|n| n.to_string())
         };
         let mut filters = serde_json::Map::new();
         for (k, v) in object {

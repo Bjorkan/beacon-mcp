@@ -1536,25 +1536,47 @@ mod agent_output_contract_tests {
         let mut tools: Vec<&Value> = unified.as_object().unwrap().values().collect();
         tools.extend(expert.as_object().unwrap().values());
         let encoded = serde_json::to_vec(&tools).unwrap();
-        assert!(encoded.len() <= 65_000, "discovery schema bytes: {}", encoded.len());
+        assert!(
+            encoded.len() <= 65_000,
+            "discovery schema bytes: {}",
+            encoded.len()
+        );
     }
 
     #[test]
     fn output_contract_allows_sparse_nullable_upstream_fields() {
         let tools = unified();
         for (name, data) in [
-            ("beacon_observer_status", json!({"observer":{"id":null,"status":null},"observer.telemetry":{"range":null,"interval":null,"points":null}})),
-            ("beacon_analyze_network", json!({"hourly":null,"rssi":null,"snr":null})),
-            ("beacon_packets", json!({"packetHash":null,"observations":null,"brokers":null})),
-            ("beacon_node_status", json!({"node":{"neighbors":null,"isPoller":false},"node.telemetry":{"points":[{"batteryMv":0,"temperatureC":null}]}})),
-            ("beacon_history", json!({"hours":null,"summary":null,"completeHours":null})),
+            (
+                "beacon_observer_status",
+                json!({"observer":{"id":null,"status":null},"observer.telemetry":{"range":null,"interval":null,"points":null}}),
+            ),
+            (
+                "beacon_analyze_network",
+                json!({"hourly":null,"rssi":null,"snr":null}),
+            ),
+            (
+                "beacon_packets",
+                json!({"packetHash":null,"observations":null,"brokers":null}),
+            ),
+            (
+                "beacon_node_status",
+                json!({"node":{"neighbors":null,"isPoller":false},"node.telemetry":{"points":[{"batteryMv":0,"temperatureC":null}]}}),
+            ),
+            (
+                "beacon_history",
+                json!({"hours":null,"summary":null,"completeHours":null}),
+            ),
         ] {
             let envelope = json!({
                 "schemaVersion":"1.0", "status":"Complete", "subject":{}, "query":{},
                 "data":data, "evidence":[{"section":"node.get","status":"ok","effectiveQuery":null,"fetchedAt":null,"provenance":"section_outcome"}],
                 "coverage":"test", "sources":[], "limitations":[], "warnings":[], "nextActions":[]
             });
-            assert!(validate_field(&envelope, &tools[name]["outputSchema"], name).is_ok(), "{name}");
+            assert!(
+                validate_field(&envelope, &tools[name]["outputSchema"], name).is_ok(),
+                "{name}"
+            );
         }
     }
 
@@ -1563,7 +1585,11 @@ mod agent_output_contract_tests {
         let schema = &expert()["beacon_explore"]["outputSchema"];
         let list = beacon_workflows::explore::list(None, 1, None).unwrap();
         let describe = beacon_workflows::explore::describe("server.info").unwrap();
-        for value in [list, describe, json!({"key":"server.info","data":{"serverVersion":"2.3.4"}})] {
+        for value in [
+            list,
+            describe,
+            json!({"key":"server.info","data":{"serverVersion":"2.3.4"}}),
+        ] {
             assert!(validate_field(&value, schema, "expert").is_ok(), "{value}");
         }
     }

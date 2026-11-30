@@ -347,9 +347,7 @@ impl UnifiedTools {
                     Some("observer") => envelope.pointer("/data/observer"),
                     _ => return,
                 };
-                if detail.is_some_and(|value| {
-                    value.get("id").and_then(Value::as_str) != Some(id)
-                }) {
+                if detail.is_some_and(|value| value.get("id").and_then(Value::as_str) != Some(id)) {
                     return;
                 }
                 match entity {
@@ -373,7 +371,9 @@ impl UnifiedTools {
                 let source = if tool == "beacon_node_status"
                     && NodeId::parse(id).is_some()
                     && envelope.pointer("/data/node/id").and_then(Value::as_str) == Some(id)
-                    && envelope.pointer("/data/node.telemetry").is_some_and(Value::is_object)
+                    && envelope
+                        .pointer("/data/node.telemetry")
+                        .is_some_and(Value::is_object)
                 {
                     "nodeTelemetry"
                 } else if tool == "beacon_observer_status"
@@ -382,7 +382,9 @@ impl UnifiedTools {
                         .pointer("/data/observer/id")
                         .and_then(Value::as_str)
                         == Some(id)
-                    && envelope.pointer("/data/observer.telemetry").is_some_and(Value::is_object)
+                    && envelope
+                        .pointer("/data/observer.telemetry")
+                        .is_some_and(Value::is_object)
                 {
                     "observerTelemetry"
                 } else {

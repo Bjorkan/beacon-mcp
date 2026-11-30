@@ -286,8 +286,12 @@ async fn explore_continuation_preserves_numeric_and_compound_cursors() {
         let first = tools
             .execute(
                 "beacon_explore",
-                Some(json!({"mode": "execute", "operation": operation, "args": {"limit": 1}})
-                    .as_object().unwrap().clone()),
+                Some(
+                    json!({"mode": "execute", "operation": operation, "args": {"limit": 1}})
+                        .as_object()
+                        .unwrap()
+                        .clone(),
+                ),
             )
             .await
             .unwrap();
