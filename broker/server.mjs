@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { memoryAdapter } from './store.mjs';
 import { openDatabase } from './database.mjs';
 import { DurableVault } from './durable-vault.mjs';
+import { clientPolicy, validRegistration, validCimd, metadataFetcher } from './client-policy.mjs';
 import express from 'express';
 import Provider, { errors } from 'oidc-provider';
 import { Beacon, Vault, browserSession, uuid } from './beacon.mjs';
@@ -35,12 +36,13 @@ export function config(env) {
   const days = env.BROKER_GRANT_TTL_DAYS ?? '7';
   if (!/^([1-9]|[12][0-9]|30)$/.test(days)) throw new Error('BROKER_GRANT_TTL_DAYS must be 1–30');
   return { beaconOrigin, issuer: beaconOrigin + PREFIX, resource, clientId, secret, grantDays: Number(days),
+    policy: clientPolicy(env),
     allowed: id => allowAll === 'true' || users.map(uuid).includes(id) };
 }
 const esc = value => String(value).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database) {
+export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, metadataFetch = fetch) {
   const grantSeconds = (cfg.grantDays ?? 7) * 86400;
   const vault = database ? new DurableVault(beacon, database, { ttl: grantSeconds * 1000 }) : new Vault(beacon, 512, grantSeconds * 1000);
   const key = database?.jwk ?? { ...generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'jwk' }),
@@ -50,7 +52,7 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database) {
     adapter: database?.adapter ?? memoryAdapter(),
     // Public DCR must not turn the authorization server into an SSRF proxy.
     // Neither client metadata URL resolution nor remote key retrieval is used.
-    fetch: async () => { throw new Error('Remote OAuth metadata disabled'); },
+    fetch: metadataFetcher(cfg.policy, metadataFetch),
     jwks: { keys: [key] },
     cookies: { keys: [database?.cookieKey ?? randomBytes(32).toString('base64url')], names: {
       session: '_beacon_mcp_session', interaction: '_beacon_mcp_interaction',
@@ -61,7 +63,7 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database) {
       token_endpoint_auth_method: 'client_secret_basic',
       grant_types: [], response_types: [], redirect_uris: [],
     }],
-    clientAuthMethods: ['none', 'client_secret_basic', 'client_secret_post'],
+    clientAuthMethods: ['none', 'client_secret_basic', 'client_secret_post', 'private_key_jwt'],
     responseTypes: ['code'],
     subjectTypes: ['public'],
     pkce: { required: () => true },
@@ -84,13 +86,17 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database) {
     interactions: { url: (_ctx, interaction) => PREFIX + '/interaction/' + interaction.uid },
     features: {
       devInteractions: { enabled: false },
-      clientIdMetadataDocument: { enabled: false },
+      clientIdMetadataDocument: { enabled: cfg.policy.metadata.size > 0, ack: 'draft-02',
+        allowFetch: (_ctx, id) => cfg.policy.metadata.has(id),
+        allowClient: (_ctx, client) => validCimd(client, cfg.policy) },
       requestObjects: { enabled: false },
       dPoP: { enabled: false },
-      registration: { enabled: true },
+      registration: { enabled: cfg.policy.mode !== 'disabled',
+        initialAccessToken: cfg.policy.mode === 'protected' ? cfg.policy.initialToken : false,
+        issueRegistrationAccessToken: false },
       registrationManagement: { enabled: false },
       userinfo: { enabled: false },
-      revocation: { enabled: true },
+      revocation: { enabled: true, allowedPolicy: (_ctx, client, token) => client.clientId === token.clientId },
       introspection: { enabled: true, allowedPolicy: async (_ctx, client, token) =>
         client.clientId === cfg.clientId && token.kind === 'AccessToken' &&
         cfg.allowed(token.accountId) && await vault.valid(token.grantId, token.accountId) },
@@ -140,7 +146,7 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database) {
   const interaction = '/interaction/:uid';
   router.get(interaction, security, async (req, res) => {
     const info = await details(req, res);
-    if (!safeRedirect(info.params.redirect_uri)) return res.sendStatus(403);
+    if (!safeRedirect(info.params.redirect_uri) || !cfg.policy.redirects.has(info.params.redirect_uri)) return res.sendStatus(403);
     const user = await beacon.user(browserSession(req.headers.cookie));
     if (!user) return page(res, 'Sign in to Beacon',
       '<p><a target="_blank" rel="noopener noreferrer" href="' + esc(cfg.beaconOrigin) +
@@ -168,7 +174,7 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database) {
       return res.sendStatus(403);
     }
     const info = await details(req, res);
-    if (!safeRedirect(info.params.redirect_uri)) return res.sendStatus(403);
+    if (!safeRedirect(info.params.redirect_uri) || !cfg.policy.redirects.has(info.params.redirect_uri)) return res.sendStatus(403);
     if (req.body?.decision === 'deny') return provider.interactionFinished(req, res,
       { error: 'access_denied', error_description: 'User declined' }, { mergeWithLastSubmission: false });
     if (req.body?.decision !== 'allow') return res.sendStatus(400);
@@ -197,6 +203,7 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database) {
         try { await vault.claimConsent(info.uid, user); }
         catch { return res.status(409).type('text').send('Authorization already submitted or unavailable; restart the connection.'); }
       }
+      if (database && !cfg.policy.metadata.has(info.params.client_id)) await database.promoteClient(info.params.client_id);
       grantId = await grant.save();
       linked = await beacon.link(session, user);
       if (!linked) { await grant.destroy(); return res.sendStatus(403); }
@@ -217,6 +224,13 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database) {
   router.get('/readyz', async (_req, res) => {
     try { if (database) await database.ready(); res.sendStatus(204); }
     catch { res.sendStatus(503); }
+  });
+  // Parse only DCR JSON here; the provider consumes req.body via its documented
+  // upstream-body fallback and still performs all protocol validation.
+  router.post('/reg', express.json({ limit: '12kb', strict: true }), (req, res, next) => {
+    if (cfg.policy.mode === 'disabled') return res.sendStatus(404);
+    if (!validRegistration(req.body, cfg.policy)) return res.status(400).json({ error: 'invalid_client_metadata' });
+    next();
   });
   router.use(provider.callback());
   app.use(PREFIX, router);

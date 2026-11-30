@@ -23,6 +23,7 @@ test('encrypted local database retains clients, tokens, cookies and signing key 
   const secret = 'unique-test-client-secret-should-not-be-on-disk';
   const token = 'unique-test-opaque-access-token-should-not-be-on-disk';
   await a.adapter('Client').upsert('client', { client_id: 'client', client_secret: secret });
+  await a.promoteClient('client');
   await a.adapter('AccessToken').upsert(token, { jti: token, accountId: user, grantId: 'grant' }, 60);
   await a.adapter('Session').upsert('session', { uid: 'uid' }, 60);
   await a.close();
@@ -131,4 +132,22 @@ test('consent claim survives restart and cannot be submitted twice', async t => 
   const b = await openDatabase(opts);
   try { await assert.rejects(new DurableVault({}, b).claimConsent('interaction', user), /already exists/); }
   finally { await b.close(); }
+});
+
+test('unverified DCR registrations have isolated capacity and expire without displacing verified clients', async t => {
+  const opts = await fixture(t);
+  let now = 100000;
+  const db = await openDatabase({ ...opts, now: () => now, limits: { Client: 1, PendingClient: 1 } });
+  try {
+    const clients = db.adapter('Client');
+    await clients.upsert('legitimate', { client_id: 'legitimate' });
+    await db.promoteClient('legitimate');
+    await clients.upsert('unverified', { client_id: 'unverified' });
+    await assert.rejects(clients.upsert('another', { client_id: 'another' }), /capacity/);
+    await assert.rejects(db.promoteClient('unverified'), /capacity/);
+    now += 86400000;
+    assert.ok(await clients.find('legitimate'));
+    assert.equal(await clients.find('unverified'), undefined);
+    await clients.upsert('another', { client_id: 'another' });
+  } finally { await db.close(); }
 });

@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 const DAY = 86400000;
 const CLIENT_TTL = 90 * DAY;
 const LIMITS = {
-  Client: 512, RegistrationAccessToken: 512, Session: 512,
+  Client: 512, PendingClient: 32, RegistrationAccessToken: 512, Session: 512,
   Interaction: 1024, Grant: 512, AccessToken: 2048,
   RefreshToken: 2048, AuthorizationCode: 1024, ReplayDetection: 2048,
   BeaconGrant: 512, BrokerMeta: 4, Consent: 1024,
@@ -127,14 +127,16 @@ export async function openDatabase({ directory, key, issuer, resource,
   }
   function expiry(model, expiresIn) {
     if (typeof expiresIn === 'number' && Number.isFinite(expiresIn)) return now() + Math.max(0, expiresIn) * 1000;
+    if (model === 'PendingClient') return now() + DAY;
     return ['Client', 'RegistrationAccessToken'].includes(model) ? now() + CLIENT_TTL : null;
   }
   function adapter(model) {
     const read = id => enqueue(async () => {
       if (typeof id !== 'string' || !id) return undefined;
-      const row = await lookup(db, model, id);
+      let row = await lookup(db, model, id), storedModel = model;
+      if (!row && model === 'Client') { storedModel = 'PendingClient'; row = await lookup(db, storedModel, id); }
       if (!row) return undefined;
-      const payload = unseal(model, row);
+      const payload = unseal(storedModel, row);
       if (model === 'RefreshToken' && payload.consumed !== undefined) payload.jti = id;
       return payload;
     });
@@ -149,7 +151,10 @@ export async function openDatabase({ directory, key, issuer, resource,
     }
     return {
       async upsert(id, payload, expiresIn) {
-        return transaction(tx => write(tx, model, id, payload, expiry(model, expiresIn)));
+        return transaction(async tx => {
+          const storedModel = model === 'Client' && !(await lookup(tx, 'Client', id)) ? 'PendingClient' : model;
+          return write(tx, storedModel, id, payload, expiry(storedModel, expiresIn));
+        });
       },
       async insert(id, payload, expiresIn) {
         return transaction(tx => write(tx, model, id, payload, expiry(model, expiresIn), true));
@@ -231,6 +236,15 @@ export async function openDatabase({ directory, key, issuer, resource,
       await meta.insert('signing-key', keyRecord);
     }
     return { adapter, cookieKey, jwk: keyRecord.jwk,
+      async promoteClient(id) { return transaction(async tx => {
+        const existing = await lookup(tx, 'Client', id);
+        if (existing) return; // Do not renew a client's registration on every request.
+        const pending = await lookup(tx, 'PendingClient', id);
+        if (!pending) throw new Error('OAuth client registration unavailable');
+        const payload = unseal('PendingClient', pending);
+        await sql(tx, 'DELETE FROM oauth_records WHERE model=? AND id=?', ['PendingClient', pending.id]);
+        await write(tx, 'Client', id, payload, expiry('Client'), true);
+      }); },
       async ready() { return enqueue(async () => {
         const row = await lookup(db, 'BrokerMeta', 'signing-key');
         if (!row || !unseal('BrokerMeta', row).jwk) throw new Error('OAuth storage unavailable');

@@ -56,13 +56,17 @@ issuer and MCP resource. The database fails closed on a wrong key or changed
 deployment identity. Database metadata (record counts and expiration times)
 is not encrypted. A compromised running broker can still use its credentials.
 
-Client registrations have a fixed 90-day lifetime; they may need to be
-registered again after expiration. Grants default to seven days, configurable
+Unverified DCR clients occupy a separate 32-record pool for 24 hours; only
+verified consent promotes a client into the 512-record registered pool for
+90 days. They may need to be registered again after expiration. Grants default to seven days, configurable
 from 1–30 days via `BROKER_GRANT_TTL_DAYS`; access tokens expire after 15
 minutes. Limits remain 512 grants and a 32 MiB encrypted payload budget,
 not a hard on-disk size limit. DCR and global rate limits remain in place.
-Public DCR can still exhaust available slots temporarily; use per-client proxy
-limits. CIMD remains disabled. No multi-replica sharing is supported; an exclusive Linux flock prevents a second broker from opening the directory. The host needs a local filesystem supporting flock; non-container execution requires util-linux flock. Consumed refresh tokens have a separate 256 MiB encrypted payload quota (524288 records) and are retained through grant expiry for replay detection. These are logical limits, not disk quotas. Schema version 2 is migrated transactionally at startup.
+DCR is disabled by default; only the explicitly selected restricted or
+initial-access-token-protected mode exposes registration. Restricted DCR can
+still exhaust the pending pool temporarily; use per-client proxy limits.
+CIMD uses exact operator-configured metadata/JWKS URLs and callback allowlists.
+Outbound metadata requests disallow redirects and are size/time bounded. No multi-replica sharing is supported; an exclusive Linux flock prevents a second broker from opening the directory. The host needs a local filesystem supporting flock; non-container execution requires util-linux flock. Consumed refresh tokens have a separate 256 MiB encrypted payload quota (524288 records) and are retained through grant expiry for replay detection. These are logical limits, not disk quotas. Schema version 2 is migrated transactionally at startup.
 
 Expired or revoked grants are disabled immediately and their dedicated Beacon
 session is queued for cleanup. The broker retries logout using only that
@@ -81,6 +85,29 @@ contracts were reviewed. Before production: verify database restart, audit the p
 browser/client flow (local and portal), redirects, DCR, refresh, revocation,
 account switching, proxy TLS, concurrency and failure cases. The companion container is built and smoke-tested in PR CI. Image publication
 still requires explicit approval after all repository quality gates pass.
+
+## Client registration policy
+
+Choose CIMD (recommended) or explicitly opt in to DCR. Example for the stable
+ChatGPT callback/metadata mode (confirm the exact URLs in your connection's
+management page, as callback-specific variants also exist):
+
+```dotenv
+BROKER_ALLOWED_CALLBACKS=https://chatgpt.com/connector_platform_oauth_redirect
+BROKER_CIMD_URLS=https://chatgpt.com/oauth/client.json
+BROKER_CIMD_JWKS_URLS=https://chatgpt.com/oauth/jwks.json
+BROKER_DCR_MODE=disabled
+```
+
+The metadata and JWKS URLs must be explicitly trusted HTTPS destinations.
+Do not allowlist untrusted or internally hosted URLs. Use network egress
+controls as defense in depth. CIMD supports none/private_key_jwt, subject to
+actual client interoperability testing. For DCR set `BROKER_DCR_MODE=restricted`
+and allowlist exact client callback URLs; for operator-controlled registration
+use `protected` and set `BROKER_DCR_INITIAL_ACCESS_TOKEN` to a random secret.
+A client must be able to send that token; ordinary automatic ChatGPT DCR may
+not support it. Never set the token in public client metadata. Callback
+allowlists do not prove the identity of public DCR clients.
 
 ## Optional container deployment
 

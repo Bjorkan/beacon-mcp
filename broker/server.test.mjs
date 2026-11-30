@@ -15,11 +15,13 @@ const cfg = config({
   MCP_OAUTH_CLIENT_ID: 'gateway',
   MCP_OAUTH_CLIENT_SECRET: 'a'.repeat(48),
   MCP_AUTH_ALLOW_ALL_USERS: 'true',
+  BROKER_DCR_MODE: 'restricted',
+  BROKER_ALLOWED_CALLBACKS: 'https://client.example.org/callback',
 });
 const user = '123e4567-e89b-42d3-a456-426614174000';
 
-async function setup(t, beacon, database) {
-  const server = build(cfg, beacon, database);
+async function setup(t, beacon, database, configOverride = cfg, metadataFetch) {
+  const server = build(configOverride, beacon, database, metadataFetch);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const close = () => new Promise(resolve => server.close(() => resolve()));
@@ -179,4 +181,33 @@ test('DCR, PKCE, consent, refresh across database restart and revoked Beacon ses
   const blocked = await form(metadata.token_endpoint, { grant_type: 'refresh_token',
     client_id: client, refresh_token: rotated.refresh_token, resource: cfg.resource });
   assert.notEqual(blocked.status, 200);
+});
+
+test('CIMD discovery is opt-in and only exact configured URLs and callbacks are accepted', async t => {
+  const id = 'https://client.example.org/client.json';
+  const callback = 'https://client.example.org/callback';
+  const policy = { ...cfg.policy, mode: 'disabled', metadata: new Set([id]), jwks: new Set() };
+  let fetches = 0;
+  const call = await setup(t, undefined, undefined, { ...cfg, policy }, async (url, options) => {
+    assert.equal(url, id);
+    assert.equal(options.redirect, 'error');
+    fetches++;
+    return Response.json({ client_id: id, client_name: 'Allowed CIMD',
+      redirect_uris: [callback], grant_types: ['authorization_code','refresh_token'],
+      response_types: ['code'], token_endpoint_auth_method: 'none' });
+  });
+  const metadata = (await call('/.well-known/oauth-authorization-server/mcp-auth')).json();
+  assert.equal(metadata.client_id_metadata_document_supported, true);
+  assert.equal(metadata.registration_endpoint, undefined);
+  const verifier = randomBytes(32).toString('base64url');
+  const query = client_id => new URLSearchParams({ client_id, redirect_uri: callback, response_type: 'code',
+    scope: 'beacon:read', resource: cfg.resource, state: 'test-state',
+    code_challenge_method: 'S256', code_challenge: createHash('sha256').update(verifier).digest('base64url') }).toString();
+  const auth = new URL(metadata.authorization_endpoint).pathname;
+  const allowed = await call(auth + '?' + query(id));
+  assert.equal(allowed.status, 303, allowed.text);
+  assert.equal(fetches, 1);
+  const denied = await call(auth + '?' + query('https://127.0.0.1/private'));
+  assert.ok(denied.status >= 400, denied.text);
+  assert.equal(fetches, 1);
 });
