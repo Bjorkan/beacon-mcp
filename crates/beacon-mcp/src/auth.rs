@@ -6,7 +6,10 @@ use axum::{
     extract::{Request, State},
     http::{
         HeaderMap, HeaderValue, Method, StatusCode,
-        header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, HOST, ORIGIN, WWW_AUTHENTICATE},
+        header::{
+            AUTHORIZATION, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, HOST, ORIGIN,
+            WWW_AUTHENTICATE,
+        },
     },
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -449,7 +452,9 @@ impl StreamLease {
         let now = tokio::time::Instant::now();
         let auth = &permit.auth;
         let lifetime = Duration::from_secs(
-            expires.saturating_sub(chrono::Utc::now().timestamp()).max(0) as u64,
+            expires
+                .saturating_sub(chrono::Utc::now().timestamp())
+                .max(0) as u64,
         )
         .min(auth.stream_lifetime);
         let deadline = now + lifetime;
@@ -477,20 +482,20 @@ impl StreamLease {
                 if !auth.admit(None) || !auth.admit(Some(self.permit.user)) {
                     return None;
                 }
-                let (user, expires) = tokio::time::timeout_at(
-                    self.deadline,
-                    auth.verify(&self.token),
-                )
-                .await
-                .ok()?
-                .ok()?;
+                let (user, expires) =
+                    tokio::time::timeout_at(self.deadline, auth.verify(&self.token))
+                        .await
+                        .ok()?
+                        .ok()?;
                 if user != self.permit.user {
                     return None;
                 }
                 self.expires = self.expires.min(expires);
                 let now = tokio::time::Instant::now();
                 let remaining = Duration::from_secs(
-                    self.expires.saturating_sub(chrono::Utc::now().timestamp()).max(0) as u64,
+                    self.expires
+                        .saturating_sub(chrono::Utc::now().timestamp())
+                        .max(0) as u64,
                 );
                 self.deadline = self.deadline.min(now + remaining.min(auth.stream_lifetime));
                 self.recheck = now + auth.stream_recheck;
@@ -580,8 +585,15 @@ async fn require_auth(State(auth): State<Arc<Auth>>, mut request: Request, next:
             request.extensions_mut().insert(user);
             let mut response = next.run(request).await;
             if let Some(token) = stream_token
-                && response.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok())
-                    .is_some_and(|v| v.split(';').next().is_some_and(|kind| kind.trim().eq_ignore_ascii_case("text/event-stream")))
+                && response
+                    .headers()
+                    .get(CONTENT_TYPE)
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|v| {
+                        v.split(';').next().is_some_and(|kind| {
+                            kind.trim().eq_ignore_ascii_case("text/event-stream")
+                        })
+                    })
             {
                 let Some(permit) = auth.reserve_stream(user) else {
                     return auth.rate_limited();
@@ -703,8 +715,8 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_listen_rechecks_and_closes_on_denial() {
-        use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
         use crate::subscriptions::Live;
+        use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
         use tokio_util::sync::CancellationToken;
 
         // Test the actual MCP HTTP router and SSE body, not a surrogate stream.
@@ -718,23 +730,34 @@ mod tests {
             let mode = mode.clone();
             let checks = checks.clone();
             async move {
-                axum::serve(listener, Router::new().route("/", post(move |body: String| {
-                    let mode = mode.clone();
-                    let checks = checks.clone();
-                    async move {
-                        assert!(body.contains("token=valid&"));
-                        checks.fetch_add(1, Ordering::SeqCst);
-                        let mut claims = active();
-                        match mode.load(Ordering::SeqCst) {
-                            1 => return Json(json!({"active": false})).into_response(),
-                            2 => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
-                            3 => claims["sub"] = json!("123e4567-e89b-42d3-a456-426614174001"),
-                            4 => claims["scope"] = json!("other"),
-                            _ => {}
-                        }
-                        Json(claims).into_response()
-                    }
-                }))).await.unwrap();
+                axum::serve(
+                    listener,
+                    Router::new().route(
+                        "/",
+                        post(move |body: String| {
+                            let mode = mode.clone();
+                            let checks = checks.clone();
+                            async move {
+                                assert!(body.contains("token=valid&"));
+                                checks.fetch_add(1, Ordering::SeqCst);
+                                let mut claims = active();
+                                match mode.load(Ordering::SeqCst) {
+                                    1 => return Json(json!({"active": false})).into_response(),
+                                    2 => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+                                    3 => {
+                                        claims["sub"] =
+                                            json!("123e4567-e89b-42d3-a456-426614174001")
+                                    }
+                                    4 => claims["scope"] = json!("other"),
+                                    _ => {}
+                                }
+                                Json(claims).into_response()
+                            }
+                        }),
+                    ),
+                )
+                .await
+                .unwrap();
             }
         });
         let mut values = config();
@@ -752,14 +775,22 @@ mod tests {
         let live = Live::new(4, Duration::ZERO, shutdown.clone());
         let client = beacon_api::client::BeaconClient::new(
             "http://127.0.0.1:9/".parse().unwrap(),
-            Duration::from_secs(1), Duration::from_secs(1),
-        ).unwrap();
-        let app = crate::server::router_with_auth(shutdown.clone(), client, Some(live.clone()), Some(auth.clone()));
+            Duration::from_secs(1),
+            Duration::from_secs(1),
+        )
+        .unwrap();
+        let app = crate::server::router_with_auth(
+            shutdown.clone(),
+            client,
+            Some(live.clone()),
+            Some(auth.clone()),
+        );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let root = format!("http://{}/", listener.local_addr().unwrap());
         let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let http = reqwest::Client::new();
-        let listen = || http.post(&root)
+        let listen = || {
+            http.post(&root)
             .header(HOST, "mcp.example.org")
             .header("Accept", "application/json, text/event-stream")
             .header("MCP-Protocol-Version", "2026-07-28")
@@ -770,7 +801,8 @@ mod tests {
                 "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",
                 "io.modelcontextprotocol/clientInfo":{"name":"oauth-test","version":"1"},
                 "io.modelcontextprotocol/clientCapabilities":{}}
-            }}));
+            }}))
+        };
         for denial in [1, 2, 3, 4] {
             mode.store(0, Ordering::SeqCst);
             let response = listen().send().await.unwrap();
@@ -783,26 +815,36 @@ mod tests {
                     let bytes = stream.next().await.unwrap().unwrap();
                     text.push_str(std::str::from_utf8(&bytes).unwrap());
                 }
-            }).await.unwrap();
+            })
+            .await
+            .unwrap();
             live.received("nodeUpdate", &json!({"nodeId": USER}));
             tokio::time::timeout(Duration::from_secs(2), async {
                 while !text.contains("notifications/resources/updated") {
                     let bytes = stream.next().await.unwrap().unwrap();
                     text.push_str(std::str::from_utf8(&bytes).unwrap());
                 }
-            }).await.unwrap();
+            })
+            .await
+            .unwrap();
             let before = checks.load(Ordering::SeqCst);
             mode.store(denial, Ordering::SeqCst);
             tokio::time::timeout(Duration::from_secs(2), async {
                 while stream.next().await.is_some() {}
-            }).await.expect("denied stream must close");
+            })
+            .await
+            .expect("denied stream must close");
             assert!(checks.load(Ordering::SeqCst) > before);
             drop(stream);
             tokio::time::timeout(Duration::from_secs(2), async {
-                while live.permits.available_permits() != 4 || !auth.streams.lock().unwrap().is_empty() {
+                while live.permits.available_permits() != 4
+                    || !auth.streams.lock().unwrap().is_empty()
+                {
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
-            }).await.unwrap();
+            })
+            .await
+            .unwrap();
         }
         shutdown.cancel();
         task.abort();
