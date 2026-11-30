@@ -46,12 +46,17 @@ Development with Node >=22.12: `npm ci --ignore-scripts`, `npm test`,
 then `npm start` with the above environment. Open the MCP connection in a
 client, use the browser's Beacon session and approve the displayed client.
 The broker's grant vault is memory-only, bounded to 512 grants and 24 hours,
-and OAuth library state is ephemeral. Restart requires reconnecting; dedicated
+and the bounded OAuth adapter state is ephemeral. Public registration cannot
+fetch remote client metadata; CIMD is disabled pending a safe allowlist policy.
+The broker also bounds total requests to 1200/minute and DCR to 30/minute per
+process; use reverse-proxy per-client limits as well. Restart requires reconnecting; dedicated
 Beacon app sessions may remain listed until manually revoked. No persistence,
 replication or production deployment is claimed. Native app sessions remain
 broader than MCP scopes; Phase 1 exposes only public MCP tools.
 
-Before production: audit the pinned npm lockfile and test full real
+Verified in CI against a simulated Beacon: full DCR, browser consent, PKCE,
+refresh, introspection and revocation. The upstream v2.3.4 account and app-code
+contracts were reviewed. Before production: audit the pinned npm lockfile and test full real
 browser/client flow (local and portal), redirects, DCR, refresh, revocation,
 account switching, proxy TLS, concurrency and failure cases. Add a dedicated
 hardened deployment and explicit operator approval before publishing an image.

@@ -45,6 +45,7 @@ test('broker publishes path-issuer OAuth discovery and requires a trusted Host',
   assert.equal(response.status, 200);
   const metadata = response.json();
   assert.equal(metadata.issuer, cfg.issuer);
+  assert.ok(!metadata.dpop_signing_alg_values_supported);
   assert.ok(metadata.authorization_endpoint.startsWith(cfg.issuer + '/'));
   assert.ok(metadata.token_endpoint.startsWith(cfg.issuer + '/'));
   assert.ok(metadata.registration_endpoint);
@@ -78,6 +79,13 @@ test('DCR, PKCE, consent, refresh and revoked Beacon session through real provid
   });
   assert.equal(registration.status, 201, registration.text);
   const client = registration.json().client_id;
+  const unsafe = await call(path(metadata.registration_endpoint), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ redirect_uris: [redirectUri], grant_types: ['authorization_code'],
+      response_types: ['code'], token_endpoint_auth_method: 'none',
+      sector_identifier_uri: 'https://127.0.0.1/internal' }),
+  });
+  assert.ok(unsafe.status >= 400, 'remote registration metadata must be rejected');
   const verifier = randomBytes(32).toString('base64url');
   const challenge = createHash('sha256').update(verifier).digest('base64url');
   const state = randomBytes(24).toString('base64url');

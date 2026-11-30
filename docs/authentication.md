@@ -1,7 +1,7 @@
 # Optional OAuth authentication — Phase 1
 
 Public behavior is unchanged by default (`MCP_AUTH_MODE=none`). The 14 tools and
-53 public upstream GET operations are unchanged. No account data or writes are exposed.
+54 public upstream GET operations are unchanged. No account data or writes are exposed.
 
 ## Deployment and prerequisites
 
@@ -9,7 +9,7 @@ The gateway is an OAuth resource server, not an authorization server. An experim
 A separate trusted OAuth server must be deployed and integrated with Beacon
 accounts before end-to-end Beacon sign-in works. The companion is not yet
 production-verified. Do not deploy in OAuth mode expecting Beacon
-v2.3.0 alone to be a compatible issuer. Native Beacon app/session tokens are not
+v2.3.4 alone to be a compatible issuer. Native Beacon app/session tokens are not
 MCP access tokens; never paste them into an MCP client.
 
 Example environment:
@@ -63,22 +63,25 @@ resource metadata; missing scope or disallowed UUID receives 403; introspection
 errors receive 503. No bearer credentials are forwarded to public Beacon data
 operations.
 
-Beacon v2.3.0 supports /api/v1/me bearer/cookie validation and local/portal
+Beacon v2.3.4 supports /api/v1/me bearer/cookie validation and local/portal
 accounts, but its app-code flow uses the fixed meshcorebeacon://auth redirect
-and is not a generic OAuth authorization server. A same-origin identity adapter
-or upstream standards-compliant OAuth extension is needed. Prove the browser
+and is not a generic OAuth authorization server. The companion provides a same-origin identity adapter. The v2.3.4 pinned
+account DTOs, /me middleware, and app-code/token contract were checked against
+v2.3.0; those relevant contracts are unchanged. Prove the browser
 identity handoff, consent, session binding, revocation and refresh with both
 account modes before claiming compatibility. Do not collect Beacon passwords in
-MCP or forward session cookies between origins. Future Atlas and alerts require
-a separately scoped per-user delegated credential vault; not part of this PR.
+MCP or forward session cookies between origins. The broker already isolates dedicated sessions per grant in memory. Future Atlas
+and alerts require separate delegated scopes and a narrowly allowlisted broker
+interface; those personal tools are not part of this PR.
 
 ## Verification
 
 Run the repository's existing quality checks and container suite. New unit
-tests exercise configuration, claim policy and HTTP middleware using a mock
-introspection server. Before release add end-to-end authorization, revoked
-sessions, proxy Host handling, real MCP client login and protected subscription
-lifecycle tests. No production credentials are needed for offline CI.
+tests exercise configuration, claim policy and the actual MCP router using a mock
+introspection server. The broker tests exercise DCR, consent, PKCE exchange,
+refresh and revoked sessions using the real OAuth library and simulated Beacon.
+Before release verify actual Beacon local/portal accounts and real MCP client
+login, reverse-proxy TLS and protected subscription lifecycle. No production credentials are needed for offline CI.
 
 References: [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization),
 [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662), [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728).

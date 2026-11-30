@@ -1,5 +1,7 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { memoryAdapter } from './store.mjs';
 import express from 'express';
 import Provider, { errors } from 'oidc-provider';
 import { Beacon, Vault, browserSession, uuid } from './beacon.mjs';
@@ -39,6 +41,10 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin)) {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const key = privateKey.export({ format: 'jwk' });
   const provider = new Provider(cfg.issuer, {
+    adapter: memoryAdapter(),
+    // Public DCR must not turn the authorization server into an SSRF proxy.
+    // Neither client metadata URL resolution nor remote key retrieval is used.
+    fetch: async () => { throw new Error('Remote OAuth metadata disabled'); },
     jwks: { keys: [{ ...key, use: 'sig', alg: 'RS256', kid: randomBytes(16).toString('hex') }] },
     cookies: { keys: [randomBytes(32).toString('base64url')], names: {
       session: '_beacon_mcp_session', interaction: '_beacon_mcp_interaction',
@@ -72,6 +78,9 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin)) {
     interactions: { url: (_ctx, interaction) => PREFIX + '/interaction/' + interaction.uid },
     features: {
       devInteractions: { enabled: false },
+      clientIdMetadataDocument: { enabled: false },
+      requestObjects: { enabled: false },
+      dPoP: { enabled: false },
       registration: { enabled: true },
       registrationManagement: { enabled: false },
       userinfo: { enabled: false },
@@ -92,6 +101,8 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin)) {
   // Only the loopback-bound broker / trusted TLS reverse proxy may reach this
   // service. The entry point replaces forwarded host/protocol headers.
   provider.proxy = true;
+  provider.on('grant.revoked', (_ctx, grantId) => vault.remove(grantId));
+  provider.on('grant.destroyed', grant => vault.remove(grant.jti));
   const app = express();
   app.disable('x-powered-by');
   const router = express.Router();
@@ -111,9 +122,18 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin)) {
     }
     return info;
   }
+  function safeRedirect(raw) {
+    try {
+      const target = new URL(raw);
+      return !target.username && !target.password && !target.hash &&
+        (target.protocol === 'https:' || (target.protocol === 'http:' &&
+          ['127.0.0.1', '[::1]', 'localhost'].includes(target.hostname)));
+    } catch { return false; }
+  }
   const interaction = '/interaction/:uid';
   router.get(interaction, security, async (req, res) => {
     const info = await details(req, res);
+    if (!safeRedirect(info.params.redirect_uri)) return res.sendStatus(403);
     const user = await beacon.user(browserSession(req.headers.cookie));
     if (!user) return page(res, 'Sign in to Beacon',
       '<p><a target="_blank" rel="noopener noreferrer" href="' + esc(cfg.beaconOrigin) +
@@ -124,8 +144,10 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin)) {
       return page(res, 'Account changed', '<p>Restart the connection with the intended Beacon account.</p>', 403);
     }
     const consent = info.prompt.name === 'consent';
+    const client = await provider.Client.find(info.params.client_id);
     return page(res, consent ? 'Authorize Beacon MCP' : 'Continue with Beacon',
-      '<p>Account: ' + esc(user) + '</p><p>Client: ' + esc(info.params.client_id) +
+      '<p>Account: ' + esc(user) + '</p><p>Client: ' + esc(client?.clientName ?? info.params.client_id) +
+      '</p><p>Registered callback: ' + esc(info.params.redirect_uri) +
       '</p><p>' + (consent ? 'Allow this client to use read-only public network tools for up to 24 hours. You can revoke the dedicated Beacon MCP session in Beacon.' :
       'Use your currently signed-in Beacon account.') + '</p>' +
       '<form method="post"><button name="decision" value="allow">Continue</button> ' +
@@ -139,6 +161,7 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin)) {
       return res.sendStatus(403);
     }
     const info = await details(req, res);
+    if (!safeRedirect(info.params.redirect_uri)) return res.sendStatus(403);
     if (req.body?.decision === 'deny') return provider.interactionFinished(req, res,
       { error: 'access_denied', error_description: 'User declined' }, { mergeWithLastSubmission: false });
     if (req.body?.decision !== 'allow') return res.sendStatus(400);
@@ -170,9 +193,17 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin)) {
     if (!res.headersSent) res.status(503).type('text').send('Authorization unavailable; restart the connection.');
     else res.end();
   });
-  return createServer((req, res) => {
+  let windowStart = Date.now(), requests = 0, registrations = 0;
+  return createServer({ requestTimeout: 10000, headersTimeout: 10000, maxHeaderSize: 16384 }, (req, res) => {
     if (req.headers.host !== new URL(cfg.beaconOrigin).host) {
       res.writeHead(403).end(); return;
+    }
+    if (Date.now() - windowStart >= 60000) {
+      windowStart = Date.now(); requests = 0; registrations = 0;
+    }
+    const isRegistration = req.method === 'POST' && req.url?.split('?')[0] === PREFIX + '/reg';
+    if (++requests > 1200 || (isRegistration && ++registrations > 30)) {
+      res.writeHead(429, { 'Retry-After': '60', 'Cache-Control': 'no-store' }).end(); return;
     }
     delete req.headers['x-forwarded-host'];
     delete req.headers['x-forwarded-port'];
@@ -186,7 +217,9 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin)) {
   });
 }
 
-if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const cfg = config(process.env);
-  build(cfg).listen(3001, '127.0.0.1', () => console.log('Beacon OAuth broker listening on loopback:3001'));
+  const bind = process.env.BROKER_BIND ?? '127.0.0.1';
+  if (!['127.0.0.1', '0.0.0.0'].includes(bind)) throw new Error('Invalid BROKER_BIND');
+  build(cfg).listen(3001, bind, () => console.log('Beacon OAuth broker listening on port 3001'));
 }

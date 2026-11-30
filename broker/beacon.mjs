@@ -119,6 +119,7 @@ export class Vault {
     if (!this.available() || this.#grants.has(id)) throw new Error('Grant capacity reached');
     this.#grants.set(id, { ...link, expires: Math.min(link.expires, Date.now() + this.ttl) });
   }
+  remove(id) { this.#grants.delete(id); }
   async valid(id, subject) {
     this.#prune();
     const grant = this.#grants.get(id);
