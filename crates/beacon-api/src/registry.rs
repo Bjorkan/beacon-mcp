@@ -537,7 +537,7 @@ pub const REGISTRY: &[OperationMeta] = &[
         method: "GET",
         path: "brokers/sources",
         cost: CostClass::Normal,
-        min_version: ">=2.3.4",
+        min_version: ">=2.3.1",
         pagination: "bounded array of original broker names; truncated, no cursor",
         time_window: "observer broker history (30 days)",
         example_query: "{}",

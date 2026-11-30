@@ -3737,7 +3737,7 @@
   },
   "beacon_list_broker_sources": {
     "name": "beacon_list_broker_sources",
-    "description": "List original MQTT broker names seen by observers over the last 30 days, including sources behind rebroadcasters. Local limit only; not a list of active connections or radio hops. Requires Beacon 2.3.4.",
+    "description": "List original MQTT broker names seen by observers over the last 30 days, including sources behind rebroadcasters. Local limit only; not a list of active connections or radio hops. Available since Beacon 2.3.1; pinned contract 2.3.4.",
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,

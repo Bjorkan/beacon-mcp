@@ -3466,9 +3466,9 @@ impl UnifiedTools {
                         json!({"hash": hash}),
                         json!(args),
                         data,
-                        "server times vs observer heardAt".to_owned(),
+                        "server times vs observer heardAt; brokers are MQTT arrival sources".to_owned(),
                         vec!["packet.get".to_owned()],
-                        vec![],
+                        vec!["broker names are not RF hops or proof of active connections; older packets may have no broker history".to_owned()],
                         vec![],
                         vec![],
                     );

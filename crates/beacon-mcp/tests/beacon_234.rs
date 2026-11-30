@@ -337,3 +337,51 @@ async fn older_server_missing_sensor_fields_is_unknown_not_zero() {
     .await;
     assert_eq!(old["result"]["isError"], true, "{old}");
 }
+
+#[tokio::test]
+async fn packet_broker_origins_and_signed_foreign_claim_are_preserved() {
+    let (h, _tasks) = setup_with(|path, _, _, _| {
+        if path == "/api/v1/info" {
+            ok(json!({"serverVersion":"2.3.4","features":{"polling":true,"sensors":false}}))
+        } else if path == "/api/v1/packets/aabbccddeeff0011" {
+            ok(json!({"hash":"aabbccddeeff0011","brokers":["origin-a","origin-b"],"observations":[]}))
+        } else if path == format!("/api/v1/nodes/{NODE}/polling") {
+            ok(json!({"polled":true,"latestReadingAt":42,"poller":null,"standbys":[],"foreign":[]}))
+        } else if path == format!("/api/v1/nodes/{NODE}/poller") {
+            ok(json!({"claim":{"live":true,"foreign":true,"signed":true,"pollHost":"foreign.invalid",
+                "pollIntervalMinutes":15,"receivedAt":50,"acceptsRequests":false,
+                "slots":{"max":32,"used":2,"own":2,"requested":0,"free":0}},
+                "readings24h":4,"foreignReadings24h":4,"targets":[]}))
+        } else {
+            err(StatusCode::NOT_FOUND)
+        }
+    })
+    .await;
+    let packet = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_packets",
+        json!({"hash":"aabbccddeeff0011"}),
+    )
+    .await;
+    assert_eq!(
+        packet["result"]["structuredContent"]["data"]["brokers"],
+        json!(["origin-a","origin-b"])
+    );
+    let polling = tool_call(&h.client, &h.root, "beacon_polling", json!({"id":NODE})).await;
+    let claim = &polling["result"]["structuredContent"]["data"]["node.poller"]["claim"];
+    assert_eq!(claim["slots"]["max"], 32);
+    assert_eq!(claim["slots"]["free"], 0);
+    assert_eq!(claim["foreign"], true);
+    assert_eq!(claim["signed"], true);
+    assert_eq!(claim["pollIntervalMinutes"], 15);
+    let text = polling["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("poller claim foreign: true"), "{text}");
+    assert!(text.contains("poller claim signed: true"), "{text}");
+    assert!(text.contains("reported poll interval: 15 min"), "{text}");
+    let caps = tool_call(&h.client, &h.root, "beacon_capabilities", json!({})).await;
+    assert_eq!(
+        caps["result"]["structuredContent"]["data"]["featureSupport"]["sensors"],
+        false
+    );
+}
