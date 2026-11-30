@@ -22,3 +22,7 @@ credentials or production writes are involved. The previous SSE gate remains.
 Run on a disposable runner using `sh tests/oauth/run.sh` after building the
 release binary. Ordinary broker tests also exercise the real native adapter
 against the stateful fixture without starting Rust. Rollback is test-only.
+
+Additional durable-vault tests use two distinct account grants in the same
+encrypted database to verify cross-account rejection, isolated mutations,
+revocation before dispatch and discarding reads revoked in flight.

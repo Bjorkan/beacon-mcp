@@ -183,3 +183,58 @@ test('concurrent client JWT assertion replay writes cannot both succeed', async 
     assert.equal(attempts.filter(x => x.status === 'fulfilled').length, 1);
   } finally { await a.close(); }
 });
+
+test('personal reads and writes never cross durable account grants', async t => {
+  const db = await openDatabase(await fixture(t));
+  const calls = [];
+  const tokens = { first: user, second: other };
+  const enabled = { first: false, second: false };
+  const beacon = {
+    async user(token, bearer) { assert.equal(bearer,true); return tokens[token]; },
+    async personalRead(token, operation) { calls.push([token,operation]); return { enabled:enabled[token] }; },
+    async personalWrite(token, mutation) {
+      calls.push([token,mutation.path]); enabled[token] = mutation.body.email;
+      return { status:200,data:{applied:true} };
+    },
+  };
+  try {
+    const vault = new DurableVault(beacon,db);
+    for (const [id,subject,token] of [['g1',user,'first'],['g2',other,'second']]) {
+      await db.adapter('Grant').upsert(id,{accountId:subject},300);
+      await vault.put(id,{subject,token,expires:Date.now()+300000});
+    }
+    const args = {confirm:true,email:true};
+    assert.equal(await vault.personalRead('g1',other,'alerts'),undefined);
+    assert.equal(await vault.personalWrite('g2',user,'alert_channels',args,async()=>true),undefined);
+    assert.deepEqual(calls,[]);
+    assert.deepEqual(await vault.personalRead('g1',user,'alerts'),{data:{enabled:false}});
+    assert.deepEqual(await vault.personalWrite('g2',other,'alert_channels',args,async()=>true),{status:200,data:{applied:true}});
+    assert.deepEqual(await vault.personalRead('g1',user,'alerts'),{data:{enabled:false}});
+    assert.deepEqual(await vault.personalRead('g2',other,'alerts'),{data:{enabled:true}});
+    assert.deepEqual(calls,[['first','alerts'],['second','/me/alerts/channels'],['first','alerts'],['second','alerts']]);
+    // The OAuth authorization can change while the native identity is being
+    // checked. A revocation before dispatch must never mutate account state.
+    assert.equal(await vault.personalWrite('g1',user,'alert_channels',args,async()=>{
+      await vault.remove('g1'); return true;
+    }),undefined);
+    assert.equal(calls.length,4);
+    assert.equal(enabled.first,false);
+    assert.equal(await vault.valid('g1',user),false);
+    assert.equal(await vault.valid('g2',other),true);
+  } finally { await db.close(); }
+});
+
+test('personal read discards account data when authorization is revoked in flight', async t => {
+  const db = await openDatabase(await fixture(t));
+  let vault;
+  const beacon = {
+    async user() { return user; },
+    async personalRead() { await vault.remove('g'); return {private:'must not escape'}; },
+  };
+  try {
+    vault = new DurableVault(beacon,db);
+    await db.adapter('Grant').upsert('g',{accountId:user},300);
+    await vault.put('g',{subject:user,token:'first',expires:Date.now()+300000});
+    assert.equal(await vault.personalRead('g',user,'atlas'),undefined);
+  } finally { await db.close(); }
+});
