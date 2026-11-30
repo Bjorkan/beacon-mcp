@@ -1,0 +1,24 @@
+# OAuth Phase 4 — personal account end-to-end gate
+
+This stack follows #186 (reads), #187 (writes) and incorporates #185's
+independent broker/gateway TLS verification. The purpose is to verify the
+actual feature: using a user's OAuth grant to manage Atlas and Alerts.
+
+The release binary calls the actual provider-backed broker through a
+loopback HTTPS proxy. A disposable CA is installed only on the CI runner.
+The broker's real Beacon HTTP adapter calls a stateful simulated upstream,
+which validates the fixed HTTP method, path, native bearer credential and
+absence of cookies. Browser identity/session creation uses a fixture; actual
+Beacon account login, external reverse proxy and ChatGPT remain live
+acceptance tasks.
+
+The required release quality job runs public-only, personal-read and
+personal-write grants via both DCR and signed CIMD, checking tool discovery,
+scope isolation, real mutations, read-back, Atlas revision conflict,
+refresh/restart/revocation, denied public/refresh/native tokens and credential
+isolation. Public-only grants still expose exactly 14 tools. No real user
+credentials or production writes are involved. The previous SSE gate remains.
+
+Run on a disposable runner using `sh tests/oauth/run.sh` after building the
+release binary. Ordinary broker tests also exercise the real native adapter
+against the stateful fixture without starting Rust. Rollback is test-only.

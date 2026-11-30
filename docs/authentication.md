@@ -90,3 +90,6 @@ login, reverse-proxy TLS and protected subscription lifecycle. No production cre
 
 References: [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization),
 [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662), [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728).
+
+See [Phase 3](authentication-phase-3.md) and [Phase 4](authentication-phase-4.md)
+for the offline cross-service and personal account release gates.

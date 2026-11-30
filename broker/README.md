@@ -243,3 +243,7 @@ at most eight concurrent authorization/account operations, in addition to
 existing listener and gateway limits. The bucket does not depend on forwarded
 IP headers or user-controlled identifiers. Rate-limited requests return 429.
 Restrict this route at the TLS proxy to the gateway where possible.
+
+The [Phase 4 integration gate](../docs/authentication-phase-4.md) runs all six
+account tools through the real gateway and broker over verified loopback TLS,
+with a stateful simulated Beacon. It includes read-back and Atlas conflicts.
