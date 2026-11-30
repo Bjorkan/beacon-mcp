@@ -406,10 +406,18 @@ const PERSONAL_TOOLS: [(&str, &str, &str); 2] = [
 ];
 
 fn personal_write_tools() -> Vec<(String, Tool)> {
-    let definitions: Value = serde_json::from_str(include_str!("personal-write-tools.json")).unwrap_or_default();
-    definitions.as_object().into_iter().flatten().filter_map(|(operation, value)| {
-        serde_json::from_value::<Tool>(value.clone()).ok().map(|tool| (operation.clone(), tool))
-    }).collect()
+    let definitions: Value =
+        serde_json::from_str(include_str!("personal-write-tools.json")).unwrap_or_default();
+    definitions
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(operation, value)| {
+            serde_json::from_value::<Tool>(value.clone())
+                .ok()
+                .map(|tool| (operation.clone(), tool))
+        })
+        .collect()
 }
 
 impl ServerHandler for BeaconServer {
@@ -502,9 +510,11 @@ impl ServerHandler for BeaconServer {
             }
         }
         if let Some(personal) = crate::auth::PersonalContext::from_request(&context) {
-            ordered.extend(personal_write_tools().into_iter().filter_map(|(operation, tool)| {
-                personal.allows(&operation).then_some(tool)
-            }));
+            ordered.extend(
+                personal_write_tools()
+                    .into_iter()
+                    .filter_map(|(operation, tool)| personal.allows(&operation).then_some(tool)),
+            );
         }
         Ok(ListToolsResult {
             tools: ordered,
@@ -975,9 +985,16 @@ impl ServerHandler for BeaconServer {
             };
             return Ok(result.into());
         }
-        if let Some((operation, tool)) = personal_write_tools().into_iter().find(|(_, tool)| tool.name.as_ref() == request.name.as_ref()) {
+        if let Some((operation, tool)) = personal_write_tools()
+            .into_iter()
+            .find(|(_, tool)| tool.name.as_ref() == request.name.as_ref())
+        {
             let Some(personal) = crate::auth::PersonalContext::from_request(&context) else {
-                return Ok(crate::result::invalid_input(request.name.as_ref(), "Personal OAuth access is unavailable").into());
+                return Ok(crate::result::invalid_input(
+                    request.name.as_ref(),
+                    "Personal OAuth access is unavailable",
+                )
+                .into());
             };
             let args = request.arguments.clone().unwrap_or_default();
             if let Err(reason) = validate_tool_input(&tool, &args) {
@@ -996,15 +1013,23 @@ impl ServerHandler for BeaconServer {
                         "sources":[format!("me.{operation}")],"limitations":[],"warnings":[],
                         "nextActions":["Re-read personal Atlas or Alerts to verify state."]
                     }));
-                    result.content = vec![rmcp::model::ContentBlock::text("Beacon accepted the change. Re-read the current state.")];
+                    result.content = vec![rmcp::model::ContentBlock::text(
+                        "Beacon accepted the change. Re-read the current state.",
+                    )];
                     result
                 }
                 Err(code) => {
-                    let mut result = rmcp::model::CallToolResult::structured_error(json!({"error":{"code":code}}));
+                    let mut result = rmcp::model::CallToolResult::structured_error(
+                        json!({"error":{"code":code}}),
+                    );
                     result.content = vec![rmcp::model::ContentBlock::text(match code {
                         "INSUFFICIENT_SCOPE" => "Missing write permission; reconnect and consent.",
-                        "CONFLICT" => "Conflict: re-read current Atlas or Alerts and confirm a revised change. Do not retry automatically.",
-                        "WRITE_OUTCOME_UNKNOWN" => "Write outcome unknown. Re-read current state before any further mutation; do not retry automatically.",
+                        "CONFLICT" => {
+                            "Conflict: re-read current Atlas or Alerts and confirm a revised change. Do not retry automatically."
+                        }
+                        "WRITE_OUTCOME_UNKNOWN" => {
+                            "Write outcome unknown. Re-read current state before any further mutation; do not retry automatically."
+                        }
                         _ => "Personal write rejected or unavailable.",
                     })];
                     result

@@ -725,12 +725,20 @@ impl PersonalContext {
     }
 
     pub(crate) fn allows(&self, operation: &str) -> bool {
-        let has = |scope| self.scopes.split_ascii_whitespace().any(|value| value == scope);
+        let has = |scope| {
+            self.scopes
+                .split_ascii_whitespace()
+                .any(|value| value == scope)
+        };
         match operation {
             "atlas" => has(ATLAS_SCOPE),
             "alerts" => has(ALERTS_SCOPE),
-            "atlas_replace" => self.auth.personal_write && has(ATLAS_SCOPE) && has(ATLAS_WRITE_SCOPE),
-            "alert_upsert" | "alert_delete" | "alert_channels" => self.auth.personal_write && has(ALERTS_SCOPE) && has(ALERTS_WRITE_SCOPE),
+            "atlas_replace" => {
+                self.auth.personal_write && has(ATLAS_SCOPE) && has(ATLAS_WRITE_SCOPE)
+            }
+            "alert_upsert" | "alert_delete" | "alert_channels" => {
+                self.auth.personal_write && has(ALERTS_SCOPE) && has(ALERTS_WRITE_SCOPE)
+            }
             _ => false,
         }
     }
@@ -739,16 +747,26 @@ impl PersonalContext {
         self.execute(operation, None).await
     }
 
-    pub(crate) async fn execute(&self, operation: &str, arguments: Option<Value>) -> Result<Value, &'static str> {
+    pub(crate) async fn execute(
+        &self,
+        operation: &str,
+        arguments: Option<Value>,
+    ) -> Result<Value, &'static str> {
         let writing = arguments.is_some();
-        let unavailable = if writing { "WRITE_OUTCOME_UNKNOWN" } else { "UNAVAILABLE" };
+        let unavailable = if writing {
+            "WRITE_OUTCOME_UNKNOWN"
+        } else {
+            "UNAVAILABLE"
+        };
         if !self.allows(operation) {
             return Err("INSUFFICIENT_SCOPE");
         }
         let url = self.auth.personal.clone().ok_or("UNAVAILABLE")?;
         let _permit = self.auth.permits.try_acquire().map_err(|_| "UNAVAILABLE")?;
         let mut body = json!({"operation": operation, "token": self.token});
-        if let Some(arguments) = arguments { body["arguments"] = arguments; }
+        if let Some(arguments) = arguments {
+            body["arguments"] = arguments;
+        }
         let response = self
             .auth
             .http
@@ -765,7 +783,9 @@ impl PersonalContext {
             StatusCode::FORBIDDEN => return Err("INSUFFICIENT_SCOPE"),
             StatusCode::NOT_FOUND => return Err("UNSUPPORTED"),
             StatusCode::CONFLICT if writing => return Err("CONFLICT"),
-            StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY if writing => return Err("INVALID_ARGUMENT"),
+            StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY if writing => {
+                return Err("INVALID_ARGUMENT");
+            }
             StatusCode::TOO_MANY_REQUESTS if writing => return Err("RESOURCE_EXHAUSTED"),
             _ => return Err(unavailable),
         }
@@ -774,7 +794,11 @@ impl PersonalContext {
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|_| unavailable)?;
             if body.len().saturating_add(chunk.len()) > MAX_PERSONAL_RESPONSE {
-                return Err(if writing { unavailable } else { "RESPONSE_TOO_LARGE" });
+                return Err(if writing {
+                    unavailable
+                } else {
+                    "RESPONSE_TOO_LARGE"
+                });
             }
             body.extend_from_slice(&chunk);
         }
@@ -1225,7 +1249,13 @@ mod tests {
         settings.personal = Some(format!("http://{addr}/delegated").parse().unwrap());
         assert_eq!(
             auth.metadata()["scopes_supported"],
-            json!([SCOPE, ATLAS_SCOPE, ALERTS_SCOPE, ATLAS_WRITE_SCOPE, ALERTS_WRITE_SCOPE])
+            json!([
+                SCOPE,
+                ATLAS_SCOPE,
+                ALERTS_SCOPE,
+                ATLAS_WRITE_SCOPE,
+                ALERTS_WRITE_SCOPE
+            ])
         );
         let shutdown = tokio_util::sync::CancellationToken::new();
         let client = beacon_api::client::BeaconClient::new(
@@ -1296,18 +1326,45 @@ mod tests {
             .unwrap();
             assert_eq!(injection["result"]["isError"], true, "{injection}");
         }
-        let list: Value = rpc("writer", "tools/list", json!({})).send().await.unwrap().json().await.unwrap();
+        let list: Value = rpc("writer", "tools/list", json!({}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         let tools = list["result"]["tools"].as_array().unwrap();
         assert_eq!(tools.len(), 16);
-        assert!(tools.iter().any(|tool| tool["name"] == "beacon_atlas_replace" && tool["annotations"]["destructiveHint"] == true));
+        assert!(
+            tools
+                .iter()
+                .any(|tool| tool["name"] == "beacon_atlas_replace"
+                    && tool["annotations"]["destructiveHint"] == true)
+        );
         let args = json!({"confirm":true,"baseRevision":7,"range":"24h","pins":[]});
         for (token, tool, args, allowed) in [
             ("atlas", "beacon_atlas_replace", args.clone(), false),
-            ("writer", "beacon_alert_channels", json!({"confirm":true,"push":false}), false),
-            ("writer", "beacon_atlas_replace", json!({"confirm":false,"baseRevision":7,"range":"24h","pins":[]}), false),
+            (
+                "writer",
+                "beacon_alert_channels",
+                json!({"confirm":true,"push":false}),
+                false,
+            ),
+            (
+                "writer",
+                "beacon_atlas_replace",
+                json!({"confirm":false,"baseRevision":7,"range":"24h","pins":[]}),
+                false,
+            ),
             ("writer", "beacon_atlas_replace", args, true),
         ] {
-            let response: Value = rpc(token, "tools/call", json!({"name":tool,"arguments":args})).send().await.unwrap().json().await.unwrap();
+            let response: Value = rpc(token, "tools/call", json!({"name":tool,"arguments":args}))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
             assert_eq!(response["result"]["isError"], !allowed, "{response}");
         }
         assert_eq!(reads.load(Ordering::SeqCst), 3);
