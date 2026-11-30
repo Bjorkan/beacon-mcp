@@ -42,7 +42,7 @@ Set Rust MCP configuration additionally to
 `MCP_OAUTH_INTROSPECTION_URL=https://beacon.example.org/mcp-auth/token/introspection`.
 Use the introspection URL advertised by discovery if the library route changes.
 
-Development with Node >=22.12: `npm install --ignore-scripts`, `npm test`,
+Development with Node >=22.12: `npm ci --ignore-scripts`, `npm test`,
 then `npm start` with the above environment. Open the MCP connection in a
 client, use the browser's Beacon session and approve the displayed client.
 The broker's grant vault is memory-only, bounded to 512 grants and 24 hours,
@@ -51,7 +51,7 @@ Beacon app sessions may remain listed until manually revoked. No persistence,
 replication or production deployment is claimed. Native app sessions remain
 broader than MCP scopes; Phase 1 exposes only public MCP tools.
 
-Before production: pin and audit a complete npm lockfile, test full real
+Before production: audit the pinned npm lockfile and test full real
 browser/client flow (local and portal), redirects, DCR, refresh, revocation,
 account switching, proxy TLS, concurrency and failure cases. Add a dedicated
 hardened deployment and explicit operator approval before publishing an image.

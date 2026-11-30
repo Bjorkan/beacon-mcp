@@ -543,19 +543,19 @@ mod tests {
         let mut auth = parse(&config()).unwrap().unwrap();
         Arc::get_mut(&mut auth).unwrap().introspection =
             format!("http://{upstream}/").parse().unwrap();
-        let app = protect(
-            Router::new().fallback(|headers: HeaderMap| async move {
-                assert!(!headers.contains_key(AUTHORIZATION));
-                StatusCode::OK
-            }),
-            auth,
+        let shutdown = tokio_util::sync::CancellationToken::new();
+        let client = beacon_api::client::BeaconClient::new(
+            "http://127.0.0.1:9/".parse().unwrap(),
+            Duration::from_secs(1),
+            Duration::from_secs(1),
         )
-        .route("/healthz", get(|| async { StatusCode::OK }));
+        .unwrap();
+        let app = crate::server::router_with_auth(shutdown.clone(), client, None, Some(auth));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let root = format!("http://{}", listener.local_addr().unwrap());
         let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let http = reqwest::Client::new();
-        for path in ["/healthz", METADATA] {
+        for path in ["/healthz", "/readyz", METADATA] {
             assert_eq!(
                 http.get(format!("{root}{path}"))
                     .send()
@@ -568,6 +568,9 @@ mod tests {
         let request = || {
             http.post(format!("{root}/"))
                 .header(HOST, "mcp.example.org")
+                .header("Accept", "application/json, text/event-stream")
+                .header("MCP-Protocol-Version", "2024-11-05")
+                .json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}))
         };
         let missing = request().send().await.unwrap();
         assert_eq!(missing.status(), 401);
@@ -586,15 +589,27 @@ mod tests {
                 .status(),
             401
         );
-        assert_eq!(
-            request()
-                .bearer_auth("valid")
+        let valid = request().bearer_auth("valid").send().await.unwrap();
+        assert_eq!(valid.status(), 200);
+        let payload: Value = valid.json().await.unwrap();
+        assert!(payload["result"]["tools"].as_array().is_some_and(|tools| tools.len() >= 14));
+        for path in ["/mcp", "/other", "/healthz/"] {
+            let response = http
+                .post(format!("{root}{path}"))
+                .header(HOST, "mcp.example.org")
                 .send()
                 .await
-                .unwrap()
-                .status(),
-            200
-        );
+                .unwrap();
+            assert_eq!(response.status(), 401, "{path}");
+        }
+        let stream = http
+            .get(format!("{root}/"))
+            .header(HOST, "mcp.example.org")
+            .bearer_auth("valid")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(stream.status(), 405);
         assert_eq!(
             request()
                 .bearer_auth("valid")
@@ -615,6 +630,7 @@ mod tests {
                 .status(),
             503
         );
+        shutdown.cancel();
         task.abort();
     }
 }
