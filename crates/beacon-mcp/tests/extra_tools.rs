@@ -92,7 +92,7 @@ fn frozen_discovery_has_all_additional_tools_and_read_only_hints() {
     .expect("HTTP client configuration");
     let tools = ExtraTools::new(client);
     let listed = tools.list();
-    assert_eq!(listed.len(), 30);
+    assert_eq!(listed.len(), 31);
     let mut names = std::collections::HashSet::new();
     for tool in listed {
         let raw = serde_json::to_value(&tool).unwrap();

@@ -396,13 +396,13 @@ async fn eval_corpus_passes_with_bounded_cost() {
 }
 
 #[tokio::test]
-async fn public_wire_parity_53_with_filters_and_negatives() {
-    // AC3: all 53 operations through the PUBLIC beacon_explore.execute wire
+async fn public_wire_parity_54_with_filters_and_negatives() {
+    // AC3: all 54 operations through the PUBLIC beacon_explore.execute wire
     // (never the direct client), with non-default filters, limits, path IDs
     // and windows, plus error/negative cases with zero-upstream rejection.
     // R03 owns exact path serialization; this test owns filter-carrying
     // parity on the same wire. Proven class shapes per R03's mock.
-    assert_eq!(beacon_api::registry::REGISTRY.len(), 53);
+    assert_eq!(beacon_api::registry::REGISTRY.len(), 54);
     let hits = Arc::new(AtomicUsize::new(0));
     let queries = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let router = Router::new().fallback(get({
@@ -443,6 +443,7 @@ async fn public_wire_parity_53_with_filters_and_negatives() {
                     || path == "/api/v1/iatas"
                     || path == "/api/v1/regions"
                     || path == "/api/v1/brokers"
+                    || path == "/api/v1/brokers/sources"
                     || path == "/api/v1/scopes"
                     || path == "/api/v1/nodes"
                     || path == "/api/v1/observers"
@@ -513,7 +514,7 @@ async fn public_wire_parity_53_with_filters_and_negatives() {
     // Non-default filters/limits/path IDs/windows per operation key.
     let args_for = |key: &str| -> Value {
         match key {
-            "server.info" | "broker.list" => json!({}),
+            "server.info" | "broker.list" | "broker.sources" => json!({}),
             "iata.get" | "iata.border" => json!({"iata": "GOT"}),
             "iata.list" => json!({"limit": 7}),
             "region.get" => json!({"regionId": 3}),
@@ -591,9 +592,9 @@ async fn public_wire_parity_53_with_filters_and_negatives() {
         );
         reached += 1;
     }
-    assert_eq!(reached, 53);
+    assert_eq!(reached, 54);
     assert!(
-        hits.load(Ordering::SeqCst) >= 53,
+        hits.load(Ordering::SeqCst) >= 54,
         "public wire must hit upstream"
     );
     // Cursor flow on public wire: bounded list pages with opaque token.

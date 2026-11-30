@@ -50,6 +50,7 @@ async fn mock_backend() -> (BeaconClient, Arc<AtomicUsize>, tokio::task::JoinHan
                     || path == "/api/v1/iatas"
                     || path == "/api/v1/regions"
                     || path == "/api/v1/brokers"
+                    || path == "/api/v1/brokers/sources"
                     || path == "/api/v1/scopes"
                     || path == "/api/v1/nodes"
                     || path == "/api/v1/observers"
@@ -100,7 +101,7 @@ async fn mock_backend() -> (BeaconClient, Arc<AtomicUsize>, tokio::task::JoinHan
 
 fn args_for(key: &str) -> Value {
     match key {
-        "server.info" | "broker.list" => json!({}),
+        "server.info" | "broker.list" | "broker.sources" => json!({}),
         "iata.get" | "iata.border" => json!({"iata": "ARN"}),
         "region.get" => json!({"regionId": 3}),
         "scope.get" => json!({"scope": "public"}),
@@ -143,7 +144,7 @@ fn args_for(key: &str) -> Value {
 }
 
 #[tokio::test]
-async fn all_53_reads_reachable_through_execute() {
+async fn all_54_reads_reachable_through_execute() {
     let (client, calls, task) = mock_backend().await;
     let mut reached = 0;
     for entry in beacon_api::registry::REGISTRY {
@@ -154,8 +155,8 @@ async fn all_53_reads_reachable_through_execute() {
         assert!(value.get("data").is_some(), "{} missing data", entry.key);
         reached += 1;
     }
-    assert_eq!(reached, 53);
-    assert!(calls.load(Ordering::SeqCst) >= 53);
+    assert_eq!(reached, 54);
+    assert!(calls.load(Ordering::SeqCst) >= 54);
     task.abort();
 }
 

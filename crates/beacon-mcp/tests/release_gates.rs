@@ -123,7 +123,7 @@ async fn fourteen_tools_in_fixed_order_modern_and_legacy() {
         init["result"]["protocolVersion"], "2024-10-07",
         "no spoofed handshake: {init}"
     );
-    assert_eq!(init["result"]["serverInfo"]["version"], "3.0.0", "{init}");
+    assert_eq!(init["result"]["serverInfo"]["version"], "3.1.0", "{init}");
     assert!(
         init["result"]["capabilities"].to_string().contains("tools"),
         "{init}"
@@ -241,7 +241,7 @@ async fn version_and_extensions_coherent() {
     )
     .await;
     assert_eq!(
-        disc["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["version"], "3.0.0",
+        disc["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["version"], "3.1.0",
         "{disc}"
     );
     let caps = &disc["result"]["capabilities"];
