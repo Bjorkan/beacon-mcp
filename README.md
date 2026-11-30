@@ -49,7 +49,9 @@ clients: supported legacy revisions begin at `2024-11-05`. Requests for
 
 If you run into a connection error, check that you are using the dedicated
 subdomain without an extra path and that your client supports MCP over
-Streamable HTTP. Access rules, if any, are set by the service operator.
+Streamable HTTP. Access rules, if any, are set by the service operator. Optional OAuth protection
+is described in [authentication](docs/authentication.md); it is off by default
+and requires an external authorization server.
 
 ## What to expect
 
@@ -132,8 +134,8 @@ canonical packet/channel resource-URI updates; message contents and packet
 payloads are not retained by the process-local bus. By default the gateway
 subscribes only to node and observer changes. Traces, regions, IATAs,
 polling, telemetry, neighbor lists, server capabilities, docs and UI views are
-readable resources without live subscriptions. No authentication, persistent
-storage, callbacks, webhooks, MCP Events or replay are added. Enabling full
+readable resources without live subscriptions. No persistent storage, callbacks, webhooks, MCP Events or replay are added.
+OAuth-protected deployments disable subscriptions during Phase 1. Enabling full
 traffic may increase upstream bandwidth and load; leave it off on busy
 public Beacon instances unless the operator has reviewed capacity.
 
@@ -155,5 +157,5 @@ Two optional composite MCP tools use only bounded public Beacon GET requests:
 `beacon_diagnose_node` gathers node details, originated activity and up to 20
 neighbors; `beacon_compare_regions` compares independently sampled IATA network
 overviews. Native MCP Prompts guide node diagnostics, IATA comparison and saved
-route review. These are read-only functions with no authentication, persistent
-storage, accounts, webhooks or MCP Events. Only in-flight data is held in RAM.
+route review. These are read-only functions with no persistent storage, local accounts,
+webhooks or MCP Events. Only in-flight data is held in RAM.

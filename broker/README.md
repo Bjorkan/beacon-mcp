@@ -1,0 +1,212 @@
+# Beacon OAuth broker — experimental Phase 1 integration
+
+This opt-in companion implements the browser OAuth bridge with the maintained
+`oidc-provider` library (authorization code, mandatory PKCE, dynamic client
+registration, resource indicators, opaque access tokens and introspection).
+It is a **single-replica implementation under verification**, not yet a production-ready deployment.
+The normal Rust image and Compose remain unchanged; public deployments do not
+run Node or the broker. The separate optional Compose overlay and broker image
+recipe are intended for validation and subsequent immutable image publication. No password collection or administrator key is used.
+
+The broker must be served on the **same HTTPS origin as Beacon**, at
+`/mcp-auth/*` plus the RFC 8414 discovery path
+`/.well-known/oauth-authorization-server/mcp-auth`. A reverse proxy must route
+only those paths to 127.0.0.1:3001, preserve the public Host, and not log query
+strings, cookies, authorization headers or bodies. Keep the listener private.
+Apply proxy rate limits to registration, authorization and introspection.
+Do not install this on a third-party Beacon instance without operator consent.
+
+The browser uses the existing Beacon sign-in; the broker extracts only
+`beacon_session` and verifies it against the fixed Beacon origin. On explicit
+consent it obtains a dedicated Beacon app session via the existing PKCE
+app/code and app/token endpoints. The fixed native redirect is not followed:
+the server exchanges its own code directly. Each grant has an isolated token.
+Every MCP introspection and token exchange checks that session via /me.
+A revoked or disabled account fails closed. Beacon credentials never appear
+in OAuth tokens or MCP responses. Users can revoke the dedicated session in
+Beacon's account session settings.
+
+Example (same policy and introspection credentials in both services):
+
+```dotenv
+BROKER_BEACON_ORIGIN=https://beacon.example.org
+MCP_PUBLIC_URL=https://mcp.example.org
+MCP_OAUTH_CLIENT_ID=beacon-mcp
+MCP_OAUTH_CLIENT_SECRET=<at-least-32-random-url-safe-characters>
+MCP_AUTH_ALLOWED_USERS=<beacon-user-uuid>
+MCP_AUTH_ALLOW_ALL_USERS=false
+```
+
+Set Rust MCP configuration additionally to
+`MCP_AUTH_MODE=oauth`,
+`MCP_OAUTH_ISSUER=https://beacon.example.org/mcp-auth` and
+`MCP_OAUTH_INTROSPECTION_URL=https://beacon.example.org/mcp-auth/token/introspection`.
+Use the introspection URL advertised by discovery if the library route changes.
+
+Development with Node >=22.12: `npm ci --ignore-scripts`, `npm test`,
+then `npm start` with the above environment, an absolute `BROKER_DATA_DIR`
+and a `BROKER_STORAGE_KEY` as described below. Open the MCP connection in a
+client, use the browser's Beacon session and approve the displayed client.
+The broker uses an embedded Turso libSQL database (`@libsql/client`, no cloud
+service or remote database needed). OAuth clients, grants, tokens, session
+state, the signing key and isolated Beacon credentials survive restarts.
+The separate 32-byte storage key derives AES-256-GCM record encryption,
+HMAC lookup indexes and stable cookie signing material, bound to the exact
+issuer and MCP resource. The database fails closed on a wrong key or changed
+deployment identity. Database metadata (record counts and expiration times)
+is not encrypted. A compromised running broker can still use its credentials.
+
+Unverified DCR clients occupy a separate 32-record pool for 24 hours; only
+verified consent promotes a client into the 512-record registered pool for
+90 days. They may need to be registered again after expiration. Grants default to seven days, configurable
+from 1–30 days via `BROKER_GRANT_TTL_DAYS`; access tokens expire after 15
+minutes. Limits remain 512 grants and a 32 MiB encrypted payload budget,
+not a hard on-disk size limit. DCR and global rate limits remain in place.
+DCR is disabled by default; only the explicitly selected restricted or
+initial-access-token-protected mode exposes registration. Restricted DCR can
+still exhaust the pending pool temporarily; use per-client proxy limits.
+CIMD uses exact operator-configured metadata/JWKS URLs and callback allowlists.
+Outbound metadata requests disallow redirects and are size/time bounded. No multi-replica sharing is supported; an exclusive Linux flock prevents a second broker from opening the directory. The host needs a local filesystem supporting flock; non-container execution requires util-linux flock. Consumed refresh tokens have a separate 256 MiB encrypted payload quota (524288 records) and are retained through grant expiry for replay detection. These are logical limits, not disk quotas. Schema version 2 is migrated transactionally at startup.
+
+Revoking either OAuth token ends its entire dedicated grant. Expired or revoked grants are disabled immediately and their dedicated Beacon
+session is queued for cleanup. The broker retries logout using only that
+session's bearer token, never the user's browser cookie or other devices.
+It checks Beacon's 10-app-session limit before creating a new session and
+serializes consent per user and durably claims each OAuth interaction before issuing a session. A failed consent must start a new interaction. External apps can still race the slot check;
+a crash between upstream token creation and database commit can leave an
+orphan session. Users can revoke such sessions in Beacon.
+
+Native app sessions remain broader than MCP scopes; Phase 1 exposes only
+public MCP tools.
+
+Verified in CI against a simulated Beacon: full DCR, browser consent, PKCE,
+refresh, introspection and revocation. The upstream v2.3.4 account and app-code
+contracts were reviewed. Release verification uses upstream source review and automated integration tests,
+including database restart, dependency audit, DCR, signed CIMD, refresh and
+revocation with simulated Beacon. Live Beacon and ChatGPT interoperability are
+not independently verified; operators should validate their deployment's TLS,
+account configuration and client connection before making it available to users. The companion container is built and smoke-tested by the repository CI on
+pull requests and main/tag pushes. After all Rust and broker gates pass, the
+existing release workflow publishes both matching SHA-tagged images on main or
+version-tag pushes; pull requests do not publish. No production login is implied.
+
+## Client registration policy
+
+Choose CIMD (recommended) or explicitly opt in to DCR. Example for the stable
+ChatGPT callback/metadata mode (confirm the exact URLs in your connection's
+management page, as callback-specific variants also exist):
+
+```dotenv
+BROKER_ALLOWED_CALLBACKS=https://chatgpt.com/connector_platform_oauth_redirect
+BROKER_CIMD_URLS=https://chatgpt.com/oauth/client.json
+BROKER_CIMD_JWKS_URLS=https://chatgpt.com/oauth/jwks.json
+BROKER_DCR_MODE=disabled
+```
+
+The metadata and JWKS URLs must be explicitly trusted HTTPS destinations.
+Do not allowlist untrusted or internally hosted URLs. Use network egress
+controls as defense in depth. CIMD supports none/private_key_jwt, subject to
+actual client interoperability testing. For DCR set `BROKER_DCR_MODE=restricted`
+and allowlist exact client callback URLs; for operator-controlled registration
+use `protected` and set `BROKER_DCR_INITIAL_ACCESS_TOKEN` to a random secret.
+A client must be able to send that token; ordinary automatic ChatGPT DCR may
+not support it. Never set the token in public client metadata. Callback
+allowlists do not prove the identity of public DCR clients.
+
+## Optional container deployment
+
+Once both immutable images have been published, select the same commit SHA
+(or the corresponding digests) for `ghcr.io/bjorkan/beacon-mcp` and
+`ghcr.io/bjorkan/beacon-mcp-broker`. Set `BEACON_MCP_BROKER_IMAGE` and
+`BEACON_MCP_IMAGE` along with the environment above,
+then prepare a private data folder owned by the broker's container UID (1000).
+Do not put the storage key inside that folder or commit it to Git:
+
+```sh
+sudo install -d -m 0700 -o 1000 -g 1000 ./data/broker
+# Run once; save the printed key securely in your deployment environment.
+node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))'
+```
+
+Set `BROKER_STORAGE_KEY` to that value (do not regenerate on restart). Set
+`BROKER_HOST_DATA_DIR` if you want another existing host folder. Docker mounts
+it at `/data`, with the database at `/data/broker.db`. Back up the entire
+folder with the broker stopped and separately protect the storage key; losing
+it makes records unrecoverable. Do not copy the live database alone, because
+journal/WAL files may be required. Monitor disk use and use filesystem quotas
+if needed. Never share the same folder between replicas. Then explicitly
+include the overlay:
+
+```sh
+docker compose -f compose.yaml -f compose.oauth.yaml up -d
+```
+
+The overlay forces `MCP_AUTH_MODE=oauth`, fails on missing OAuth configuration,
+and exposes the separate broker only on host loopback port 3001. Existing
+`docker compose up -d` deployments remain unchanged. The broker and gateway
+target the same Beacon instance: this overlay sets the Rust upstream URL to
+`BROKER_BEACON_ORIGIN`, deliberately overriding any base Compose upstream URL.
+External OAuth deployments without the overlay must ensure identity and data
+access refer to the same Beacon instance. Do not build on the target host.
+
+Example Nginx routing on the existing Beacon HTTPS virtual host (merge into
+its configuration, do not replace the ordinary Beacon routes):
+
+```nginx
+location = /mcp-auth/readyz { return 404; }
+location ^~ /mcp-auth/ {
+    access_log off;
+    proxy_pass http://127.0.0.1:3001;
+    proxy_set_header Host $http_host;
+}
+location = /.well-known/oauth-authorization-server/mcp-auth {
+    access_log off;
+    proxy_pass http://127.0.0.1:3001;
+    proxy_set_header Host $http_host;
+}
+```
+
+Preserve the Beacon host and original request path. Apply per-client rate
+limits and ensure proxy error/debug logs do not contain sensitive URLs or
+headers. The MCP reverse proxy must separately preserve the MCP public Host
+and forward Authorization. Configure HTTPS at both public origins.
+
+## Operational checks, secrets and recovery
+
+The broker's local `/mcp-auth/readyz` checks encrypted database access,
+a write transaction, logical storage budget and minimum free disk space.
+The Rust `/healthz` stays liveness-only; in OAuth mode `/readyz` probes the
+configured authenticated introspection endpoint using a known invalid token.
+Do not publish either readiness endpoint without network access controls.
+Neither probe establishes that a particular Beacon account can sign in.
+
+Use either each secret environment value or its `_FILE` alternative, never
+both. Mount files read-only into the appropriate containers as Docker Secrets
+or private bind mounts, for example `MCP_OAUTH_CLIENT_SECRET_FILE`,
+`BROKER_STORAGE_KEY_FILE` and `BROKER_DCR_INITIAL_ACCESS_TOKEN_FILE`. Ensure
+UID 1000 can read them and do not expose them in Compose output or logs.
+
+For offline maintenance stop the broker, then use the same Compose files and
+configuration with a one-shot container (no port mapping):
+
+```sh
+docker compose -f compose.yaml -f compose.oauth.yaml stop beacon-oauth-broker
+docker compose -f compose.yaml -f compose.oauth.yaml run --rm --no-deps beacon-oauth-broker node /app/admin.mjs status
+```
+
+Status reports only record counts, encrypted bytes and free disk space. After
+restoring an older backup, keep the broker and MCP ingress offline and run:
+
+```sh
+docker compose -f compose.yaml -f compose.oauth.yaml run --rm --no-deps beacon-oauth-broker node /app/admin.mjs invalidate-authorizations --confirm
+```
+
+This invalidates clients, OAuth tokens, interactions and sessions in the restored
+copy before serving traffic, preserving the broker's own encrypted Beacon
+credentials only for cleanup. Users must reconnect/re-register. Revoke any
+orphaned upstream sessions not represented in the backup directly in Beacon.
+Do not restore an old snapshot into a live broker. Transparent storage-key
+rotation is not implemented: for a suspected compromised key, revoke all
+broker-issued Beacon sessions, retire the old directory and backups securely,
+and initialize a fresh private directory and newly generated key. Changing the
+key against an existing database fails closed.

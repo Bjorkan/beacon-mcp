@@ -6,6 +6,7 @@
 
 use beacon_api::client::BeaconClient;
 use beacon_mcp::{
+    auth::Auth,
     config::Config,
     server,
     subscriptions::{Live, bridge},
@@ -66,6 +67,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::process::exit(if healthcheck() { 0 } else { 1 });
     }
     let config = Config::from_env()?;
+    let auth = Auth::from_env()?;
     let level = if config.log_level == "silent" {
         "off"
     } else if config.log_level == "fatal" {
@@ -94,7 +96,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         config.beacon_timeout,
         config.stats_timeout,
     )?;
-    let live = config.subscriptions.enabled.then(|| {
+    if auth.is_some() && config.subscriptions.enabled {
+        tracing::info!("Live subscriptions disabled in OAuth mode");
+    }
+    let live = (config.subscriptions.enabled && auth.is_none()).then(|| {
         Live::configured(
             config.subscriptions.max_streams,
             config.subscriptions.debounce,
@@ -112,7 +117,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let serve = async {
         axum::serve(
             listener,
-            server::router_with_live(shutdown.clone(), client, live),
+            server::router_with_auth(shutdown.clone(), client, live, auth),
         )
         .with_graceful_shutdown(shutdown.clone().cancelled_owned())
         .await

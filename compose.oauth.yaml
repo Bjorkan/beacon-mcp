@@ -1,0 +1,58 @@
+# Explicit opt-in overlay. Never include it in a public deployment.
+# Supply immutable published image references. Do not build on the target.
+services:
+  beacon-mcp:
+    environment:
+      MCP_AUTH_MODE: oauth
+      # Bind data access and account authorization to the exact same instance.
+      BEACON_BASE_URL: ${BROKER_BEACON_ORIGIN:?Set BROKER_BEACON_ORIGIN}
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:?Set MCP_PUBLIC_URL}
+      MCP_OAUTH_ISSUER: ${MCP_OAUTH_ISSUER:?Set MCP_OAUTH_ISSUER}
+      MCP_OAUTH_INTROSPECTION_URL: ${MCP_OAUTH_INTROSPECTION_URL:?Set MCP_OAUTH_INTROSPECTION_URL}
+      MCP_OAUTH_CLIENT_ID: ${MCP_OAUTH_CLIENT_ID:?Set MCP_OAUTH_CLIENT_ID}
+      MCP_OAUTH_CLIENT_SECRET: ${MCP_OAUTH_CLIENT_SECRET:-}
+      MCP_OAUTH_CLIENT_SECRET_FILE: ${MCP_OAUTH_CLIENT_SECRET_FILE:-}
+  beacon-oauth-broker:
+    image: ${BEACON_MCP_BROKER_IMAGE:?Set a published immutable broker image}
+    pull_policy: always
+    environment:
+      BROKER_BEACON_ORIGIN: ${BROKER_BEACON_ORIGIN:?Set BROKER_BEACON_ORIGIN}
+      BROKER_DATA_DIR: /data
+      BROKER_ALLOWED_CALLBACKS: ${BROKER_ALLOWED_CALLBACKS:?Set exact allowed OAuth callback URLs}
+      BROKER_CIMD_URLS: ${BROKER_CIMD_URLS:-}
+      BROKER_CIMD_JWKS_URLS: ${BROKER_CIMD_JWKS_URLS:-}
+      BROKER_DCR_MODE: ${BROKER_DCR_MODE:-disabled}
+      BROKER_DCR_INITIAL_ACCESS_TOKEN: ${BROKER_DCR_INITIAL_ACCESS_TOKEN:-}
+      BROKER_DCR_INITIAL_ACCESS_TOKEN_FILE: ${BROKER_DCR_INITIAL_ACCESS_TOKEN_FILE:-}
+      BROKER_GRANT_TTL_DAYS: ${BROKER_GRANT_TTL_DAYS:-7}
+      BROKER_STORAGE_KEY: ${BROKER_STORAGE_KEY:-}
+      BROKER_STORAGE_KEY_FILE: ${BROKER_STORAGE_KEY_FILE:-}
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:?Set MCP_PUBLIC_URL}
+      MCP_OAUTH_CLIENT_ID: ${MCP_OAUTH_CLIENT_ID:?Set MCP_OAUTH_CLIENT_ID}
+      MCP_OAUTH_CLIENT_SECRET: ${MCP_OAUTH_CLIENT_SECRET:-}
+      MCP_OAUTH_CLIENT_SECRET_FILE: ${MCP_OAUTH_CLIENT_SECRET_FILE:-}
+      MCP_AUTH_ALLOWED_USERS: ${MCP_AUTH_ALLOWED_USERS:-}
+      MCP_AUTH_ALLOW_ALL_USERS: ${MCP_AUTH_ALLOW_ALL_USERS:-false}
+    volumes:
+      - type: bind
+        source: ${BROKER_HOST_DATA_DIR:-./data/broker}
+        target: /data
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:3001:3001"
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    cpus: 0.50
+    pids_limit: 100
+    restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
