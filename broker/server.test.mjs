@@ -91,7 +91,9 @@ for (const mode of ['DCR', 'CIMD private_key_jwt']) test(mode + ': PKCE, consent
     // Mirrors the current ChatGPT CIMD shape, including an unsupported grant
     // type that the provider must filter instead of advertising as available.
     return Response.json({ client_id: clientMetadata, redirect_uris: [redirectUri],
-      token_endpoint_auth_method: 'private_key_jwt', token_endpoint_auth_methods_supported: ['none','private_key_jwt'],
+      // Draft-03 must select private_key_jwt even when the singular field
+      // and the first advertised alternative prefer none.
+      token_endpoint_auth_method: 'none', token_endpoint_auth_methods_supported: ['none','private_key_jwt'],
       token_endpoint_auth_signing_alg: 'RS256', jwks_uri: keysUrl, client_name: 'Offline CIMD',
       grant_types: ['authorization_code','refresh_token','urn:ietf:params:oauth:grant-type:jwt-bearer'], response_types: ['code'] });
   };
@@ -147,6 +149,7 @@ for (const mode of ['DCR', 'CIMD private_key_jwt']) test(mode + ': PKCE, consent
     let reply = await browser(next);
     if (reply.status === 200) {
       assert.match(reply.text, /Continue with Beacon|Authorize Beacon MCP/);
+      if (isCimd) assert.match(reply.text, /Client metadata host: client\.example\.org/);
       const crossOrigin = await browser(next, { method: 'POST', headers: {
         Origin: 'https://evil.example.org', 'Content-Type': 'application/x-www-form-urlencoded',
       }, body: 'decision=allow' });
@@ -190,10 +193,13 @@ for (const mode of ['DCR', 'CIMD private_key_jwt']) test(mode + ': PKCE, consent
     return { client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
       client_assertion: input + '.' + sign('RSA-SHA256', Buffer.from(input), pair.privateKey).toString('base64url') };
   };
-  const exchange = await form(metadata.token_endpoint, {
-    grant_type: 'authorization_code', client_id: client, code, redirect_uri: redirectUri,
-    code_verifier: verifier, resource: cfg.resource, ...credentials(),
-  });
+  const codeRequest = { grant_type: 'authorization_code', client_id: client, code,
+    redirect_uri: redirectUri, code_verifier: verifier, resource: cfg.resource };
+  if (isCimd) {
+    const unsigned = await form(metadata.token_endpoint, codeRequest);
+    assert.ok(unsigned.status >= 400, 'CIMD must not downgrade to none');
+  }
+  const exchange = await form(metadata.token_endpoint, { ...codeRequest, ...credentials() });
   assert.equal(exchange.status, 200, exchange.text);
   const tokens = exchange.json();
   assert.ok(tokens.access_token && tokens.refresh_token);
@@ -233,15 +239,18 @@ for (const mode of ['DCR', 'CIMD private_key_jwt']) test(mode + ': PKCE, consent
 test('CIMD discovery is opt-in and only exact configured URLs and callbacks are accepted', async t => {
   const id = 'https://client.example.org/client.json';
   const callback = 'https://client.example.org/callback';
-  const policy = { ...cfg.policy, mode: 'disabled', metadata: new Set([id]), jwks: new Set() };
+  const sharedSecretId = 'https://client.example.org/shared-secret.json';
+  const policy = { ...cfg.policy, mode: 'disabled', metadata: new Set([id, sharedSecretId]), jwks: new Set() };
   let fetches = 0;
   const call = await setup(t, undefined, undefined, { ...cfg, policy }, async (url, options) => {
-    assert.equal(url, id);
+    assert.ok(policy.metadata.has(url));
     assert.equal(options.redirect, 'error');
     fetches++;
-    return Response.json({ client_id: id, client_name: 'Allowed CIMD',
+    return Response.json({ client_id: url, client_name: 'Allowed CIMD',
       redirect_uris: [callback], grant_types: ['authorization_code','refresh_token'],
-      response_types: ['code'], token_endpoint_auth_method: 'none' });
+      response_types: ['code'], ...(url === sharedSecretId
+        ? { token_endpoint_auth_methods_supported: ['none','client_secret_basic'] }
+        : {}) });
   });
   const metadata = (await call('/.well-known/oauth-authorization-server/mcp-auth')).json();
   assert.equal(metadata.client_id_metadata_document_supported, true);
@@ -257,4 +266,21 @@ test('CIMD discovery is opt-in and only exact configured URLs and callbacks are 
   const denied = await call(auth + '?' + query('https://127.0.0.1/private'));
   assert.ok(denied.status >= 400, denied.text);
   assert.equal(fetches, 1);
+  const sharedSecret = await call(auth + '?' + query(sharedSecretId));
+  assert.ok(sharedSecret.status >= 400, sharedSecret.text);
+  assert.equal(sharedSecret.headers.location, undefined, 'invalid metadata must not redirect');
+  assert.ok(fetches >= 2);
+});
+
+test('CIMD configuration rejects root and authorization server client identifiers', () => {
+  const env = {
+    BROKER_BEACON_ORIGIN: cfg.beaconOrigin, MCP_PUBLIC_URL: cfg.resource,
+    MCP_OAUTH_CLIENT_ID: cfg.clientId, MCP_OAUTH_CLIENT_SECRET: cfg.secret,
+    MCP_AUTH_ALLOW_ALL_USERS: 'true', BROKER_DCR_MODE: 'disabled',
+    BROKER_ALLOWED_CALLBACKS: 'https://client.example.org/callback',
+  };
+  for (const id of ['https://client.example.org/', cfg.issuer, cfg.resource + '/']) {
+    assert.throws(() => config({ ...env, BROKER_CIMD_URLS: id }), /Invalid CIMD client identity/);
+  }
+  assert.ok(config({ ...env, BROKER_CIMD_URLS: 'https://client.example.org/client.json' }));
 });

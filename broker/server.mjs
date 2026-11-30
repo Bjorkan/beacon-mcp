@@ -36,8 +36,17 @@ export function config(env) {
       (allowAll === 'true') === (users.length > 0)) throw new Error('Choose an explicit UUID allowlist or allow-all');
   const days = env.BROKER_GRANT_TTL_DAYS ?? '7';
   if (!/^([1-9]|[12][0-9]|30)$/.test(days)) throw new Error('BROKER_GRANT_TTL_DAYS must be 1–30');
-  return { beaconOrigin, issuer: beaconOrigin + PREFIX, resource, clientId, secret, grantDays: Number(days),
-    policy: clientPolicy(env),
+  const issuer = beaconOrigin + PREFIX;
+  const policy = clientPolicy(env);
+  // CIMD draft-03 requires a non-root path and separates client identity
+  // from the authorization/resource server. Fail at startup on bad policy.
+  for (const id of policy.metadata) {
+    if (new URL(id).pathname === '/' || id === issuer || id === resource) {
+      throw new Error('Invalid CIMD client identity');
+    }
+  }
+  return { beaconOrigin, issuer, resource, clientId, secret, grantDays: Number(days),
+    policy,
     allowed: id => allowAll === 'true' || users.map(uuid).includes(id) };
 }
 const esc = value => String(value).replace(/[&<>"']/g, c =>
@@ -91,8 +100,10 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
     interactions: { url: (_ctx, interaction) => PREFIX + '/interaction/' + interaction.uid },
     features: {
       devInteractions: { enabled: false },
-      clientIdMetadataDocument: { enabled: cfg.policy.metadata.size > 0, ack: 'draft-02',
-        allowFetch: (_ctx, id) => cfg.policy.metadata.has(id),
+      // oidc-provider 9.15.1 implements CIMD draft-03. Acknowledge the exact
+      // reviewed revision, never silently accept a future experimental draft.
+      clientIdMetadataDocument: { enabled: cfg.policy.metadata.size > 0, ack: 'draft-03',
+        allowFetch: (_ctx, id) => id !== cfg.issuer && id !== cfg.resource && cfg.policy.metadata.has(id),
         allowClient: (_ctx, client) => validCimd(client, cfg.policy) },
       requestObjects: { enabled: false },
       dPoP: { enabled: false },
@@ -163,9 +174,11 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
     }
     const consent = info.prompt.name === 'consent';
     const client = await provider.Client.find(info.params.client_id);
+    const clientHost = cfg.policy.metadata.has(info.params.client_id)
+      ? '<p>Client metadata host: ' + esc(new URL(info.params.client_id).hostname) + '</p>' : '';
     return page(res, consent ? 'Authorize Beacon MCP' : 'Continue with Beacon',
       '<p>Account: ' + esc(user) + '</p><p>Client: ' + esc(client?.clientName ?? info.params.client_id) +
-      '</p><p>Registered callback: ' + esc(info.params.redirect_uri) +
+      '</p>' + clientHost + '<p>Registered callback: ' + esc(info.params.redirect_uri) +
       '</p><p>' + (consent ? 'Allow this client to use read-only public network tools for up to ' + esc(cfg.grantDays ?? 7) + ' days. You can revoke the dedicated Beacon MCP session in Beacon.' :
       'Use your currently signed-in Beacon account.') + '</p>' +
       '<form method="post"><button name="decision" value="allow">Continue</button> ' +

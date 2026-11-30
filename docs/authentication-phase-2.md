@@ -70,3 +70,14 @@ of real TLS and client reconnect behavior remains separate.
 Set `MCP_OAUTH_SUBSCRIPTIONS_ENABLED=false` and restart the gateway to restore
 Phase 1 behavior. Keep the existing broker database and keys; no migration is
 needed. For image rollback use the matching immutable Phase 1 image pair.
+
+## Broker dependency compatibility
+
+After merging the current main dependency updates, the broker's existing
+CIMD startup tests exposed an incompatible draft acknowledgement. The pinned
+`oidc-provider@9.15.1` implements CIMD draft-03 (upstream commit
+`f8246a13448240e277545ef7a30f57ccc63f3630`). Acknowledge that exact draft,
+retain exact URL allowlists, reject root/issuer client identifiers, display
+the metadata hostname, and verify that an advertised private_key_jwt cannot
+be downgraded to none. Shared-secret CIMD metadata must fail without redirect.
+The broker dependency versions remain those already adopted on main.

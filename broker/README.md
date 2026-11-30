@@ -105,8 +105,13 @@ BROKER_DCR_MODE=disabled
 
 The metadata and JWKS URLs must be explicitly trusted HTTPS destinations.
 Do not allowlist untrusted or internally hosted URLs. Use network egress
-controls as defense in depth. CIMD supports none/private_key_jwt, subject to
-actual client interoperability testing. For DCR set `BROKER_DCR_MODE=restricted`
+controls as defense in depth. CIMD uses the exact draft-03 implementation in pinned oidc-provider 9.15.1.
+It supports none/private_key_jwt; when a client advertises private_key_jwt,
+the provider prefers it even if the singular method is none. Shared-secret
+methods in CIMD metadata are rejected. Metadata identifiers must have a
+non-root path and cannot identify the authorization or resource server.
+Consent displays the metadata hostname. Real client interoperability remains
+subject to testing. For DCR set `BROKER_DCR_MODE=restricted`
 and allowlist exact client callback URLs; for operator-controlled registration
 use `protected` and set `BROKER_DCR_INITIAL_ACCESS_TOKEN` to a random secret.
 A client must be able to send that token; ordinary automatic ChatGPT DCR may
