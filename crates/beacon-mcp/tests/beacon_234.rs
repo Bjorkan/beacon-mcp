@@ -127,27 +127,49 @@ async fn source_brokers_are_bounded_without_upstream_limit_or_fake_cursor() {
         } else {
             err(StatusCode::NOT_FOUND)
         }
-    }).await;
-    let body = tool_call(&h.client, &h.root, "beacon_explore",
-        json!({"mode":"execute","operation":"broker.sources","args":{"limit":2}})).await;
+    })
+    .await;
+    let body = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_explore",
+        json!({"mode":"execute","operation":"broker.sources","args":{"limit":2}}),
+    )
+    .await;
     let out = &body["result"]["structuredContent"];
     assert_eq!(body["result"]["isError"], false, "{body}");
     assert_eq!(out["key"], "broker.sources");
-    assert_eq!(out["data"]["items"], json!([{"name":"origin-a"},{"name":"origin-b"}]));
+    assert_eq!(
+        out["data"]["items"],
+        json!([{"name":"origin-a"},{"name":"origin-b"}])
+    );
     assert_eq!(out["data"]["pagination"]["truncated"], true);
     assert_eq!(out["data"]["pagination"]["hasMore"], false);
     assert!(out["data"]["pagination"]["nextCursor"].is_null());
     let before = h.hits.load(Ordering::SeqCst);
     assert_eq!(before, 1);
-    for args in [json!({"limit":51}), json!({"iata":"JKG"}), json!({"continuation":"bogus"}), json!({"url":"https://elsewhere.invalid"})] {
-        let rejected = tool_call(&h.client, &h.root, "beacon_explore",
-            json!({"mode":"execute","operation":"broker.sources","args":args})).await;
+    for args in [
+        json!({"limit":51}),
+        json!({"iata":"JKG"}),
+        json!({"continuation":"bogus"}),
+        json!({"url":"https://elsewhere.invalid"}),
+    ] {
+        let rejected = tool_call(
+            &h.client,
+            &h.root,
+            "beacon_explore",
+            json!({"mode":"execute","operation":"broker.sources","args":args}),
+        )
+        .await;
         assert_eq!(rejected["result"]["isError"], true, "{rejected}");
     }
     let hidden = tool_call(&h.client, &h.root, "beacon_list_broker_sources", json!({})).await;
     assert_eq!(hidden["result"]["isError"], true);
     assert_eq!(h.hits.load(Ordering::SeqCst), before);
-    assert_eq!(h.queries.lock().unwrap().as_slice(), ["GET /api/v1/brokers/sources?"]);
+    assert_eq!(
+        h.queries.lock().unwrap().as_slice(),
+        ["GET /api/v1/brokers/sources?"]
+    );
 }
 
 #[tokio::test]
@@ -164,11 +186,22 @@ async fn sensor_channels_are_projected_without_flattening_or_inventing_values() 
     }).await;
     for (metric, expected) in [
         ("humidityPct", json!([{"channel":2,"humidityPct":0.0}])),
-        ("sensor.temperatureC", json!([{"channel":2,"temperatureC":18.0}])),
-        ("sensor.iaq", json!([{"channel":2,"iaq":70.0,"iaqAccuracy":2}])),
+        (
+            "sensor.temperatureC",
+            json!([{"channel":2,"temperatureC":18.0}]),
+        ),
+        (
+            "sensor.iaq",
+            json!([{"channel":2,"iaq":70.0,"iaqAccuracy":2}]),
+        ),
     ] {
-        let body = tool_call(&h.client,&h.root,"beacon_history",
-            json!({"id":NODE,"metric":metric,"sensorChannel":2,"range":"24h"})).await;
+        let body = tool_call(
+            &h.client,
+            &h.root,
+            "beacon_history",
+            json!({"id":NODE,"metric":metric,"sensorChannel":2,"range":"24h"}),
+        )
+        .await;
         assert_eq!(body["result"]["isError"], false, "{body}");
         let d = &body["result"]["structuredContent"]["data"];
         assert_eq!(d["foreign"], "some");
@@ -177,13 +210,41 @@ async fn sensor_channels_are_projected_without_flattening_or_inventing_values() 
         assert_eq!(d["points"][0]["readings"], 3);
         assert!(d["points"][1].get("sensors").is_none());
     }
-    let board = tool_call(&h.client,&h.root,"beacon_history",json!({"id":NODE,"metric":"temperatureC"})).await;
-    assert_eq!(board["result"]["structuredContent"]["data"]["points"][0]["temperatureC"],30.0);
-    assert!(board["result"]["structuredContent"]["data"]["points"][0].get("sensors").is_none());
-    let all = tool_call(&h.client,&h.root,"beacon_history",json!({"id":NODE})).await;
-    assert_eq!(all["result"]["structuredContent"]["data"]["points"][0]["sensors"].as_array().unwrap().len(),3);
-    let channel = tool_call(&h.client,&h.root,"beacon_history",json!({"id":NODE,"sensorChannel":3})).await;
-    assert_eq!(channel["result"]["structuredContent"]["data"]["points"][0]["sensors"],json!([{"channel":3,"humidityPct":41.0}]));
+    let board = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_history",
+        json!({"id":NODE,"metric":"temperatureC"}),
+    )
+    .await;
+    assert_eq!(
+        board["result"]["structuredContent"]["data"]["points"][0]["temperatureC"],
+        30.0
+    );
+    assert!(
+        board["result"]["structuredContent"]["data"]["points"][0]
+            .get("sensors")
+            .is_none()
+    );
+    let all = tool_call(&h.client, &h.root, "beacon_history", json!({"id":NODE})).await;
+    assert_eq!(
+        all["result"]["structuredContent"]["data"]["points"][0]["sensors"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    let channel = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_history",
+        json!({"id":NODE,"sensorChannel":3}),
+    )
+    .await;
+    assert_eq!(
+        channel["result"]["structuredContent"]["data"]["points"][0]["sensors"],
+        json!([{"channel":3,"humidityPct":41.0}])
+    );
     let before = h.hits.load(Ordering::SeqCst);
     for args in [
         json!({"id":NODE,"source":"observerTelemetry","metric":"sensor.humidityPct"}),
@@ -192,11 +253,19 @@ async fn sensor_channels_are_projected_without_flattening_or_inventing_values() 
         json!({"id":NODE,"sensorChannel":0}),
         json!({"id":NODE,"source":"nodeActivity","sensorChannel":1}),
     ] {
-        let body = tool_call(&h.client,&h.root,"beacon_history",args).await;
+        let body = tool_call(&h.client, &h.root, "beacon_history", args).await;
         assert_eq!(body["result"]["isError"], true, "{body}");
     }
-    assert_eq!(h.hits.load(Ordering::SeqCst),before);
-    assert!(h.queries.lock().unwrap().iter().all(|q| q.contains("range=24h") && !q.contains("sensorChannel=") && !q.contains("metric=")));
+    assert_eq!(h.hits.load(Ordering::SeqCst), before);
+    assert!(
+        h.queries
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|q| q.contains("range=24h")
+                && !q.contains("sensorChannel=")
+                && !q.contains("metric="))
+    );
 }
 
 #[tokio::test]
@@ -215,21 +284,24 @@ async fn foreign_local_and_signed_polling_are_not_assignments() {
             err(StatusCode::NOT_FOUND)
         }
     }).await;
-    let body = tool_call(&h.client,&h.root,"beacon_polling",json!({"id":NODE})).await;
-    assert_eq!(body["result"]["isError"],false,"{body}");
+    let body = tool_call(&h.client, &h.root, "beacon_polling", json!({"id":NODE})).await;
+    assert_eq!(body["result"]["isError"], false, "{body}");
     let d = &body["result"]["structuredContent"]["data"];
     assert!(d["node.polling"]["poller"].is_null());
-    assert_eq!(d["node.polling"]["foreign"][0]["signed"],true);
-    assert_eq!(d["node.poller"]["targets"][0]["latestReadingRssi"],-108);
-    assert_eq!(d["node.poller"]["foreignReadings24h"],4);
+    assert_eq!(d["node.polling"]["foreign"][0]["signed"], true);
+    assert_eq!(d["node.poller"]["targets"][0]["latestReadingRssi"], -108);
+    assert_eq!(d["node.poller"]["foreignReadings24h"], 4);
     let text = body["result"]["content"][0]["text"].as_str().unwrap();
-    assert!(text.contains("unassigned by this server"),"{text}");
-    assert!(text.contains("claimless local observer"),"{text}");
-    assert!(text.contains("latest trusted reading 42"),"{text}");
-    assert!(text.contains("no stored poller claim"),"{text}");
-    assert_eq!(h.hits.load(Ordering::SeqCst),3);
-    let caps = tool_call(&h.client,&h.root,"beacon_capabilities",json!({})).await;
-    assert_eq!(caps["result"]["structuredContent"]["data"]["featureSupport"]["sensors"],true);
+    assert!(text.contains("unassigned by this server"), "{text}");
+    assert!(text.contains("claimless local observer"), "{text}");
+    assert!(text.contains("latest trusted reading 42"), "{text}");
+    assert!(text.contains("no stored poller claim"), "{text}");
+    assert_eq!(h.hits.load(Ordering::SeqCst), 3);
+    let caps = tool_call(&h.client, &h.root, "beacon_capabilities", json!({})).await;
+    assert_eq!(
+        caps["result"]["structuredContent"]["data"]["featureSupport"]["sensors"],
+        true
+    );
 }
 
 #[tokio::test]
@@ -243,13 +315,25 @@ async fn older_server_missing_sensor_fields_is_unknown_not_zero() {
             err(StatusCode::NOT_FOUND)
         }
     }).await;
-    let caps = tool_call(&h.client,&h.root,"beacon_capabilities",json!({})).await;
+    let caps = tool_call(&h.client, &h.root, "beacon_capabilities", json!({})).await;
     assert!(caps["result"]["structuredContent"]["data"]["featureSupport"]["sensors"].is_null());
-    let body = tool_call(&h.client,&h.root,"beacon_history",json!({"id":NODE,"metric":"sensor.humidityPct"})).await;
+    let body = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_history",
+        json!({"id":NODE,"metric":"sensor.humidityPct"}),
+    )
+    .await;
     let d = &body["result"]["structuredContent"]["data"];
-    assert_eq!(d["points"][0]["readings"],1);
+    assert_eq!(d["points"][0]["readings"], 1);
     assert!(d["points"][0].get("sensors").is_none());
     assert!(d.get("foreign").is_none());
-    let old = tool_call(&h.client,&h.root,"beacon_explore",json!({"mode":"execute","operation":"broker.sources","args":{}})).await;
-    assert_eq!(old["result"]["isError"],true,"{old}");
+    let old = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_explore",
+        json!({"mode":"execute","operation":"broker.sources","args":{}}),
+    )
+    .await;
+    assert_eq!(old["result"]["isError"], true, "{old}");
 }

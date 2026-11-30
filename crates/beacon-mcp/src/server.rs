@@ -732,7 +732,7 @@ impl ServerHandler for BeaconServer {
             } else {
                 crate::docs::doc_content(&id)
             }
-                .ok_or_else(|| McpError::invalid_params("Unknown Beacon resource", None))?;
+            .ok_or_else(|| McpError::invalid_params("Unknown Beacon resource", None))?;
             return Ok(ReadResourceResult::new(vec![
                 ResourceContents::text(content.to_owned(), request.uri.clone())
                     .with_mime_type("text/markdown"),

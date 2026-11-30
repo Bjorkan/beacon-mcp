@@ -2072,7 +2072,14 @@ impl UnifiedTools {
                 ));
             }
             for key in [
-                "id", "name", "metric", "limit", "scope", "range", "interval", "sensorChannel",
+                "id",
+                "name",
+                "metric",
+                "limit",
+                "scope",
+                "range",
+                "interval",
+                "sensorChannel",
             ] {
                 if args.get(key).is_some() {
                     return Err(invalid(format!(
@@ -2196,10 +2203,16 @@ impl UnifiedTools {
             .get("metric")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let sensor_field = metric.as_deref().and_then(beacon_domain::telemetry::sensor_metric);
+        let sensor_field = metric
+            .as_deref()
+            .and_then(beacon_domain::telemetry::sensor_metric);
         let sensor_channel = match args.get("sensorChannel") {
-            Some(value) => Some(value.as_u64().filter(|n| *n > 0 && *n <= u32::MAX as u64)
-                .ok_or_else(|| invalid("sensorChannel must be a positive integer"))?),
+            Some(value) => Some(
+                value
+                    .as_u64()
+                    .filter(|n| *n > 0 && *n <= u32::MAX as u64)
+                    .ok_or_else(|| invalid("sensorChannel must be a positive integer"))?,
+            ),
             None => None,
         };
         let sensor_projection = sensor_field.is_some()
@@ -2208,7 +2221,9 @@ impl UnifiedTools {
         if sensor_projection && source != "nodeTelemetry" {
             return Err(invalid("sensor selection requires nodeTelemetry"));
         }
-        if sensor_channel.is_some() && metric.is_some() && sensor_field.is_none()
+        if sensor_channel.is_some()
+            && metric.is_some()
+            && sensor_field.is_none()
             && metric.as_deref() != Some("sensors")
         {
             return Err(invalid("sensorChannel requires sensors or a sensor metric"));
@@ -2302,10 +2317,16 @@ impl UnifiedTools {
                 if sensor_projection {
                     if let Some(points) = data.get_mut("points").and_then(Value::as_array_mut) {
                         for point in points {
-                            beacon_domain::telemetry::project_sensors(point, sensor_field, sensor_channel);
+                            beacon_domain::telemetry::project_sensors(
+                                point,
+                                sensor_field,
+                                sensor_channel,
+                            );
                         }
                     }
-                    coverage.push_str("; sensor channels projected locally; absent values remain missing");
+                    coverage.push_str(
+                        "; sensor channels projected locally; absent values remain missing",
+                    );
                 } else if let Some(m) = metric.as_deref()
                     && let Some(points) = data.get_mut("points").and_then(Value::as_array_mut)
                 {

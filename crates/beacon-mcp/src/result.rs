@@ -73,12 +73,19 @@ fn telemetry_facts(data: &Value, sources: &Value) -> Vec<String> {
     }
     // Sensor facts are independent of top-level board metrics. Bound the text
     // fallback to the newest sensor-bearing bucket and at most six facts.
-    if let Some(point) = points.iter()
-        .filter(|p| p.get("sensors").and_then(Value::as_array).is_some_and(|a| !a.is_empty()))
+    if let Some(point) = points
+        .iter()
+        .filter(|p| {
+            p.get("sensors")
+                .and_then(Value::as_array)
+                .is_some_and(|a| !a.is_empty())
+        })
         .max_by_key(|p| p.get("t").and_then(Value::as_i64))
         && let Some(sensors) = point.get("sensors").and_then(Value::as_array)
     {
-        let suffix = point.get("t").and_then(Value::as_i64)
+        let suffix = point
+            .get("t")
+            .and_then(Value::as_i64)
             .map(|t| format!(" (bucket start {t} ms UTC)"))
             .unwrap_or_else(|| " (bucket time unknown)".to_owned());
         let mut count = 0;
@@ -88,7 +95,9 @@ fn telemetry_facts(data: &Value, sources: &Value) -> Vec<String> {
             };
             for &(field, unit) in beacon_domain::telemetry::SENSOR_METRICS {
                 if let Some(value) = sensor.get(field).filter(|v| v.is_number()) {
-                    facts.push(format!("sensor channel {channel} {field} {value} {unit}{suffix}"));
+                    facts.push(format!(
+                        "sensor channel {channel} {field} {value} {unit}{suffix}"
+                    ));
                     count += 1;
                     if count >= 6 {
                         break 'channels;
@@ -98,15 +107,23 @@ fn telemetry_facts(data: &Value, sources: &Value) -> Vec<String> {
         }
     }
     let telemetry = data.get("node.telemetry").unwrap_or(data);
-    if let Some(share @ ("none" | "some" | "all")) = telemetry.get("foreign").and_then(Value::as_str) {
-        facts.push(format!("foreign telemetry share: {share} (not trust status)"));
+    if let Some(share @ ("none" | "some" | "all")) =
+        telemetry.get("foreign").and_then(Value::as_str)
+    {
+        facts.push(format!(
+            "foreign telemetry share: {share} (not trust status)"
+        ));
     }
     facts
 }
 
 fn polling_facts(data: &Value) -> Vec<String> {
     let mut facts = Vec::new();
-    if data.pointer("/node/isForeignPoller").and_then(Value::as_bool) == Some(true) {
+    if data
+        .pointer("/node/isForeignPoller")
+        .and_then(Value::as_bool)
+        == Some(true)
+    {
         facts.push("node reports foreign poller flag".to_owned());
     }
     if data.pointer("/node/isLocalPoller").and_then(Value::as_bool) == Some(true) {
@@ -114,7 +131,8 @@ fn polling_facts(data: &Value) -> Vec<String> {
     }
     if let Some(polling) = data.get("node.polling") {
         match polling.get("poller") {
-            Some(Value::Null) => facts.push("polling unassigned by this server (readings may still arrive)".to_owned()),
+            Some(Value::Null) => facts
+                .push("polling unassigned by this server (readings may still arrive)".to_owned()),
             Some(poller) if poller.is_object() => {
                 if let Some(name) = first_str(poller, &["name", "observerId"]) {
                     facts.push(format!("assigned poller {}", json!(name)));
@@ -127,9 +145,14 @@ fn polling_facts(data: &Value) -> Vec<String> {
         }
         if let Some(foreign) = polling.get("foreign").and_then(Value::as_array) {
             if foreign.is_empty() {
-                facts.push("no foreign observers reported (foreign-claim checking may be off)".to_owned());
+                facts.push(
+                    "no foreign observers reported (foreign-claim checking may be off)".to_owned(),
+                );
             } else {
-                facts.push(format!("{} foreign/local observers reported", foreign.len()));
+                facts.push(format!(
+                    "{} foreign/local observers reported",
+                    foreign.len()
+                ));
                 for observer in foreign.iter().take(3) {
                     if let Some(name) = first_str(observer, &["name", "observerId"]) {
                         let mode = if observer.get("local").and_then(Value::as_bool) == Some(true) {
@@ -151,7 +174,11 @@ fn polling_facts(data: &Value) -> Vec<String> {
             if claim.is_null() {
                 facts.push("no stored poller claim; local targets may exist".to_owned());
             } else {
-                for (field, label) in [("live", "live"), ("foreign", "foreign"), ("signed", "signed")] {
+                for (field, label) in [
+                    ("live", "live"),
+                    ("foreign", "foreign"),
+                    ("signed", "signed"),
+                ] {
                     if let Some(flag) = claim.get(field).and_then(Value::as_bool) {
                         facts.push(format!("poller claim {label}: {flag}"));
                     }

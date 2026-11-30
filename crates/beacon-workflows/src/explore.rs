@@ -361,7 +361,9 @@ pub async fn execute(client: &BeaconClient, key: &str, args: Value) -> Result<Va
     // Wrong-op, changed-filter, tampered and oversized tokens are rejected
     // pre-network. Backfill-style ops never mint tokens (see below).
     if key == "broker.sources" && object.contains_key("continuation") {
-        return Err(invalid("broker.sources is an unpaged array; continuation is unsupported"));
+        return Err(invalid(
+            "broker.sources is an unpaged array; continuation is unsupported",
+        ));
     }
     let mut effective = object.clone();
     if let Some(token) = object.get("continuation").and_then(Value::as_str) {

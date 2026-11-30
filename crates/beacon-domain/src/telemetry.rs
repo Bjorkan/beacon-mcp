@@ -222,9 +222,9 @@ pub const SENSOR_METRICS: &[(&str, &str)] = &[
 
 /// Recognize explicit sensor.<field> or unambiguous bare sensor aliases.
 pub fn sensor_metric(name: &str) -> Option<&'static str> {
-    let field = name.strip_prefix("sensor.").or_else(|| {
-        (name != "temperatureC").then_some(name)
-    })?;
+    let field = name
+        .strip_prefix("sensor.")
+        .or_else(|| (name != "temperatureC").then_some(name))?;
     SENSOR_METRICS
         .iter()
         .find_map(|(key, _)| (*key == field).then_some(*key))
