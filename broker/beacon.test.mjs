@@ -66,3 +66,26 @@ test('logout ends only the dedicated bearer session', async () => {
   });
   assert.equal(await beacon.logout('dedicated'), true);
 });
+
+test('personal reads use only the fixed account routes and project pinned fields', async () => {
+  const calls = [];
+  const beacon = new Beacon(origin, async (url, opts) => {
+    calls.push(new URL(url).pathname);
+    assert.equal(opts.method, 'GET');
+    assert.equal(opts.headers.Authorization, 'Bearer dedicated');
+    assert.equal(opts.headers.Cookie, undefined);
+    assert.equal(opts.redirect, 'error');
+    if (url.endsWith('/me/atlas')) return Response.json({ revision: 2, range: '7d', limit: 20,
+      token: 'unexpected', pins: [{ kind: 'node', name: 'Test', publicKey: 'a'.repeat(64), secret: 'unexpected' }] });
+    return Response.json({ channels: { email: { available: false, enabled: false, reason: 'server_off', address: 'unexpected' },
+      push: { available: true, enabled: true, hasDevice: true, pushToken: 'unexpected' } }, targets: [] });
+  });
+  const atlas = await beacon.personalRead('dedicated', 'atlas');
+  assert.equal(atlas.pins[0].name, 'Test');
+  assert.doesNotMatch(JSON.stringify(atlas), /unexpected/);
+  const alerts = await beacon.personalRead('dedicated', 'alerts');
+  assert.equal(alerts.channels.push.hasDevice, true);
+  assert.doesNotMatch(JSON.stringify(alerts), /unexpected/);
+  await assert.rejects(beacon.personalRead('dedicated', '../me'), /Invalid personal operation/);
+  assert.deepEqual(calls, ['/api/v1/me/atlas', '/api/v1/me/alerts']);
+});

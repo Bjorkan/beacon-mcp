@@ -63,9 +63,9 @@ test('broker publishes path-issuer OAuth discovery and requires a trusted Host',
   })).status, 403);
 });
 
-for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal']) test(mode + ': PKCE, consent, refresh across database restart and revocation through real provider', async t => {
+for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD personal']) test(mode + ': PKCE, consent, refresh across database restart and revocation through real provider', async t => {
   let revoked = false, linked = 0, personalReads = 0;
-  const personal = mode === 'DCR personal';
+  const personal = mode.endsWith('personal');
   const beacon = {
     async user(token, bearer) {
       return (bearer ? token === 'dedicated' && !revoked : token === 'browser') ? user : undefined;
@@ -73,8 +73,10 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal']) test(mode + 
     async personalRead(token, operation) {
       assert.equal(token, 'dedicated');
       personalReads++;
-      assert.equal(operation, 'atlas');
-      return { revision: 1, range: '24h', limit: 20, pins: [] };
+      if (operation === 'atlas') return { revision: 1, range: '24h', limit: 20, pins: [] };
+      assert.equal(operation, 'alerts');
+      return { channels: { email: { available: true, enabled: false, reason: '' },
+        push: { available: true, enabled: false, hasDevice: false } }, targets: [] };
     },
     async link(token, expected) {
       assert.equal(token, 'browser');
@@ -85,13 +87,16 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal']) test(mode + 
   };
   const directory = await mkdtemp(join(tmpdir(), 'beacon-oauth-restart-'));
   const opts = { directory, key: randomBytes(32).toString('base64url'), issuer: cfg.issuer, resource: cfg.resource };
-  const isCimd = mode === 'CIMD private_key_jwt';
+  const isCimd = mode.startsWith('CIMD');
+  const scope = personal ? 'beacon:read ' + (isCimd ? 'beacon:alerts:read' : 'beacon:atlas:read') : 'beacon:read';
+  const operation = isCimd ? 'alerts' : 'atlas';
+  const otherOperation = isCimd ? 'atlas' : 'alerts';
   const clientMetadata = 'https://client.example.org/client.json';
   const keysUrl = 'https://client.example.org/jwks.json';
   const redirectUri = 'https://client.example.org/callback';
   const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const publicJwk = { ...pair.publicKey.export({ format: 'jwk' }), kid: 'test-key', use: 'sig', alg: 'RS256' };
-  const effective = isCimd ? { ...cfg, policy: { ...cfg.policy, mode: 'disabled', metadata: new Set([clientMetadata]), jwks: new Set([keysUrl]) } } : { ...cfg, personal };
+  const effective = isCimd ? { ...cfg, personal, policy: { ...cfg.policy, mode: 'disabled', metadata: new Set([clientMetadata]), jwks: new Set([keysUrl]) } } : { ...cfg, personal };
   const remote = async url => {
     if (url === keysUrl) return Response.json({ keys: [publicJwk] });
     assert.equal(url, clientMetadata);
@@ -134,7 +139,7 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal']) test(mode + 
   const state = randomBytes(24).toString('base64url');
   const authorization = new URL(metadata.authorization_endpoint);
   authorization.search = new URLSearchParams({ client_id: client, redirect_uri: redirectUri,
-    response_type: 'code', scope: personal ? 'beacon:read beacon:atlas:read' : 'beacon:read', resource: cfg.resource, state,
+    response_type: 'code', scope, resource: cfg.resource, state,
     code_challenge: challenge, code_challenge_method: 'S256' });
   const jar = new Map([['beacon_session', 'browser']]);
   const browser = async (url, opts = {}) => {
@@ -163,8 +168,8 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal']) test(mode + 
       assert.equal(crossOrigin.status, 403);
       const isConsent = reply.text.includes('Authorize Beacon MCP');
       if (personal && isConsent) {
-        assert.match(reply.text, /Read your personal Atlas/);
-        assert.doesNotMatch(reply.text, /Read your personal alert rules/);
+        assert.match(reply.text, isCimd ? /Read your personal alert rules/ : /Read your personal Atlas/);
+        assert.doesNotMatch(reply.text, isCimd ? /Read your personal Atlas/ : /Read your personal alert rules/);
       }
       reply = await browser(next, { method: 'POST', headers: {
         Origin: cfg.beaconOrigin, 'Content-Type': 'application/x-www-form-urlencoded',
@@ -220,23 +225,24 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal']) test(mode + 
   assert.equal(active.sub, user);
   assert.equal(active.iss, cfg.issuer);
   assert.deepEqual([active.aud].flat(), [cfg.resource]);
-  assert.deepEqual(new Set(active.scope.split(' ')), new Set(personal ? ['beacon:read','beacon:atlas:read'] : ['beacon:read']));
+  assert.deepEqual(new Set(active.scope.split(' ')), new Set(scope.split(' ')));
   const delegated = (token, operation, extra = {}, authorized = true) => call('/mcp-auth/delegated', {
     method: 'POST', headers: { 'Content-Type': 'application/json',
       ...(authorized ? { Authorization: 'Basic ' + Buffer.from(cfg.clientId + ':' + cfg.secret).toString('base64') } : {}) },
     body: JSON.stringify({ token, operation, ...extra }),
   });
   if (personal) {
-    assert.equal((await delegated(tokens.access_token, 'atlas', {}, false)).status, 401);
-    assert.equal((await delegated(tokens.access_token, 'alerts')).status, 403);
-    assert.equal((await delegated(tokens.refresh_token, 'atlas')).status, 401);
-    assert.equal((await delegated('dedicated', 'atlas')).status, 401);
-    assert.equal((await delegated(tokens.access_token, 'atlas', { userId: user })).status, 400);
+    assert.equal((await delegated(tokens.access_token, operation, {}, false)).status, 401);
+    assert.equal((await delegated(tokens.access_token, otherOperation)).status, 403);
+    assert.equal((await delegated(tokens.refresh_token, operation)).status, 401);
+    assert.equal((await delegated('dedicated', operation)).status, 401);
+    assert.equal((await delegated(tokens.access_token, operation, { userId: user })).status, 400);
     assert.equal((await delegated(tokens.access_token, '../me')).status, 400);
     assert.equal(personalReads, 0);
-    const result = await delegated(tokens.access_token, 'atlas');
+    const result = await delegated(tokens.access_token, operation);
     assert.equal(result.status, 200);
-    assert.equal(result.json().data.revision, 1);
+    if (isCimd) assert.deepEqual(result.json().data.targets, []);
+    else assert.equal(result.json().data.revision, 1);
     assert.equal(personalReads, 1);
   } else {
     assert.equal((await delegated(tokens.access_token, 'atlas')).status, 404);
@@ -263,7 +269,7 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal']) test(mode + 
   }
   assert.equal((await introspect(rotated.access_token)).json().active, false);
   if (personal) {
-    assert.equal((await delegated(rotated.access_token, 'atlas')).status, 401);
+    assert.equal((await delegated(rotated.access_token, operation)).status, 401);
     assert.equal(personalReads, 1);
   }
   const blocked = await form(metadata.token_endpoint, { grant_type: 'refresh_token',

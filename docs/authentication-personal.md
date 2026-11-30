@@ -51,8 +51,7 @@ and a separate write authorization and test gate.
 
 ## Verification
 
-Broker tests exercise a real issued scoped token with the durable vault,
+Broker tests exercise real DCR and signed CIMD issued scoped tokens with the durable vault,
 reject wrong scopes, refresh/native tokens, missing gateway credentials,
-user-ID injection, arbitrary operations and revocation. Gateway wire tests
-must verify discovery and invocation scope isolation. Live Beacon and ChatGPT
+user-ID injection, arbitrary operations and revocation. Gateway wire tests verify discovery and invocation scope isolation on the actual MCP router with a simulated broker. Live Beacon and ChatGPT
 scope negotiation and interoperability require controlled deployment validation.
