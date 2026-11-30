@@ -138,8 +138,10 @@ docker compose -f compose.yaml -f compose.oauth.yaml up -d
 The overlay forces `MCP_AUTH_MODE=oauth`, fails on missing OAuth configuration,
 and exposes the separate broker only on host loopback port 3001. Existing
 `docker compose up -d` deployments remain unchanged. The broker and gateway
-must target the same Beacon instance (an internal REST URL is acceptable for
-MCP if it resolves to the same instance). Do not build on the target host.
+target the same Beacon instance: this overlay sets the Rust upstream URL to
+`BROKER_BEACON_ORIGIN`, deliberately overriding any base Compose upstream URL.
+External OAuth deployments without the overlay must ensure identity and data
+access refer to the same Beacon instance. Do not build on the target host.
 
 Example Nginx routing on the existing Beacon HTTPS virtual host (merge into
 its configuration, do not replace the ordinary Beacon routes):

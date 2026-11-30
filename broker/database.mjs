@@ -153,7 +153,7 @@ export async function openDatabase({ directory, key, issuer, resource,
       async upsert(id, payload, expiresIn) {
         return transaction(async tx => {
           const storedModel = model === 'Client' && !(await lookup(tx, 'Client', id)) ? 'PendingClient' : model;
-          return write(tx, storedModel, id, payload, expiry(storedModel, expiresIn));
+          return write(tx, storedModel, id, payload, expiry(storedModel, expiresIn), model === 'ReplayDetection');
         });
       },
       async insert(id, payload, expiresIn) {
@@ -226,6 +226,7 @@ export async function openDatabase({ directory, key, issuer, resource,
       }
       await sql(tx, 'CREATE INDEX IF NOT EXISTS oauth_pool ON oauth_records(consumed,model)');
     });
+    // Refuse to open an unsupported database format before serving traffic.
     await chmod(path, 0o600);
     const meta = adapter('BrokerMeta');
     let keyRecord = await meta.find('signing-key');

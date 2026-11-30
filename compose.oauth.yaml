@@ -4,6 +4,8 @@ services:
   beacon-mcp:
     environment:
       MCP_AUTH_MODE: oauth
+      # Bind data access and account authorization to the exact same instance.
+      BEACON_BASE_URL: ${BROKER_BEACON_ORIGIN:?Set BROKER_BEACON_ORIGIN}
       MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:?Set MCP_PUBLIC_URL}
       MCP_OAUTH_ISSUER: ${MCP_OAUTH_ISSUER:?Set MCP_OAUTH_ISSUER}
       MCP_OAUTH_INTROSPECTION_URL: ${MCP_OAUTH_INTROSPECTION_URL:?Set MCP_OAUTH_INTROSPECTION_URL}

@@ -172,3 +172,14 @@ test('offline recovery invalidates old authorizations and keeps dedicated sessio
     assert.ok(!JSON.stringify(report).includes('dedicated'));
   } finally { await a.close(); }
 });
+
+test('concurrent client JWT assertion replay writes cannot both succeed', async t => {
+  const opts = await fixture(t);
+  const a = await openDatabase(opts);
+  try {
+    const replay = a.adapter('ReplayDetection');
+    const attempts = await Promise.allSettled([replay.upsert('assertion', { iss: 'client' }, 60),
+      replay.upsert('assertion', { iss: 'client' }, 60)]);
+    assert.equal(attempts.filter(x => x.status === 'fulfilled').length, 1);
+  } finally { await a.close(); }
+});

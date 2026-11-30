@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, generateKeyPairSync, sign } from 'node:crypto';
 import { build, config } from './server.mjs';
 import { openDatabase } from './database.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -63,7 +63,7 @@ test('broker publishes path-issuer OAuth discovery and requires a trusted Host',
   })).status, 403);
 });
 
-test('DCR, PKCE, consent, refresh across database restart and revoked Beacon session through real provider', async t => {
+for (const mode of ['DCR', 'CIMD private_key_jwt']) test(mode + ': PKCE, consent, refresh across database restart and revoked Beacon session through real provider', async t => {
   let revoked = false, linked = 0;
   const beacon = {
     async user(token, bearer) {
@@ -78,19 +78,37 @@ test('DCR, PKCE, consent, refresh across database restart and revoked Beacon ses
   };
   const directory = await mkdtemp(join(tmpdir(), 'beacon-oauth-restart-'));
   const opts = { directory, key: randomBytes(32).toString('base64url'), issuer: cfg.issuer, resource: cfg.resource };
+  const isCimd = mode !== 'DCR';
+  const clientMetadata = 'https://client.example.org/client.json';
+  const keysUrl = 'https://client.example.org/jwks.json';
+  const redirectUri = 'https://client.example.org/callback';
+  const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const publicJwk = { ...pair.publicKey.export({ format: 'jwk' }), kid: 'test-key', use: 'sig', alg: 'RS256' };
+  const effective = isCimd ? { ...cfg, policy: { ...cfg.policy, mode: 'disabled', metadata: new Set([clientMetadata]), jwks: new Set([keysUrl]) } } : cfg;
+  const remote = async url => {
+    if (url === keysUrl) return Response.json({ keys: [publicJwk] });
+    assert.equal(url, clientMetadata);
+    // Mirrors the current ChatGPT CIMD shape, including an unsupported grant
+    // type that the provider must filter instead of advertising as available.
+    return Response.json({ client_id: clientMetadata, redirect_uris: [redirectUri],
+      token_endpoint_auth_method: 'private_key_jwt', token_endpoint_auth_methods_supported: ['none','private_key_jwt'],
+      token_endpoint_auth_signing_alg: 'RS256', jwks_uri: keysUrl, client_name: 'Offline CIMD',
+      grant_types: ['authorization_code','refresh_token','urn:ietf:params:oauth:grant-type:jwt-bearer'], response_types: ['code'] });
+  };
   let database = await openDatabase(opts);
-  let call = await setup(t, beacon, database);
+  let call = await setup(t, beacon, database, effective, remote);
   t.after(async () => { await call.close(); await database.close(); await rm(directory, { recursive: true, force: true }); });
   const metadata = (await call('/.well-known/oauth-authorization-server/mcp-auth')).json();
   const path = url => new URL(url).pathname + new URL(url).search;
-  const redirectUri = 'https://client.example.org/callback';
+  let client = clientMetadata;
+  if (!isCimd) {
   const registration = await call(path(metadata.registration_endpoint), {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ redirect_uris: [redirectUri], grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'], token_endpoint_auth_method: 'none', client_name: 'Offline test' }),
   });
   assert.equal(registration.status, 201, registration.text);
-  const client = registration.json().client_id;
+  client = registration.json().client_id;
   const unsafe = await call(path(metadata.registration_endpoint), {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ redirect_uris: [redirectUri], grant_types: ['authorization_code'],
@@ -98,6 +116,10 @@ test('DCR, PKCE, consent, refresh across database restart and revoked Beacon ses
       sector_identifier_uri: 'https://127.0.0.1/internal' }),
   });
   assert.ok(unsafe.status >= 400, 'remote registration metadata must be rejected');
+  } else {
+    assert.equal(metadata.client_id_metadata_document_supported, true);
+    assert.equal(metadata.registration_endpoint, undefined);
+  }
   const verifier = randomBytes(32).toString('base64url');
   const challenge = createHash('sha256').update(verifier).digest('base64url');
   const state = randomBytes(24).toString('base64url');
@@ -129,15 +151,24 @@ test('DCR, PKCE, consent, refresh across database restart and revoked Beacon ses
         Origin: 'https://evil.example.org', 'Content-Type': 'application/x-www-form-urlencoded',
       }, body: 'decision=allow' });
       assert.equal(crossOrigin.status, 403);
+      const isConsent = reply.text.includes('Authorize Beacon MCP');
       reply = await browser(next, { method: 'POST', headers: {
         Origin: cfg.beaconOrigin, 'Content-Type': 'application/x-www-form-urlencoded',
       }, body: 'decision=allow' });
+      if (isConsent) {
+        const duplicate = await browser(next, { method: 'POST', headers: {
+          Origin: cfg.beaconOrigin, 'Content-Type': 'application/x-www-form-urlencoded',
+        }, body: 'decision=allow' });
+        assert.ok(duplicate.status >= 400, duplicate.text);
+        assert.equal(linked, 1);
+      }
     }
     assert.ok([302,303].includes(reply.status), 'Unexpected OAuth response: ' + reply.status + ' ' + reply.text);
     next = new URL(reply.headers.location, next).href;
     if (next.startsWith(redirectUri)) {
       const result = new URL(next);
       assert.equal(result.searchParams.get('state'), state);
+      if (metadata.authorization_response_iss_parameter_supported) assert.equal(result.searchParams.get('iss'), cfg.issuer);
       assert.equal(result.searchParams.get('error'), null);
       code = result.searchParams.get('code');
       break;
@@ -150,9 +181,18 @@ test('DCR, PKCE, consent, refresh across database restart and revoked Beacon ses
       ...(basic ? { Authorization: 'Basic ' + Buffer.from(cfg.clientId + ':' + cfg.secret).toString('base64') } : {}) },
     body: new URLSearchParams(params).toString(),
   });
+  const credentials = () => {
+    if (!isCimd) return {};
+    const now = Math.floor(Date.now()/1000);
+    const encode = v => Buffer.from(JSON.stringify(v)).toString('base64url');
+    const input = encode({ alg: 'RS256', kid: 'test-key' }) + '.' + encode({ iss: client, sub: client,
+      aud: metadata.token_endpoint, iat: now, exp: now + 60, jti: randomBytes(24).toString('base64url') });
+    return { client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+      client_assertion: input + '.' + sign('RSA-SHA256', Buffer.from(input), pair.privateKey).toString('base64url') };
+  };
   const exchange = await form(metadata.token_endpoint, {
     grant_type: 'authorization_code', client_id: client, code, redirect_uri: redirectUri,
-    code_verifier: verifier, resource: cfg.resource,
+    code_verifier: verifier, resource: cfg.resource, ...credentials(),
   });
   assert.equal(exchange.status, 200, exchange.text);
   const tokens = exchange.json();
@@ -169,17 +209,17 @@ test('DCR, PKCE, consent, refresh across database restart and revoked Beacon ses
   await call.close();
   await database.close();
   database = await openDatabase(opts);
-  call = await setup(t, beacon, database);
+  call = await setup(t, beacon, database, effective, remote);
   assert.equal((await introspect(tokens.access_token)).json().active, true);
   const refresh = await form(metadata.token_endpoint, { grant_type: 'refresh_token',
-    client_id: client, refresh_token: tokens.refresh_token, resource: cfg.resource });
+    client_id: client, refresh_token: tokens.refresh_token, resource: cfg.resource, ...credentials() });
   assert.equal(refresh.status, 200, refresh.text);
   const rotated = refresh.json();
   assert.ok(rotated.access_token && rotated.refresh_token);
   revoked = true;
   assert.equal((await introspect(rotated.access_token)).json().active, false);
   const blocked = await form(metadata.token_endpoint, { grant_type: 'refresh_token',
-    client_id: client, refresh_token: rotated.refresh_token, resource: cfg.resource });
+    client_id: client, refresh_token: rotated.refresh_token, resource: cfg.resource, ...credentials() });
   assert.notEqual(blocked.status, 200);
 });
 
