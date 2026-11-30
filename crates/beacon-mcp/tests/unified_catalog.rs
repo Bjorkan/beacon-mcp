@@ -234,7 +234,10 @@ async fn compact_projection_and_next_calls_are_additive() {
     let compact = &compact["structuredContent"];
     assert_eq!(normal["status"], compact["status"]);
     assert_eq!(normal["sources"], compact["sources"]);
-    assert_eq!(normal["data"]["node.telemetry"], compact["data"]["node.telemetry"]);
+    assert_eq!(
+        normal["data"]["node.telemetry"],
+        compact["data"]["node.telemetry"]
+    );
     assert!(normal["data"]["node"].get("meshmapper").is_some());
     assert!(compact["data"]["node"].get("meshmapper").is_none());
     assert!(compact["data"]["node"].get("metadata").is_none());
@@ -246,7 +249,11 @@ async fn compact_projection_and_next_calls_are_additive() {
     assert_eq!(compact["data"]["node"]["neighbors"][0]["snr"], 0.0);
     assert_eq!(
         compact["data"]["compaction"]["omittedFields"],
-        json!(["node.meshmapper", "node.metadata", "node.neighbors[].publicKey"])
+        json!([
+            "node.meshmapper",
+            "node.metadata",
+            "node.neighbors[].publicKey"
+        ])
     );
     assert_eq!(normal["nextActions"], compact["nextActions"]);
     assert_eq!(

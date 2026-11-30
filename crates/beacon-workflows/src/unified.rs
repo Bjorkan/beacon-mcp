@@ -366,7 +366,10 @@ impl UnifiedTools {
                     "nodeTelemetry"
                 } else if tool == "beacon_observer_status"
                     && ObserverId::parse(id).is_some()
-                    && envelope.pointer("/data/observer/id").and_then(Value::as_str) == Some(id)
+                    && envelope
+                        .pointer("/data/observer/id")
+                        .and_then(Value::as_str)
+                        == Some(id)
                 {
                     "observerTelemetry"
                 } else {
