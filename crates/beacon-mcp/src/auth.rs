@@ -228,12 +228,13 @@ impl Auth {
         let issuer = required("MCP_OAUTH_ISSUER")?;
         let issuer_url = https_url(&issuer, "MCP_OAUTH_ISSUER")?;
         let personal = if personal_enabled {
-            if issuer_url.path() != "/mcp-auth"
-                || issuer_url.as_str() != issuer
-            {
+            if issuer_url.path() != "/mcp-auth" || issuer_url.as_str() != issuer {
                 return Err("personal access requires the Beacon broker issuer /mcp-auth".into());
             }
-            Some(https_url(&format!("{issuer}/delegated"), "delegated broker URL")?)
+            Some(https_url(
+                &format!("{issuer}/delegated"),
+                "delegated broker URL",
+            )?)
         } else {
             None
         };
@@ -631,7 +632,9 @@ async fn require_auth(State(auth): State<Arc<Auth>>, mut request: Request, next:
             // consumes it, never public REST or subscription code.
             if auth.personal.is_some() {
                 request.extensions_mut().insert(PersonalContext {
-                    auth: auth.clone(), token: token.to_owned(), scopes,
+                    auth: auth.clone(),
+                    token: token.to_owned(),
+                    scopes,
                 });
             }
             request.headers_mut().remove(AUTHORIZATION);
@@ -694,7 +697,11 @@ impl PersonalContext {
     pub(crate) fn from_request(
         context: &rmcp::service::RequestContext<rmcp::service::RoleServer>,
     ) -> Option<&Self> {
-        context.extensions.get::<axum::http::request::Parts>()?.extensions.get::<Self>()
+        context
+            .extensions
+            .get::<axum::http::request::Parts>()?
+            .extensions
+            .get::<Self>()
     }
 
     pub(crate) fn allows(&self, operation: &str) -> bool {
@@ -703,7 +710,9 @@ impl PersonalContext {
             "alerts" => ALERTS_SCOPE,
             _ => return false,
         };
-        self.scopes.split_ascii_whitespace().any(|value| value == scope)
+        self.scopes
+            .split_ascii_whitespace()
+            .any(|value| value == scope)
     }
 
     pub(crate) async fn read(&self, operation: &str) -> Result<Value, &'static str> {
@@ -712,12 +721,17 @@ impl PersonalContext {
         }
         let url = self.auth.personal.clone().ok_or("UNAVAILABLE")?;
         let _permit = self.auth.permits.try_acquire().map_err(|_| "UNAVAILABLE")?;
-        let response = self.auth.http.post(url)
+        let response = self
+            .auth
+            .http
+            .post(url)
             .basic_auth(&self.auth.client_id, Some(&self.auth.client_secret))
             .json(&json!({"operation": operation, "token": self.token}))
-            .send().await.map_err(|_| "UNAVAILABLE")?;
+            .send()
+            .await
+            .map_err(|_| "UNAVAILABLE")?;
         match response.status() {
-            StatusCode::OK => {},
+            StatusCode::OK => {}
             StatusCode::UNAUTHORIZED => return Err("INVALID_TOKEN"),
             StatusCode::FORBIDDEN => return Err("INSUFFICIENT_SCOPE"),
             StatusCode::NOT_FOUND => return Err("UNSUPPORTED"),
@@ -733,7 +747,11 @@ impl PersonalContext {
             body.extend_from_slice(&chunk);
         }
         let value: Value = serde_json::from_slice(&body).map_err(|_| "UNAVAILABLE")?;
-        value.get("data").filter(|data| data.is_object()).cloned().ok_or("UNAVAILABLE")
+        value
+            .get("data")
+            .filter(|data| data.is_object())
+            .cloned()
+            .ok_or("UNAVAILABLE")
     }
 }
 
@@ -1117,30 +1135,47 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let upstream_reads = reads.clone();
         let mock = tokio::spawn(async move {
-            axum::serve(listener, Router::new()
-                .route("/introspect", post(|body: String| async move {
-                    let mut claims = active();
-                    claims["iss"] = json!("https://auth.example.org/mcp-auth");
-                    claims["scope"] = if body.contains("token=atlas&") {
-                        json!("beacon:read beacon:atlas:read")
-                    } else if body.contains("token=alerts&") {
-                        json!("beacon:read beacon:alerts:read")
-                    } else { json!("beacon:read") };
-                    Json(claims)
-                }))
-                .route("/delegated", post(move |headers: HeaderMap, Json(body): Json<Value>| {
-                    let reads = upstream_reads.clone();
-                    async move {
-                        assert!(headers.get(AUTHORIZATION).is_some());
-                        assert_eq!(body.as_object().unwrap().len(), 2);
-                        reads.fetch_add(1, Ordering::SeqCst);
-                        match (body["token"].as_str(), body["operation"].as_str()) {
-                            (Some("atlas"), Some("atlas")) => Json(json!({"data":{"revision":7,"pins":[]}})),
-                            (Some("alerts"), Some("alerts")) => Json(json!({"data":{"targets":[]}})),
-                            _ => panic!("unexpected delegated operation"),
-                        }
-                    }
-                }))).await.unwrap();
+            axum::serve(
+                listener,
+                Router::new()
+                    .route(
+                        "/introspect",
+                        post(|body: String| async move {
+                            let mut claims = active();
+                            claims["iss"] = json!("https://auth.example.org/mcp-auth");
+                            claims["scope"] = if body.contains("token=atlas&") {
+                                json!("beacon:read beacon:atlas:read")
+                            } else if body.contains("token=alerts&") {
+                                json!("beacon:read beacon:alerts:read")
+                            } else {
+                                json!("beacon:read")
+                            };
+                            Json(claims)
+                        }),
+                    )
+                    .route(
+                        "/delegated",
+                        post(move |headers: HeaderMap, Json(body): Json<Value>| {
+                            let reads = upstream_reads.clone();
+                            async move {
+                                assert!(headers.get(AUTHORIZATION).is_some());
+                                assert_eq!(body.as_object().unwrap().len(), 2);
+                                reads.fetch_add(1, Ordering::SeqCst);
+                                match (body["token"].as_str(), body["operation"].as_str()) {
+                                    (Some("atlas"), Some("atlas")) => {
+                                        Json(json!({"data":{"revision":7,"pins":[]}}))
+                                    }
+                                    (Some("alerts"), Some("alerts")) => {
+                                        Json(json!({"data":{"targets":[]}}))
+                                    }
+                                    _ => panic!("unexpected delegated operation"),
+                                }
+                            }
+                        }),
+                    ),
+            )
+            .await
+            .unwrap();
         });
         let mut values = config();
         values.insert("MCP_OAUTH_ISSUER", "https://auth.example.org/mcp-auth");
@@ -1149,20 +1184,28 @@ mod tests {
         let settings = Arc::get_mut(&mut auth).unwrap();
         settings.introspection = format!("http://{addr}/introspect").parse().unwrap();
         settings.personal = Some(format!("http://{addr}/delegated").parse().unwrap());
-        assert_eq!(auth.metadata()["scopes_supported"], json!([SCOPE, ATLAS_SCOPE, ALERTS_SCOPE]));
+        assert_eq!(
+            auth.metadata()["scopes_supported"],
+            json!([SCOPE, ATLAS_SCOPE, ALERTS_SCOPE])
+        );
         let shutdown = tokio_util::sync::CancellationToken::new();
         let client = beacon_api::client::BeaconClient::new(
-            "http://127.0.0.1:9/".parse().unwrap(), Duration::from_secs(1), Duration::from_secs(1)
-        ).unwrap();
+            "http://127.0.0.1:9/".parse().unwrap(),
+            Duration::from_secs(1),
+            Duration::from_secs(1),
+        )
+        .unwrap();
         let app = crate::server::router_with_auth(shutdown.clone(), client, None, Some(auth));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let root = format!("http://{}/", listener.local_addr().unwrap());
         let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let http = reqwest::Client::new();
         let rpc = |token: &str, method: &str, params: Value| {
-            http.post(&root).header(HOST, "mcp.example.org")
+            http.post(&root)
+                .header(HOST, "mcp.example.org")
                 .header("Accept", "application/json, text/event-stream")
-                .header("MCP-Protocol-Version", "2024-11-05").bearer_auth(token)
+                .header("MCP-Protocol-Version", "2024-11-05")
+                .bearer_auth(token)
                 .json(&json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}))
         };
         for (token, tool, other) in [
@@ -1173,22 +1216,45 @@ mod tests {
             let response = rpc(token, "tools/list", json!({})).send().await.unwrap();
             assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
             let list: Value = response.json().await.unwrap();
-            let names: Vec<_> = list["result"]["tools"].as_array().unwrap().iter()
-                .filter_map(|tool| tool["name"].as_str()).collect();
-            assert_eq!(names.len(), if tool.is_empty() {14} else {15});
+            let names: Vec<_> = list["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect();
+            assert_eq!(names.len(), if tool.is_empty() { 14 } else { 15 });
             assert!(!names.contains(&other));
             if !tool.is_empty() {
                 assert!(names.contains(&tool));
                 let response: Value = rpc(token, "tools/call", json!({"name":tool,"arguments":{}}))
-                    .send().await.unwrap().json().await.unwrap();
+                    .send()
+                    .await
+                    .unwrap()
+                    .json()
+                    .await
+                    .unwrap();
                 assert_eq!(response["result"]["isError"], false, "{response}");
                 assert!(response["result"]["structuredContent"]["data"].is_object());
             }
             let denied: Value = rpc(token, "tools/call", json!({"name":other,"arguments":{}}))
-                .send().await.unwrap().json().await.unwrap();
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
             assert_eq!(denied["result"]["isError"], true, "{denied}");
-            let injection: Value = rpc(token, "tools/call", json!({"name":"beacon_atlas","arguments":{"userId":USER}}))
-                .send().await.unwrap().json().await.unwrap();
+            let injection: Value = rpc(
+                token,
+                "tools/call",
+                json!({"name":"beacon_atlas","arguments":{"userId":USER}}),
+            )
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
             assert_eq!(injection["result"]["isError"], true, "{injection}");
         }
         assert_eq!(reads.load(Ordering::SeqCst), 2);
