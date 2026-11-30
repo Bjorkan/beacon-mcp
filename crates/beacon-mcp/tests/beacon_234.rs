@@ -366,7 +366,7 @@ async fn packet_broker_origins_and_signed_foreign_claim_are_preserved() {
     .await;
     assert_eq!(
         packet["result"]["structuredContent"]["data"]["brokers"],
-        json!(["origin-a","origin-b"])
+        json!(["origin-a", "origin-b"])
     );
     let polling = tool_call(&h.client, &h.root, "beacon_polling", json!({"id":NODE})).await;
     let claim = &polling["result"]["structuredContent"]["data"]["node.poller"]["claim"];
