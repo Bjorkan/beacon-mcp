@@ -3734,5 +3734,82 @@
         }
       }
     }
+  },
+  "beacon_list_broker_sources": {
+    "name": "beacon_list_broker_sources",
+    "description": "List original MQTT broker names seen by observers over the last 30 days, including sources behind rebroadcasters. Local limit only; not a list of active connections or radio hops. Requires Beacon 2.3.4.",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 20
+        }
+      }
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "pagination": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "hasMore": {
+              "type": "boolean"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "nextCursor": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "pageCursor": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "required": [
+            "hasMore"
+          ]
+        }
+      },
+      "required": [
+        "items",
+        "pagination"
+      ]
+    }
   }
 }

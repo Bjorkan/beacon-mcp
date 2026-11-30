@@ -1,4 +1,4 @@
-//! Canonical operation registry for all 53 public REST reads.
+//! Canonical operation registry for all 54 public REST reads.
 //! Observable source of truth for keys, paths, cost, versions, pagination,
 //! time windows, examples and error recovery. `WsTicket` stays internal-only.
 
@@ -532,6 +532,18 @@ pub const REGISTRY: &[OperationMeta] = &[
         error_recovery: "same retry policy",
     },
     OperationMeta {
+        key: "broker.sources",
+        operation: Operation::BrokerSources,
+        method: "GET",
+        path: "brokers/sources",
+        cost: CostClass::Normal,
+        min_version: ">=2.3.4",
+        pagination: "bounded array of original broker names; truncated, no cursor",
+        time_window: "observer broker history (30 days)",
+        example_query: "{}",
+        error_recovery: "404 on older upstream; use broker.list only for connection status",
+    },
+    OperationMeta {
         key: "stats.clock_drift",
         operation: Operation::ClockDrift,
         method: "GET",
@@ -683,8 +695,8 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn registry_covers_53_public_reads_plus_internal_note() {
-        assert_eq!(REGISTRY.len(), 53);
+    fn registry_covers_54_public_reads_plus_internal_note() {
+        assert_eq!(REGISTRY.len(), 54);
         let mut keys = BTreeSet::new();
         let mut operations = BTreeSet::new();
         for entry in REGISTRY {

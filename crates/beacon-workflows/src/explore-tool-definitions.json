@@ -1,7 +1,7 @@
 {
   "beacon_explore": {
     "name": "beacon_explore",
-    "description": "Allowlisted expert gateway over all 53 public Beacon reads. Modes: list (bounded category discovery), describe (exact schemas plus runnable example), execute (validated call preserving raw upstream fields). Internal WS ticket never exposed.",
+    "description": "Allowlisted expert gateway over all 54 public Beacon reads. Modes: list (bounded category discovery), describe (exact schemas plus runnable example), execute (validated call preserving raw upstream fields). Internal WS ticket never exposed.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -184,7 +184,7 @@
     "title": "Explore",
     "_meta": {
       "category": "expert",
-      "intent": "Allowlisted expert gateway over all 53 public reads."
+      "intent": "Allowlisted expert gateway over all 54 public reads."
     }
   }
 }
