@@ -9,11 +9,13 @@ import { secret as readSecret } from './secrets.mjs';
 import express from 'express';
 import Provider, { errors } from 'oidc-provider';
 import { Beacon, Vault, browserSession, uuid } from './beacon.mjs';
+import { WRITE_SCOPES, writeRequest } from './personal-write.mjs';
 
 const PREFIX = '/mcp-auth';
 const SCOPE = 'beacon:read';
 const PERSONAL_SCOPES = Object.freeze({ atlas: 'beacon:atlas:read', alerts: 'beacon:alerts:read' });
-const personalScopes = cfg => cfg.personal ? Object.values(PERSONAL_SCOPES) : [];
+const personalScopes = cfg => cfg.personal ? [...Object.values(PERSONAL_SCOPES),
+  ...(cfg.personalWrite ? new Set(Object.values(WRITE_SCOPES)) : [])] : [];
 const resourceScopes = cfg => [SCOPE, ...personalScopes(cfg)];
 const hasScope = (value, scope) => typeof value === 'string' && value.split(' ').includes(scope);
 function required(env, key) {
@@ -51,8 +53,11 @@ export function config(env) {
   }
   const personal = env.MCP_OAUTH_PERSONAL_ENABLED ?? 'false';
   if (!['true','false'].includes(personal)) throw new Error('Invalid MCP_OAUTH_PERSONAL_ENABLED');
+  const personalWrite = env.MCP_OAUTH_PERSONAL_WRITE_ENABLED ?? 'false';
+  if (!['true','false'].includes(personalWrite) || (personalWrite === 'true' && personal !== 'true'))
+    throw new Error('Personal writes require explicit personal read opt-in');
   return { beaconOrigin, issuer, resource, clientId, secret, grantDays: Number(days),
-    personal: personal === 'true', policy,
+    personal: personal === 'true', personalWrite: personalWrite === 'true', policy,
     allowed: id => allowAll === 'true' || users.map(uuid).includes(id) };
 }
 const esc = value => String(value).replace(/[&<>"']/g, c =>
@@ -185,6 +190,8 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
     const personalConsent = [
       ...(requestedScopes.includes(PERSONAL_SCOPES.atlas) ? ['Read your personal Atlas pins and dashboard settings.'] : []),
       ...(requestedScopes.includes(PERSONAL_SCOPES.alerts) ? ['Read your personal alert rules and notification settings.'] : []),
+      ...(requestedScopes.includes('beacon:atlas:write') ? ['Change or remove your Atlas pins and dashboard settings, including rules removed by unpinning.'] : []),
+      ...(requestedScopes.includes('beacon:alerts:write') ? ['Create, change or delete alert rules and turn email or push notifications on or off.'] : []),
     ].map(label => '<p>' + esc(label) + '</p>').join('');
     const clientHost = cfg.policy.metadata.has(info.params.client_id)
       ? '<p>Client metadata host: ' + esc(new URL(info.params.client_id).hostname) + '</p>' : '';
@@ -223,7 +230,10 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
         (info.prompt.details.missingOIDCClaims ?? []).length) return res.sendStatus(403);
     const grant = new provider.Grant({ accountId: user, clientId: info.params.client_id });
     if (oidcScopes.length) grant.addOIDCScope(oidcScopes.join(' '));
-    if (requested[cfg.resource]?.includes(SCOPE)) grant.addResourceScope(cfg.resource, requested[cfg.resource]);
+    const scopes = requested[cfg.resource] ?? [];
+    if ((scopes.includes('beacon:atlas:write') && !scopes.includes(PERSONAL_SCOPES.atlas)) ||
+        (scopes.includes('beacon:alerts:write') && !scopes.includes(PERSONAL_SCOPES.alerts))) return res.sendStatus(403);
+    if (scopes.includes(SCOPE)) grant.addResourceScope(cfg.resource, scopes);
     else return res.sendStatus(403);
     consenting.add(info.uid);
     linkingUsers.add(user);
@@ -272,15 +282,20 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
     const supplied = Buffer.from(req.headers.authorization ?? '');
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return res.sendStatus(401);
     next();
-  }, express.json({ limit: '12kb', strict: true }), async (req, res) => {
+  }, express.json({ limit: cfg.personalWrite ? '280kb' : '12kb', strict: true }), async (req, res) => {
     const input = req.body;
-    if (!input || Array.isArray(input) || Object.keys(input).length !== 2 ||
+    if (!input || Array.isArray(input) ||
         !Object.hasOwn(input, 'operation') || !Object.hasOwn(input, 'token') ||
         typeof input.token !== 'string' || !/^[A-Za-z0-9._~+/-]{1,8192}={0,2}$/.test(input.token) ||
-        typeof input.operation !== 'string' || !Object.hasOwn(PERSONAL_SCOPES, input.operation)) {
-      return res.status(400).json({ error: 'invalid_request' });
-    }
-    const scope = PERSONAL_SCOPES[input.operation];
+        typeof input.operation !== 'string') return res.status(400).json({ error: 'invalid_request' });
+    const writing = Object.hasOwn(WRITE_SCOPES, input.operation);
+    if (writing && !cfg.personalWrite) return res.sendStatus(404);
+    if (!writing && !Object.hasOwn(PERSONAL_SCOPES, input.operation)) return res.status(400).json({ error: 'invalid_request' });
+    if (Object.keys(input).length !== (writing ? 3 : 2) ||
+        (writing && !Object.hasOwn(input,'arguments'))) return res.status(400).json({ error: 'invalid_request' });
+    if (writing && !writeRequest(input.operation, input.arguments)) return res.status(400).json({ error: 'invalid_request' });
+    const scope = writing ? WRITE_SCOPES[input.operation] : PERSONAL_SCOPES[input.operation];
+    const required = [SCOPE, scope, ...(writing ? [scope.replace(':write', ':read')] : [])];
     const authorized = async () => {
       const token = await provider.AccessToken.find(input.token);
       if (!token?.isValid || token.kind !== 'AccessToken' || token.isSenderConstrained() ||
@@ -291,7 +306,7 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
       const grant = await provider.Grant.find(token.grantId);
       if (!grant || grant.isExpired || grant.clientId !== token.clientId || grant.accountId !== token.accountId ||
           !(await provider.Client.find(token.clientId))) return undefined;
-      if (![SCOPE, scope].every(s => hasScope(token.scope, s) && hasScope(grant.getResourceScope(cfg.resource), s))) {
+      if (!required.every(s => hasScope(token.scope, s) && hasScope(grant.getResourceScope(cfg.resource), s))) {
         return { insufficient: true };
       }
       return { grantId: token.grantId, subject: token.accountId };
@@ -299,6 +314,18 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
     const auth = await authorized();
     if (!auth) return res.status(401).json({ error: 'invalid_token' });
     if (auth.insufficient) return res.status(403).json({ error: 'insufficient_scope' });
+    if (writing) {
+      // Revalidate immediately before dispatch. Revocation cannot recall
+      // a write already accepted upstream.
+      const sameAuthorization = async () => {
+        const current = await authorized();
+        return current && !current.insufficient && current.grantId === auth.grantId && current.subject === auth.subject;
+      };
+      const result = await vault.personalWrite(auth.grantId, auth.subject, input.operation, input.arguments, sameAuthorization);
+      if (!result) return res.status(401).json({ error: 'invalid_token' });
+      if (!(await sameAuthorization())) return res.status(503).json({ error: 'write_outcome_unknown' });
+      return res.status(result.status).json(result.status === 200 ? { data: result.data } : { error: result.error });
+    }
     const result = await vault.personalRead(auth.grantId, auth.subject, input.operation);
     if (!result) return res.status(401).json({ error: 'invalid_token' });
     const after = await authorized();

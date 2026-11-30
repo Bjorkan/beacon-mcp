@@ -31,6 +31,8 @@ use uuid::Uuid;
 const SCOPE: &str = "beacon:read";
 const ATLAS_SCOPE: &str = "beacon:atlas:read";
 const ALERTS_SCOPE: &str = "beacon:alerts:read";
+const ATLAS_WRITE_SCOPE: &str = "beacon:atlas:write";
+const ALERTS_WRITE_SCOPE: &str = "beacon:alerts:write";
 const MAX_PERSONAL_RESPONSE: usize = 1024 * 1024;
 const METADATA: &str = "/.well-known/oauth-protected-resource";
 const MAX_TOKEN: usize = 8192;
@@ -90,6 +92,7 @@ pub struct Auth {
     host: String,
     introspection: Url,
     personal: Option<Url>,
+    personal_write: bool,
     client_id: String,
     client_secret: String,
     allow_all: bool,
@@ -186,10 +189,16 @@ impl Auth {
             Err(std::env::VarError::NotPresent) => None,
             Err(_) => return Err("invalid MCP_OAUTH_PERSONAL_ENABLED".into()),
         };
+        let personal_write = match std::env::var("MCP_OAUTH_PERSONAL_WRITE_ENABLED") {
+            Ok(value) => Some(value),
+            Err(std::env::VarError::NotPresent) => None,
+            Err(_) => return Err("invalid MCP_OAUTH_PERSONAL_WRITE_ENABLED".into()),
+        };
         Self::parse(|name| match name {
             "MCP_AUTH_MODE" => mode.clone(),
             "MCP_OAUTH_SUBSCRIPTIONS_ENABLED" => subscriptions.clone(),
             "MCP_OAUTH_PERSONAL_ENABLED" => personal.clone(),
+            "MCP_OAUTH_PERSONAL_WRITE_ENABLED" => personal_write.clone(),
             "MCP_OAUTH_CLIENT_SECRET" => secret.clone(),
             _ => std::env::var(name).ok(),
         })
@@ -210,6 +219,11 @@ impl Auth {
             None | Some("false") => false,
             Some("true") => true,
             _ => return Err("MCP_OAUTH_PERSONAL_ENABLED must be true or false".into()),
+        };
+        let personal_write = match get("MCP_OAUTH_PERSONAL_WRITE_ENABLED").as_deref() {
+            None | Some("false") => false,
+            Some("true") if personal_enabled => true,
+            _ => return Err("personal writes require explicit personal access opt-in".into()),
         };
         let mut required = |name: &str| {
             get(name)
@@ -269,7 +283,9 @@ impl Auth {
             .timeout(Duration::from_secs(5))
             .build()
             .map_err(|_| "cannot initialize OAuth introspection client")?;
-        let requested_scope = if personal.is_some() {
+        let requested_scope = if personal_write {
+            format!("{SCOPE} {ATLAS_SCOPE} {ALERTS_SCOPE} {ATLAS_WRITE_SCOPE} {ALERTS_WRITE_SCOPE}")
+        } else if personal.is_some() {
             format!("{SCOPE} {ATLAS_SCOPE} {ALERTS_SCOPE}")
         } else {
             SCOPE.to_owned()
@@ -289,6 +305,7 @@ impl Auth {
             host,
             introspection,
             personal,
+            personal_write,
             client_id,
             client_secret,
             allow_all,
@@ -432,7 +449,9 @@ impl Auth {
         json!({
             "resource": self.resource,
             "authorization_servers": [self.issuer],
-            "scopes_supported": if self.personal.is_some() {
+            "scopes_supported": if self.personal_write {
+                vec![SCOPE, ATLAS_SCOPE, ALERTS_SCOPE, ATLAS_WRITE_SCOPE, ALERTS_WRITE_SCOPE]
+            } else if self.personal.is_some() {
                 vec![SCOPE, ATLAS_SCOPE, ALERTS_SCOPE]
             } else { vec![SCOPE] },
             "bearer_methods_supported": ["header"],
@@ -706,53 +725,65 @@ impl PersonalContext {
     }
 
     pub(crate) fn allows(&self, operation: &str) -> bool {
-        let scope = match operation {
-            "atlas" => ATLAS_SCOPE,
-            "alerts" => ALERTS_SCOPE,
-            _ => return false,
-        };
-        self.scopes
-            .split_ascii_whitespace()
-            .any(|value| value == scope)
+        let has = |scope| self.scopes.split_ascii_whitespace().any(|value| value == scope);
+        match operation {
+            "atlas" => has(ATLAS_SCOPE),
+            "alerts" => has(ALERTS_SCOPE),
+            "atlas_replace" => self.auth.personal_write && has(ATLAS_SCOPE) && has(ATLAS_WRITE_SCOPE),
+            "alert_upsert" | "alert_delete" | "alert_channels" => self.auth.personal_write && has(ALERTS_SCOPE) && has(ALERTS_WRITE_SCOPE),
+            _ => false,
+        }
     }
 
     pub(crate) async fn read(&self, operation: &str) -> Result<Value, &'static str> {
+        self.execute(operation, None).await
+    }
+
+    pub(crate) async fn execute(&self, operation: &str, arguments: Option<Value>) -> Result<Value, &'static str> {
+        let writing = arguments.is_some();
+        let unavailable = if writing { "WRITE_OUTCOME_UNKNOWN" } else { "UNAVAILABLE" };
         if !self.allows(operation) {
             return Err("INSUFFICIENT_SCOPE");
         }
         let url = self.auth.personal.clone().ok_or("UNAVAILABLE")?;
         let _permit = self.auth.permits.try_acquire().map_err(|_| "UNAVAILABLE")?;
+        let mut body = json!({"operation": operation, "token": self.token});
+        if let Some(arguments) = arguments { body["arguments"] = arguments; }
         let response = self
             .auth
             .http
             .post(url)
+            .timeout(Duration::from_secs(12))
             .basic_auth(&self.auth.client_id, Some(&self.auth.client_secret))
-            .json(&json!({"operation": operation, "token": self.token}))
+            .json(&body)
             .send()
             .await
-            .map_err(|_| "UNAVAILABLE")?;
+            .map_err(|_| unavailable)?;
         match response.status() {
             StatusCode::OK => {}
             StatusCode::UNAUTHORIZED => return Err("INVALID_TOKEN"),
             StatusCode::FORBIDDEN => return Err("INSUFFICIENT_SCOPE"),
             StatusCode::NOT_FOUND => return Err("UNSUPPORTED"),
-            _ => return Err("UNAVAILABLE"),
+            StatusCode::CONFLICT if writing => return Err("CONFLICT"),
+            StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY if writing => return Err("INVALID_ARGUMENT"),
+            StatusCode::TOO_MANY_REQUESTS if writing => return Err("RESOURCE_EXHAUSTED"),
+            _ => return Err(unavailable),
         }
         let mut stream = response.bytes_stream();
         let mut body = Vec::new();
         while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|_| "UNAVAILABLE")?;
+            let chunk = chunk.map_err(|_| unavailable)?;
             if body.len().saturating_add(chunk.len()) > MAX_PERSONAL_RESPONSE {
-                return Err("RESPONSE_TOO_LARGE");
+                return Err(if writing { unavailable } else { "RESPONSE_TOO_LARGE" });
             }
             body.extend_from_slice(&chunk);
         }
-        let value: Value = serde_json::from_slice(&body).map_err(|_| "UNAVAILABLE")?;
+        let value: Value = serde_json::from_slice(&body).map_err(|_| unavailable)?;
         value
             .get("data")
             .filter(|data| data.is_object())
             .cloned()
-            .ok_or("UNAVAILABLE")
+            .ok_or(unavailable)
     }
 }
 

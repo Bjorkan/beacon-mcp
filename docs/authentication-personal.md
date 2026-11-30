@@ -55,3 +55,17 @@ Broker tests exercise real DCR and signed CIMD issued scoped tokens with the dur
 reject wrong scopes, refresh/native tokens, missing gateway credentials,
 user-ID injection, arbitrary operations and revocation. Gateway wire tests verify discovery and invocation scope isolation on the actual MCP router with a simulated broker. Live Beacon and ChatGPT
 scope negotiation and interoperability require controlled deployment validation.
+
+## Write milestone (stacked implementation)
+
+Enable MCP_OAUTH_PERSONAL_WRITE_ENABLED=true on both components only after
+personal reads are enabled. Consent requires corresponding read and write scopes.
+Four new tools map to the fixed operations above. Atlas is a complete replacement
+with baseRevision; preserve unrelated pins and settings. Unpinning may remove
+associated alerts. The client must show the intended changes and ask for confirmation;
+confirm=true is an explicit input guard, not proof of human approval. Upstream
+is authoritative for availability, thresholds, revision and target ownership.
+The broker validates and dispatches once; no retries. A timeout/revocation after
+dispatch can mean a write already took effect; read current state before any
+further change. A successful response acknowledges upstream status, not a local
+cached copy. No device management or arbitrary forwarding.

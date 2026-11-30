@@ -405,6 +405,13 @@ const PERSONAL_TOOLS: [(&str, &str, &str); 2] = [
     ),
 ];
 
+fn personal_write_tools() -> Vec<(String, Tool)> {
+    let definitions: Value = serde_json::from_str(include_str!("personal-write-tools.json")).unwrap_or_default();
+    definitions.as_object().into_iter().flatten().filter_map(|(operation, value)| {
+        serde_json::from_value::<Tool>(value.clone()).ok().map(|tool| (operation.clone(), tool))
+    }).collect()
+}
+
 impl ServerHandler for BeaconServer {
     async fn initialize(
         &self,
@@ -493,6 +500,11 @@ impl ServerHandler for BeaconServer {
                     ordered.push(tool);
                 }
             }
+        }
+        if let Some(personal) = crate::auth::PersonalContext::from_request(&context) {
+            ordered.extend(personal_write_tools().into_iter().filter_map(|(operation, tool)| {
+                personal.allows(&operation).then_some(tool)
+            }));
         }
         Ok(ListToolsResult {
             tools: ordered,
@@ -957,6 +969,43 @@ impl ServerHandler for BeaconServer {
                             "This Beacon server does not expose the requested personal feature."
                         }
                         _ => "Personal Beacon data unavailable.",
+                    })];
+                    result
+                }
+            };
+            return Ok(result.into());
+        }
+        if let Some((operation, tool)) = personal_write_tools().into_iter().find(|(_, tool)| tool.name.as_ref() == request.name.as_ref()) {
+            let Some(personal) = crate::auth::PersonalContext::from_request(&context) else {
+                return Ok(crate::result::invalid_input(request.name.as_ref(), "Personal OAuth access is unavailable").into());
+            };
+            let args = request.arguments.clone().unwrap_or_default();
+            if let Err(reason) = validate_tool_input(&tool, &args) {
+                return Ok(crate::result::invalid_input(request.name.as_ref(), &reason).into());
+            }
+            let result = tokio::select! {
+                _ = context.ct.cancelled() => Err("WRITE_OUTCOME_UNKNOWN"),
+                result = personal.execute(&operation, Some(Value::Object(args))) => result,
+            };
+            let result = match result {
+                Ok(data) => {
+                    let mut result = rmcp::model::CallToolResult::structured(json!({
+                        "schemaVersion":"1.0","status":"Complete","subject":{"kind":"authenticatedAccount"},
+                        "query":{"operation":operation},"data":data,"evidence":[],
+                        "coverage":"Beacon accepted the requested mutation; re-read to verify current state.",
+                        "sources":[format!("me.{operation}")],"limitations":[],"warnings":[],
+                        "nextActions":["Re-read personal Atlas or Alerts to verify state."]
+                    }));
+                    result.content = vec![rmcp::model::ContentBlock::text("Beacon accepted the change. Re-read the current state.")];
+                    result
+                }
+                Err(code) => {
+                    let mut result = rmcp::model::CallToolResult::structured_error(json!({"error":{"code":code}}));
+                    result.content = vec![rmcp::model::ContentBlock::text(match code {
+                        "INSUFFICIENT_SCOPE" => "Missing write permission; reconnect and consent.",
+                        "CONFLICT" => "Conflict: re-read current Atlas or Alerts and confirm a revised change. Do not retry automatically.",
+                        "WRITE_OUTCOME_UNKNOWN" => "Write outcome unknown. Re-read current state before any further mutation; do not retry automatically.",
+                        _ => "Personal write rejected or unavailable.",
                     })];
                     result
                 }

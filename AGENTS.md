@@ -138,8 +138,7 @@ history uses bounded ranges and trusted readings by default. Account APIs remain
 OAuth personal-access opt-in permits two separately scoped account tools
 (`beacon_atlas`, `beacon_alerts`) via the trusted broker's fixed delegated
 read interface, with no account selector or native credential in Rust.
-All other account endpoints, telemetry requests, writes and admin routes
-remain excluded. OAuth never sends credentials to public Beacon GETs.
+Explicit personal write opt-in permits only the four Atlas/Alerts mutations via the broker with corresponding read/write scopes and no retries. All other account endpoints, telemetry requests, public writes and admin routes remain excluded. OAuth never sends credentials to public Beacon GETs.
 The frozen Swagger parity test checks supported query parameters.
 Beacon 2.3.4 adds `broker.sources` (original MQTT broker names from 30-day observer history, unpaged; local limit only). Packet `brokers` is MQTT provenance, not RF hops. Sensor channels are optional averages, no backfill; channel 1 board, 2+ added sensors. `sensor.<field>` or `sensors` with optional `sensorChannel` selects node telemetry; no missing-to-zero conversion. `foreign` provenance is independent of trust. Null server assignment or claim does not exclude external/claimless readings. Use actual claim slots.free (max default 8, ceiling 32). REST polled semantics unchanged; alerts use a distinct 36h threshold and remain out of scope. See docs/beacon-2.3.4-sync.md.
 Large server-side arrays without a cursor are truncated to the MCP limit
@@ -199,7 +198,7 @@ Do not buffer subscription SSE streams in public mode.
 
 Gateway `3.1.0` extends the AI-first major: exactly one server type, endpoint,
 binary and image; 14 public tools in fixed order; optional explicitly scoped
-personal reads are separate; all 54 public reads preserved;
+personal reads and writes are separate; all 54 public reads preserved;
 10 skills with tool-only fallback; no MCP Apps; no Tasks, Events,
 Sampling, Roots, webhooks, replay, local accounts, persistence or permanent legacy
 mode. Keep `Cargo.toml`, the Dockerfile OCI label, the upstream User-Agent

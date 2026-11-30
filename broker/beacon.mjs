@@ -109,6 +109,37 @@ export class Beacon {
       })) };
   }
 
+  async personalWrite(token, mutation) {
+    if (!token || !TOKEN.test(token)) return undefined;
+    // Defense in depth: no generic method/path even at the adapter boundary.
+    if (!(mutation.method === 'PUT' && ['/me/atlas','/me/alerts/rules','/me/alerts/channels'].includes(mutation.path)) &&
+        !(mutation.method === 'DELETE' && /^\/me\/alerts\/rules\/[a-f0-9-]{36}$/.test(mutation.path) &&
+          uuid(mutation.path.split('/').at(-1)))) throw new Error('Invalid personal operation');
+    if (this.#pending >= 32) return { status: 503, error: 'write_outcome_unknown' };
+    this.#pending++;
+    try {
+      const response = await this.fetcher(this.origin + '/api/v1' + mutation.path, {
+        method: mutation.method,
+        headers: { Accept: 'application/json', Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json', 'X-Beacon-CSRF': '1', Origin: this.origin },
+        body: mutation.body === undefined ? undefined : JSON.stringify(mutation.body),
+        redirect: 'error', signal: AbortSignal.timeout(5000),
+      });
+      // Never pass upstream error messages or private response bodies through
+      // a mutation result. Clients re-read to verify the committed state.
+      await response.body?.cancel();
+      if (response.status === 401) return undefined;
+      if ([200,204].includes(response.status)) return { status: 200, data: { applied: true } };
+      if (response.status === 409) return { status: 409, error: mutation.path === '/me/atlas' ? 'atlas_conflict' : 'not_on_atlas' };
+      if ([400,413,415,422].includes(response.status)) return { status: 422, error: 'invalid_input' };
+      if (response.status === 404) return { status: 404, error: 'not_found_or_disabled' };
+      if (response.status === 403) return { status: 403, error: 'forbidden' };
+      if (response.status === 429) return { status: 429, error: 'rate_limited' };
+      return { status: 503, error: 'write_outcome_unknown' };
+    } catch { return { status: 503, error: 'write_outcome_unknown' }; }
+    finally { this.#pending--; }
+  }
+
   async logout(token) {
     if (!token || !TOKEN.test(token)) return false;
     return (await this.#request('/auth/logout', { bearer: token, body: {}, logout: true })) === true;

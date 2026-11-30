@@ -1,3 +1,4 @@
+import { writeRequest } from './personal-write.mjs';
 // Beacon credentials are stored only as encrypted database records. Expiration
 // disables authorization immediately; the credential remains in a bounded
 // cleanup queue until its own upstream session has been ended.
@@ -58,6 +59,19 @@ export class DurableVault {
         current.subject !== subject || current.expires <= this.now() ||
         !(await this.grants.find(grantId))) return undefined;
     return { data };
+  }
+  async personalWrite(grantId, subject, operation, args, authorized) {
+    const mutation = writeRequest(operation, args);
+    if (!mutation || !(await this.valid(grantId, subject))) return undefined;
+    const record = await this.records.find(grantId);
+    if (!record || record.revoked || record.expires <= this.now() || record.subject !== subject ||
+        !(await authorized())) return undefined;
+    const current = await this.records.find(grantId);
+    if (!current || current.revoked || current.token !== record.token ||
+        current.subject !== subject || current.expires <= this.now()) return undefined;
+    const result = await this.beacon.personalWrite(record.token, mutation);
+    if (!result) { await this.remove(grantId); return undefined; }
+    return result;
   }
   async cleanup() {
     if (this.#cleaning) return;
