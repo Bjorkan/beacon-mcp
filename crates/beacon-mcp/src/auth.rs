@@ -771,7 +771,11 @@ impl PersonalContext {
             .auth
             .http
             .post(url)
-            .timeout(Duration::from_secs(if operation == "atlas_replace" { 20 } else { 12 }))
+            .timeout(Duration::from_secs(if operation == "atlas_replace" {
+                20
+            } else {
+                12
+            }))
             .basic_auth(&self.auth.client_id, Some(&self.auth.client_secret))
             .json(&body)
             .send()
