@@ -105,8 +105,13 @@ BROKER_DCR_MODE=disabled
 
 The metadata and JWKS URLs must be explicitly trusted HTTPS destinations.
 Do not allowlist untrusted or internally hosted URLs. Use network egress
-controls as defense in depth. CIMD supports none/private_key_jwt, subject to
-actual client interoperability testing. For DCR set `BROKER_DCR_MODE=restricted`
+controls as defense in depth. CIMD uses the exact draft-03 implementation in pinned oidc-provider 9.15.1.
+It supports none/private_key_jwt; when a client advertises private_key_jwt,
+the provider prefers it even if the singular method is none. Shared-secret
+methods in CIMD metadata are rejected. Metadata identifiers must have a
+non-root path and cannot identify the authorization or resource server.
+Consent displays the metadata hostname. Real client interoperability remains
+subject to testing. For DCR set `BROKER_DCR_MODE=restricted`
 and allowlist exact client callback URLs; for operator-controlled registration
 use `protected` and set `BROKER_DCR_INITIAL_ACCESS_TOKEN` to a random secret.
 A client must be able to send that token; ordinary automatic ChatGPT DCR may
@@ -210,3 +215,12 @@ rotation is not implemented: for a suspected compromised key, revoke all
 broker-issued Beacon sessions, retire the old directory and backups securely,
 and initialize a fresh private directory and newly generated key. Changing the
 key against an existing database fails closed.
+
+## Authenticated subscriptions (Phase 2)
+
+The broker contract is unchanged. The gateway may explicitly opt in via
+`MCP_OAUTH_SUBSCRIPTIONS_ENABLED=true` together with enabled Beacon subscriptions.
+Every open POST SSE response is subject to bounded, periodically revalidated
+authorization and is closed on revocation, identity change or broker failure.
+See [Phase 2](../docs/authentication-phase-2.md). Public mode and broker storage
+are unchanged; personal Atlas and alerts are not exposed.

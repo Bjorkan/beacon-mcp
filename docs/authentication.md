@@ -1,4 +1,4 @@
-# Optional OAuth authentication — Phase 1
+# Optional OAuth authentication — Phases 1 and 2
 
 Public behavior is unchanged by default (`MCP_AUTH_MODE=none`). The 14 tools and
 54 public upstream GET operations are unchanged. No account data or writes are exposed.
@@ -35,9 +35,10 @@ Terminate TLS at the proxy, preserve the public Host, restrict direct access to
 the container and redact Authorization in all logs. The gateway rejects foreign
 Origin values (server-side clients without Origin are supported). Liveness and protected resource metadata are public; restrict readiness at the proxy.
 In OAuth mode `/readyz` verifies the introspection endpoint using an invalid token; do not expose additional proxy
-bypasses. OAuth mode currently disables the shared live subscription bridge and
-rejects authenticated standalone GET streams, avoiding streams surviving revocation.
-Public mode retains existing subscription behavior. Normal MCP POST tools remain.
+bypasses. OAuth mode disables the shared live subscription bridge by default. Phase 2
+adds explicit opt-in authenticated POST subscriptions; standalone GET streams
+remain rejected. Public mode and normal MCP POST tools remain unchanged.
+See [Phase 2](authentication-phase-2.md) for lease and verification semantics.
 
 ## External broker contract and experimental companion
 

@@ -1369,7 +1369,14 @@ pub fn router_with_auth(
     live: Option<Arc<Live>>,
     auth: Option<Arc<crate::auth::Auth>>,
 ) -> Router {
-    let live = if auth.is_some() { None } else { live };
+    let live = if auth
+        .as_ref()
+        .is_none_or(|auth| auth.subscriptions_enabled())
+    {
+        live
+    } else {
+        None
+    };
     let mcp: StreamableHttpService<BeaconServer, LocalSessionManager> = StreamableHttpService::new(
         move || {
             Ok(BeaconServer {
