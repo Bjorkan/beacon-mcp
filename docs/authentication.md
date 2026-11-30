@@ -5,10 +5,10 @@ Public behavior is unchanged by default (`MCP_AUTH_MODE=none`). The 14 tools and
 
 ## Deployment and prerequisites
 
-The gateway is an OAuth resource server, not an authorization server. **This PR
-does not implement or ship the Beacon-backed authorization broker.** A separate
-trusted OAuth server must be deployed and integrated with Beacon accounts before
-end-to-end Beacon sign-in works. Do not deploy in OAuth mode expecting Beacon
+The gateway is an OAuth resource server, not an authorization server. An experimental Beacon-backed companion is included in [broker](../broker/README.md).
+A separate trusted OAuth server must be deployed and integrated with Beacon
+accounts before end-to-end Beacon sign-in works. The companion is not yet
+production-verified. Do not deploy in OAuth mode expecting Beacon
 v2.3.0 alone to be a compatible issuer. Native Beacon app/session tokens are not
 MCP access tokens; never paste them into an MCP client.
 
@@ -39,7 +39,7 @@ bypasses. OAuth mode currently disables the shared live subscription bridge and
 rejects authenticated standalone GET streams, avoiding streams surviving revocation.
 Public mode retains existing subscription behavior. Normal MCP POST tools remain.
 
-## External broker contract (implementation pending)
+## External broker contract and experimental companion
 
 Use a maintained OAuth authorization server with authorization code + PKCE S256,
 RFC 8414 metadata, MCP-compatible client registration (CIMD and/or DCR), consent,
@@ -52,10 +52,12 @@ Beacon accounts and expired/revoked linked Beacon sessions.
 
 A successful introspection response must include active=true, iss, sub (the
 stable Beacon user UUID for the configured Beacon instance), aud (string or
-array), scope (space-separated), and exp (Unix seconds), optionally nbf.
+array), scope (space-separated), token_type (Bearer), and exp (Unix seconds), optionally nbf.
 Inactive responses may contain only active=false. The gateway verifies all
 required claims on every request without caching. Requests are bounded by a
-five-second timeout, 32 concurrent introspections and a 16 KiB response limit;
+five-second timeout, 32 concurrent introspections and a 16 KiB response limit; fixed-window limits
+are 600 attempts/minute globally and 120 authenticated requests/minute per user
+per replica (429 on exhaustion); the audience must be the sole MCP resource;
 redirects are forbidden. Missing/invalid tokens receive 401 with RFC 9728
 resource metadata; missing scope or disallowed UUID receives 403; introspection
 errors receive 503. No bearer credentials are forwarded to public Beacon data

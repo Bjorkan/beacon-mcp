@@ -1,0 +1,133 @@
+import { createHash, randomBytes } from 'node:crypto';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TOKEN = /^[A-Za-z0-9._~+/-]{1,2048}={0,2}$/;
+export function uuid(value) {
+  return typeof value === 'string' && UUID.test(value) ? value.toLowerCase() : undefined;
+}
+
+export function browserSession(cookie) {
+  const values = (cookie ?? '').split(';').map(x => x.trim())
+    .filter(x => x.startsWith('beacon_session='))
+    .map(x => x.slice('beacon_session='.length));
+  return values.length === 1 && TOKEN.test(values[0]) ? values[0] : undefined;
+}
+
+export class Beacon {
+  #pending = 0;
+  constructor(origin, fetcher = fetch) {
+    this.origin = origin;
+    this.fetcher = fetcher;
+  }
+
+  async #request(path, { session, bearer, body } = {}) {
+    if (this.#pending >= 32) throw new Error('Beacon unavailable');
+    this.#pending++;
+    try {
+      const headers = { Accept: 'application/json' };
+      if (session) headers.Cookie = 'beacon_session=' + session;
+      if (bearer) headers.Authorization = 'Bearer ' + bearer;
+      if (body) {
+        headers['Content-Type'] = 'application/json';
+        headers['X-Beacon-CSRF'] = '1';
+        headers.Origin = this.origin;
+      }
+      const response = await this.fetcher(this.origin + '/api/v1' + path, {
+        method: body ? 'POST' : 'GET', headers,
+        body: body ? JSON.stringify(body) : undefined,
+        redirect: 'error', signal: AbortSignal.timeout(5000),
+      });
+      if (response.status === 401) {
+        await response.body?.cancel();
+        return undefined;
+      }
+      if (!response.ok || !response.body) {
+        await response.body?.cancel();
+        throw new Error('Beacon unavailable');
+      }
+      const reader = response.body.getReader();
+      const chunks = [];
+      let size = 0;
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          size += value.length;
+          if (size > 16384) throw new Error('Beacon response too large');
+          chunks.push(value);
+        }
+      } finally {
+        await reader.cancel().catch(() => {});
+      }
+      return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    } catch {
+      // Never include upstream response bodies, URLs or credentials in errors.
+      throw new Error('Beacon unavailable');
+    } finally {
+      this.#pending--;
+    }
+  }
+
+  async user(session, bearer = false) {
+    if (!session || !TOKEN.test(session)) return undefined;
+    const value = await this.#request('/me', bearer ? { bearer: session } : { session });
+    return uuid(value?.user?.id);
+  }
+
+  async link(session, expected) {
+    if (!session || !TOKEN.test(session) || !uuid(expected)) return undefined;
+    const verifier = randomBytes(32).toString('base64url');
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const state = randomBytes(24).toString('base64url');
+    const code = await this.#request('/auth/app/code', {
+      session, body: { codeChallenge: challenge, state, deviceLabel: 'Beacon MCP' },
+    });
+    if (!code || code.redirectUri !== 'meshcorebeacon://auth' || !TOKEN.test(code.code ?? '')) {
+      return undefined;
+    }
+    const result = await this.#request('/auth/app/token', {
+      body: { code: code.code, codeVerifier: verifier, deviceLabel: 'Beacon MCP' },
+    });
+    if (uuid(result?.user?.id) !== expected || !TOKEN.test(result?.token ?? '') ||
+        !Number.isSafeInteger(result?.expiresAt) || result.expiresAt <= Date.now()) {
+      return undefined;
+    }
+    return { subject: expected, token: result.token, expires: result.expiresAt };
+  }
+}
+
+// Single-replica, bounded, ephemeral grant vault. A restart invalidates all
+// grants. Never persist or expose these broader Beacon session credentials.
+export class Vault {
+  #grants = new Map();
+  constructor(beacon, limit = 512, ttl = 86400000) {
+    this.beacon = beacon;
+    this.limit = limit;
+    this.ttl = ttl;
+  }
+  #prune() {
+    const now = Date.now();
+    for (const [id, grant] of this.#grants) {
+      if (grant.expires <= now) this.#grants.delete(id);
+    }
+  }
+  available() {
+    this.#prune();
+    return this.#grants.size < this.limit;
+  }
+  put(id, link) {
+    if (!this.available() || this.#grants.has(id)) throw new Error('Grant capacity reached');
+    this.#grants.set(id, { ...link, expires: Math.min(link.expires, Date.now() + this.ttl) });
+  }
+  async valid(id, subject) {
+    this.#prune();
+    const grant = this.#grants.get(id);
+    if (!grant || grant.subject !== subject) return false;
+    const actual = await this.beacon.user(grant.token, true);
+    if (actual !== subject) {
+      this.#grants.delete(id);
+      return false;
+    }
+    return this.#grants.get(id) === grant && grant.expires > Date.now();
+  }
+}

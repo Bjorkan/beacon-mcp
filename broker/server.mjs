@@ -1,0 +1,192 @@
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import express from 'express';
+import Provider, { errors } from 'oidc-provider';
+import { Beacon, Vault, browserSession, uuid } from './beacon.mjs';
+
+const PREFIX = '/mcp-auth';
+const SCOPE = 'beacon:read';
+function required(env, key) {
+  const value = env[key];
+  if (!value || value.length > 2048) throw new Error('Missing or invalid ' + key);
+  return value;
+}
+function origin(value) {
+  const url = new URL(value);
+  if (url.protocol !== 'https:' || url.username || url.password || url.search ||
+      url.hash || url.pathname !== '/') throw new Error('Expected HTTPS origin');
+  return url.origin;
+}
+export function config(env) {
+  const beaconOrigin = origin(required(env, 'BROKER_BEACON_ORIGIN'));
+  const resource = origin(required(env, 'MCP_PUBLIC_URL'));
+  const clientId = required(env, 'MCP_OAUTH_CLIENT_ID');
+  const secret = required(env, 'MCP_OAUTH_CLIENT_SECRET');
+  if (secret.length < 32 || !/^[A-Za-z0-9._~-]+$/.test(secret) ||
+      !/^[A-Za-z0-9._~-]+$/.test(clientId)) throw new Error('Use a random URL-safe introspection secret and client ID');
+  const allowAll = env.MCP_AUTH_ALLOW_ALL_USERS ?? 'false';
+  const users = (env.MCP_AUTH_ALLOWED_USERS ?? '').split(',').map(s => s.trim()).filter(Boolean);
+  if (!['true','false'].includes(allowAll) || users.some(s => !uuid(s)) ||
+      (allowAll === 'true') === (users.length > 0)) throw new Error('Choose an explicit UUID allowlist or allow-all');
+  return { beaconOrigin, issuer: beaconOrigin + PREFIX, resource, clientId, secret,
+    allowed: id => allowAll === 'true' || users.map(uuid).includes(id) };
+}
+const esc = value => String(value).replace(/[&<>"']/g, c =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+export function build(cfg, beacon = new Beacon(cfg.beaconOrigin)) {
+  const vault = new Vault(beacon);
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const key = privateKey.export({ format: 'jwk' });
+  const provider = new Provider(cfg.issuer, {
+    jwks: { keys: [{ ...key, use: 'sig', alg: 'RS256', kid: randomBytes(16).toString('hex') }] },
+    cookies: { keys: [randomBytes(32).toString('base64url')], names: {
+      session: '_beacon_mcp_session', interaction: '_beacon_mcp_interaction',
+      resume: '_beacon_mcp_resume',
+    }},
+    clients: [{
+      client_id: cfg.clientId, client_secret: cfg.secret,
+      token_endpoint_auth_method: 'client_secret_basic',
+      grant_types: [], response_types: [], redirect_uris: [],
+    }],
+    clientAuthMethods: ['none', 'client_secret_basic', 'client_secret_post'],
+    responseTypes: ['code'],
+    subjectTypes: ['public'],
+    pkce: { required: () => true },
+    ttl: { AccessToken: 900, RefreshToken: 86400, Grant: 86400,
+      Session: 900, Interaction: 600, AuthorizationCode: 60 },
+    expiresWithSession: () => false,
+    issueRefreshToken: (_ctx, client) => client.grantTypeAllowed('refresh_token'),
+    rotateRefreshToken: () => true,
+    // Always collect fresh consent for a new authorization request. Do not
+    // silently reuse a previous user's grant after a browser account switch.
+    loadExistingGrant: async ctx => {
+      const id = ctx.oidc.result?.consent?.grantId;
+      return id ? ctx.oidc.provider.Grant.find(id) : undefined;
+    },
+    findAccount: async (_ctx, sub, token) => {
+      if (!uuid(sub) || !cfg.allowed(sub)) return undefined;
+      if (token && !(await vault.valid(token.grantId, sub))) return undefined;
+      return { accountId: sub, async claims() { return { sub }; } };
+    },
+    interactions: { url: (_ctx, interaction) => PREFIX + '/interaction/' + interaction.uid },
+    features: {
+      devInteractions: { enabled: false },
+      registration: { enabled: true },
+      registrationManagement: { enabled: false },
+      userinfo: { enabled: false },
+      revocation: { enabled: true },
+      introspection: { enabled: true, allowedPolicy: async (_ctx, client, token) =>
+        client.clientId === cfg.clientId && token.kind === 'AccessToken' &&
+        cfg.allowed(token.accountId) && await vault.valid(token.grantId, token.accountId) },
+      resourceIndicators: {
+        enabled: true, defaultResource: () => cfg.resource, useGrantedResource: () => true,
+        getResourceServerInfo: (_ctx, resource, client) => {
+          if (resource !== cfg.resource || client.clientId === cfg.clientId) throw new errors.InvalidTarget();
+          return { scope: SCOPE, audience: cfg.resource, accessTokenTTL: 900, accessTokenFormat: 'opaque' };
+        },
+      },
+    },
+    discovery: { scopes_supported: [SCOPE, 'offline_access', 'openid'] },
+  });
+  // Only the loopback-bound broker / trusted TLS reverse proxy may reach this
+  // service. The entry point replaces forwarded host/protocol headers.
+  provider.proxy = true;
+  const app = express();
+  app.disable('x-powered-by');
+  const router = express.Router();
+  const security = (_req, res, next) => {
+    res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+      'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY' });
+    next();
+  };
+  const page = (res, title, body, status = 200) =>
+    res.status(status).type('html').send('<!doctype html><meta charset="utf-8"><title>' +
+      esc(title) + '</title><h1>' + esc(title) + '</h1>' + body);
+  async function details(req, res) {
+    const info = await provider.interactionDetails(req, res);
+    if (info.uid !== req.params.uid || !['login','consent'].includes(info.prompt.name)) {
+      throw new Error('Invalid interaction');
+    }
+    return info;
+  }
+  const interaction = '/interaction/:uid';
+  router.get(interaction, security, async (req, res) => {
+    const info = await details(req, res);
+    const user = await beacon.user(browserSession(req.headers.cookie));
+    if (!user) return page(res, 'Sign in to Beacon',
+      '<p><a target="_blank" rel="noopener noreferrer" href="' + esc(cfg.beaconOrigin) +
+      '">Open Beacon and sign in</a>, then return here and reload this page.</p>' +
+      '<p>No Beacon password is collected by this service.</p>');
+    if (!cfg.allowed(user)) return page(res, 'Access denied', '<p>This Beacon account is not permitted.</p>', 403);
+    if (info.prompt.name === 'consent' && info.session?.accountId !== user) {
+      return page(res, 'Account changed', '<p>Restart the connection with the intended Beacon account.</p>', 403);
+    }
+    const consent = info.prompt.name === 'consent';
+    return page(res, consent ? 'Authorize Beacon MCP' : 'Continue with Beacon',
+      '<p>Account: ' + esc(user) + '</p><p>Client: ' + esc(info.params.client_id) +
+      '</p><p>' + (consent ? 'Allow this client to use read-only public network tools for up to 24 hours. You can revoke the dedicated Beacon MCP session in Beacon.' :
+      'Use your currently signed-in Beacon account.') + '</p>' +
+      '<form method="post"><button name="decision" value="allow">Continue</button> ' +
+      '<button name="decision" value="deny">Cancel</button></form>');
+  });
+  router.post(interaction, security, express.urlencoded({ extended: false, limit: '2kb' }), async (req, res) => {
+    // All browser actions require the exact Beacon origin plus the provider's
+    // signed interaction cookie and matching URL UID. No cross-origin writes.
+    if (req.headers.origin !== cfg.beaconOrigin ||
+        (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')) {
+      return res.sendStatus(403);
+    }
+    const info = await details(req, res);
+    if (req.body?.decision === 'deny') return provider.interactionFinished(req, res,
+      { error: 'access_denied', error_description: 'User declined' }, { mergeWithLastSubmission: false });
+    if (req.body?.decision !== 'allow') return res.sendStatus(400);
+    const session = browserSession(req.headers.cookie);
+    const user = await beacon.user(session);
+    if (!user || !cfg.allowed(user)) return res.sendStatus(403);
+    if (info.prompt.name === 'login') return provider.interactionFinished(req, res,
+      { login: { accountId: user, remember: false } }, { mergeWithLastSubmission: false });
+    if (info.session?.accountId !== user || !vault.available()) return res.sendStatus(403);
+    const requested = info.prompt.details.missingResourceScopes ?? {};
+    if (Object.keys(requested).some(resource => resource !== cfg.resource) ||
+        Object.values(requested).flat().some(scope => scope !== SCOPE)) return res.sendStatus(403);
+    const oidcScopes = info.prompt.details.missingOIDCScope ?? [];
+    if (oidcScopes.some(scope => !['openid','offline_access'].includes(scope)) ||
+        (info.prompt.details.missingOIDCClaims ?? []).length) return res.sendStatus(403);
+    const grant = new provider.Grant({ accountId: user, clientId: info.params.client_id });
+    if (oidcScopes.length) grant.addOIDCScope(oidcScopes.join(' '));
+    if (requested[cfg.resource]?.includes(SCOPE)) grant.addResourceScope(cfg.resource, SCOPE);
+    else return res.sendStatus(403);
+    const linked = await beacon.link(session, user);
+    if (!linked) return res.sendStatus(403);
+    const grantId = await grant.save();
+    vault.put(grantId, linked);
+    return provider.interactionFinished(req, res, { consent: { grantId } }, { mergeWithLastSubmission: true });
+  });
+  router.use(provider.callback());
+  app.use(PREFIX, router);
+  app.use((_err, _req, res, _next) => {
+    if (!res.headersSent) res.status(503).type('text').send('Authorization unavailable; restart the connection.');
+    else res.end();
+  });
+  return createServer((req, res) => {
+    if (req.headers.host !== new URL(cfg.beaconOrigin).host) {
+      res.writeHead(403).end(); return;
+    }
+    delete req.headers['x-forwarded-host'];
+    delete req.headers['x-forwarded-port'];
+    req.headers['x-forwarded-proto'] = 'https';
+    // RFC 8414 path issuer discovery is rooted before the issuer path.
+    // Normalize before Express derives originalUrl and mountPath.
+    if (req.url === '/.well-known/oauth-authorization-server' + PREFIX) {
+      req.url = PREFIX + '/.well-known/oauth-authorization-server';
+    }
+    app(req, res);
+  });
+}
+
+if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
+  const cfg = config(process.env);
+  build(cfg).listen(3001, '127.0.0.1', () => console.log('Beacon OAuth broker listening on loopback:3001'));
+}
