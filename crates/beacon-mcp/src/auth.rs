@@ -76,7 +76,9 @@ fn https_url(value: &str, name: &str) -> Result<Url, String> {
         || url.query().is_some()
         || url.fragment().is_some()
     {
-        return Err(format!("{name} must be an HTTPS URL without credentials, query or fragment"));
+        return Err(format!(
+            "{name} must be an HTTPS URL without credentials, query or fragment"
+        ));
     }
     Ok(url)
 }
@@ -129,7 +131,10 @@ impl Auth {
             })
             .collect::<Result<HashSet<_>, _>>()?;
         if allow_all == !allowed.is_empty() {
-            return Err("OAuth mode requires either an explicit user allowlist or allow-all, not both".into());
+            return Err(
+                "OAuth mode requires either an explicit user allowlist or allow-all, not both"
+                    .into(),
+            );
         }
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -191,7 +196,10 @@ impl Auth {
     }
 
     async fn verify(&self, token: &str) -> Result<Uuid, Denial> {
-        let _permit = self.permits.try_acquire().map_err(|_| Denial::Unavailable)?;
+        let _permit = self
+            .permits
+            .try_acquire()
+            .map_err(|_| Denial::Unavailable)?;
         // RFC 6749 client_secret_basic encodes each credential before Basic auth.
         let encode = |value: &str| {
             url::form_urlencoded::byte_serialize(value.as_bytes()).collect::<String>()
@@ -271,23 +279,23 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
     Some(token)
 }
 
-async fn require_auth(
-    State(auth): State<Arc<Auth>>,
-    mut request: Request,
-    next: Next,
-) -> Response {
+async fn require_auth(State(auth): State<Arc<Auth>>, mut request: Request, next: Next) -> Response {
     // Do not trust forwarded headers; the TLS proxy must preserve the public Host.
     let mut hosts = request.headers().get_all(HOST).iter();
     let host = hosts.next().and_then(|value| value.to_str().ok());
     let authority = request.uri().authority().map(|value| value.as_str());
     if hosts.next().is_some()
-        || !host.or(authority).is_some_and(|h| h.eq_ignore_ascii_case(&auth.host))
+        || !host
+            .or(authority)
+            .is_some_and(|h| h.eq_ignore_ascii_case(&auth.host))
         || authority.is_some_and(|h| !h.eq_ignore_ascii_case(&auth.host))
     {
         return auth.response(StatusCode::FORBIDDEN, None);
     }
     let mut origins = request.headers().get_all(ORIGIN).iter();
-    if origins.next().is_some_and(|origin| origin.as_bytes() != auth.resource.as_bytes())
+    if origins
+        .next()
+        .is_some_and(|origin| origin.as_bytes() != auth.resource.as_bytes())
         || origins.next().is_some()
     {
         return auth.response(StatusCode::FORBIDDEN, None);
@@ -335,7 +343,7 @@ pub fn protect(router: Router, auth: Arc<Auth>) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{routing::post, Router};
+    use axum::{Router, routing::post};
     use std::collections::HashMap;
 
     const USER: &str = "123e4567-e89b-42d3-a456-426614174000";
@@ -345,7 +353,10 @@ mod tests {
             ("MCP_AUTH_MODE", "oauth"),
             ("MCP_PUBLIC_URL", "https://mcp.example.org"),
             ("MCP_OAUTH_ISSUER", "https://auth.example.org"),
-            ("MCP_OAUTH_INTROSPECTION_URL", "https://auth.example.org/introspect"),
+            (
+                "MCP_OAUTH_INTROSPECTION_URL",
+                "https://auth.example.org/introspect",
+            ),
             ("MCP_OAUTH_CLIENT_ID", "gateway"),
             ("MCP_OAUTH_CLIENT_SECRET", "test-secret"),
             ("MCP_AUTH_ALLOWED_USERS", USER),
@@ -365,7 +376,10 @@ mod tests {
         assert!(parse(&values).is_err());
         values.insert("MCP_AUTH_ALLOW_ALL_USERS", "true");
         assert!(parse(&values).unwrap().is_some());
-        values.insert("MCP_OAUTH_INTROSPECTION_URL", "http://auth.example.org/introspect");
+        values.insert(
+            "MCP_OAUTH_INTROSPECTION_URL",
+            "http://auth.example.org/introspect",
+        );
         assert!(parse(&values).is_err());
     }
 
@@ -393,7 +407,11 @@ mod tests {
             ("exp", json!(now), Denial::Invalid),
             ("nbf", json!(now + 60), Denial::Invalid),
             ("scope", json!("beacon:read-other"), Denial::Scope),
-            ("sub", json!("123e4567-e89b-42d3-a456-426614174001"), Denial::Forbidden),
+            (
+                "sub",
+                json!("123e4567-e89b-42d3-a456-426614174001"),
+                Denial::Forbidden,
+            ),
         ] {
             let mut claims = active();
             claims[key] = value;
@@ -406,16 +424,22 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let upstream = listener.local_addr().unwrap();
         let mock = tokio::spawn(async move {
-            axum::serve(listener, Router::new().route("/", post(
-                |headers: HeaderMap, body: String| async move {
-                    assert!(headers.get(AUTHORIZATION).is_some());
-                    if body.contains("token=valid&") {
-                        Json(active()).into_response()
-                    } else {
-                        Json(json!({"active": false})).into_response()
-                    }
-                }
-            ))).await.unwrap();
+            axum::serve(
+                listener,
+                Router::new().route(
+                    "/",
+                    post(|headers: HeaderMap, body: String| async move {
+                        assert!(headers.get(AUTHORIZATION).is_some());
+                        if body.contains("token=valid&") {
+                            Json(active()).into_response()
+                        } else {
+                            Json(json!({"active": false})).into_response()
+                        }
+                    }),
+                ),
+            )
+            .await
+            .unwrap();
         });
         let mut auth = parse(&config()).unwrap().unwrap();
         Arc::get_mut(&mut auth).unwrap().introspection =
@@ -426,23 +450,72 @@ mod tests {
                 StatusCode::OK
             }),
             auth,
-        ).route("/healthz", get(|| async { StatusCode::OK }));
+        )
+        .route("/healthz", get(|| async { StatusCode::OK }));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let root = format!("http://{}", listener.local_addr().unwrap());
         let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let http = reqwest::Client::new();
         for path in ["/healthz", METADATA] {
-            assert_eq!(http.get(format!("{root}{path}")).send().await.unwrap().status(), 200);
+            assert_eq!(
+                http.get(format!("{root}{path}"))
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                200
+            );
         }
-        let request = || http.post(format!("{root}/")).header(HOST, "mcp.example.org");
+        let request = || {
+            http.post(format!("{root}/"))
+                .header(HOST, "mcp.example.org")
+        };
         let missing = request().send().await.unwrap();
         assert_eq!(missing.status(), 401);
-        assert!(missing.headers()[WWW_AUTHENTICATE].to_str().unwrap().contains(METADATA));
-        assert_eq!(request().bearer_auth("invalid").send().await.unwrap().status(), 401);
-        assert_eq!(request().bearer_auth("valid").send().await.unwrap().status(), 200);
-        assert_eq!(request().bearer_auth("valid").header(ORIGIN, "https://evil.example").send().await.unwrap().status(), 403);
+        assert!(
+            missing.headers()[WWW_AUTHENTICATE]
+                .to_str()
+                .unwrap()
+                .contains(METADATA)
+        );
+        assert_eq!(
+            request()
+                .bearer_auth("invalid")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            401
+        );
+        assert_eq!(
+            request()
+                .bearer_auth("valid")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            200
+        );
+        assert_eq!(
+            request()
+                .bearer_auth("valid")
+                .header(ORIGIN, "https://evil.example")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            403
+        );
         mock.abort();
-        assert_eq!(request().bearer_auth("valid").send().await.unwrap().status(), 503);
+        assert_eq!(
+            request()
+                .bearer_auth("valid")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            503
+        );
         task.abort();
     }
 }
