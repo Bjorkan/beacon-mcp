@@ -33,8 +33,8 @@ the trusted issuer; if Beacon registration is open this may be effectively publi
 
 Terminate TLS at the proxy, preserve the public Host, restrict direct access to
 the container and redact Authorization in all logs. The gateway rejects foreign
-Origin values (server-side clients without Origin are supported). Health endpoints
-and protected resource metadata are public; do not expose additional proxy
+Origin values (server-side clients without Origin are supported). Liveness and protected resource metadata are public; restrict readiness at the proxy.
+In OAuth mode `/readyz` verifies the introspection endpoint using an invalid token; do not expose additional proxy
 bypasses. OAuth mode currently disables the shared live subscription bridge and
 rejects authenticated standalone GET streams, avoiding streams surviving revocation.
 Public mode retains existing subscription behavior. Normal MCP POST tools remain.

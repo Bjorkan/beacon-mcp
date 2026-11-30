@@ -5,6 +5,7 @@ import { memoryAdapter } from './store.mjs';
 import { openDatabase } from './database.mjs';
 import { DurableVault } from './durable-vault.mjs';
 import { clientPolicy, validRegistration, validCimd, metadataFetcher } from './client-policy.mjs';
+import { secret as readSecret } from './secrets.mjs';
 import express from 'express';
 import Provider, { errors } from 'oidc-provider';
 import { Beacon, Vault, browserSession, uuid } from './beacon.mjs';
@@ -26,8 +27,8 @@ export function config(env) {
   const beaconOrigin = origin(required(env, 'BROKER_BEACON_ORIGIN'));
   const resource = origin(required(env, 'MCP_PUBLIC_URL'));
   const clientId = required(env, 'MCP_OAUTH_CLIENT_ID');
-  const secret = required(env, 'MCP_OAUTH_CLIENT_SECRET');
-  if (secret.length < 32 || !/^[A-Za-z0-9._~-]+$/.test(secret) ||
+  const secret = readSecret(env, 'MCP_OAUTH_CLIENT_SECRET') ?? '';
+  if (secret.length < 32 || secret.length > 2048 || !/^[A-Za-z0-9._~-]+$/.test(secret) ||
       !/^[A-Za-z0-9._~-]+$/.test(clientId)) throw new Error('Use a random URL-safe introspection secret and client ID');
   const allowAll = env.MCP_AUTH_ALLOW_ALL_USERS ?? 'false';
   const users = (env.MCP_AUTH_ALLOWED_USERS ?? '').split(',').map(s => s.trim()).filter(Boolean);
@@ -63,7 +64,8 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
       token_endpoint_auth_method: 'client_secret_basic',
       grant_types: [], response_types: [], redirect_uris: [],
     }],
-    clientAuthMethods: ['none', 'client_secret_basic', 'client_secret_post', 'private_key_jwt'],
+    clientAuthMethods: ['none', 'client_secret_basic', 'client_secret_post',
+      ...(cfg.policy.metadata.size ? ['private_key_jwt'] : [])],
     responseTypes: ['code'],
     subjectTypes: ['public'],
     pkce: { required: () => true },
@@ -277,7 +279,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // No fallback to RAM if the mounted directory or encryption key is invalid.
   process.umask(0o077);
   const database = await openDatabase({ directory: required(process.env, 'BROKER_DATA_DIR'),
-    key: required(process.env, 'BROKER_STORAGE_KEY'), issuer: cfg.issuer, resource: cfg.resource });
+    key: readSecret(process.env, 'BROKER_STORAGE_KEY'), issuer: cfg.issuer, resource: cfg.resource });
   const server = build(cfg, new Beacon(cfg.beaconOrigin), database);
   server.listen(3001, bind, () => console.log('Beacon OAuth broker listening on port 3001'));
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal, () => {

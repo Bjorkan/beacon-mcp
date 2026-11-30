@@ -1389,12 +1389,20 @@ pub fn router_with_auth(
     );
     let router = Router::new().fallback_service(mcp);
     let router = match auth {
-        Some(auth) => crate::auth::protect(router, auth),
-        None => router,
+        Some(auth) => {
+            let ready = auth.clone();
+            crate::auth::protect(router, auth).route(
+                "/readyz",
+                get(move || {
+                    let ready = ready.clone();
+                    async move { ready.ready().await }
+                }),
+            )
+        }
+        None => router.route("/readyz", get(health)),
     };
     router
         .route("/healthz", get(health))
-        .route("/readyz", get(health))
         .layer(middleware::from_fn(crate::request_logging::summarize))
 }
 

@@ -162,3 +162,43 @@ Preserve the Beacon host and original request path. Apply per-client rate
 limits and ensure proxy error/debug logs do not contain sensitive URLs or
 headers. The MCP reverse proxy must separately preserve the MCP public Host
 and forward Authorization. Configure HTTPS at both public origins.
+
+## Operational checks, secrets and recovery
+
+The broker's local `/mcp-auth/readyz` checks encrypted database access,
+a write transaction, logical storage budget and minimum free disk space.
+The Rust `/healthz` stays liveness-only; in OAuth mode `/readyz` probes the
+configured authenticated introspection endpoint using a known invalid token.
+Do not publish either readiness endpoint without network access controls.
+Neither probe establishes that a particular Beacon account can sign in.
+
+Use either each secret environment value or its `_FILE` alternative, never
+both. Mount files read-only into the appropriate containers as Docker Secrets
+or private bind mounts, for example `MCP_OAUTH_CLIENT_SECRET_FILE`,
+`BROKER_STORAGE_KEY_FILE` and `BROKER_DCR_INITIAL_ACCESS_TOKEN_FILE`. Ensure
+UID 1000 can read them and do not expose them in Compose output or logs.
+
+For offline maintenance stop the broker, then use the same Compose files and
+configuration with a one-shot container (no port mapping):
+
+```sh
+docker compose -f compose.yaml -f compose.oauth.yaml stop beacon-oauth-broker
+docker compose -f compose.yaml -f compose.oauth.yaml run --rm --no-deps beacon-oauth-broker node /app/admin.mjs status
+```
+
+Status reports only record counts, encrypted bytes and free disk space. After
+restoring an older backup, keep the broker and MCP ingress offline and run:
+
+```sh
+docker compose -f compose.yaml -f compose.oauth.yaml run --rm --no-deps beacon-oauth-broker node /app/admin.mjs invalidate-authorizations --confirm
+```
+
+This invalidates clients, OAuth tokens, interactions and sessions in the restored
+copy before serving traffic, preserving the broker's own encrypted Beacon
+credentials only for cleanup. Users must reconnect/re-register. Revoke any
+orphaned upstream sessions not represented in the backup directly in Beacon.
+Do not restore an old snapshot into a live broker. Transparent storage-key
+rotation is not implemented: for a suspected compromised key, revoke all
+broker-issued Beacon sessions, retire the old directory and backups securely,
+and initialize a fresh private directory and newly generated key. Changing the
+key against an existing database fails closed.

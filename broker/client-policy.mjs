@@ -1,3 +1,5 @@
+import { secret } from './secrets.mjs';
+
 // Outbound OAuth requests are allowed only to exact, operator-configured
 // HTTPS URLs. Never infer network destinations from registered clients.
 function urls(value, { httpsOnly = true } = {}) {
@@ -19,7 +21,7 @@ export function clientPolicy(env) {
   const jwks = urls(env.BROKER_CIMD_JWKS_URLS);
   const mode = env.BROKER_DCR_MODE ?? 'disabled';
   if (!['disabled','restricted','protected'].includes(mode)) throw new Error('Invalid BROKER_DCR_MODE');
-  const initialToken = env.BROKER_DCR_INITIAL_ACCESS_TOKEN;
+  const initialToken = secret(env, 'BROKER_DCR_INITIAL_ACCESS_TOKEN');
   if (mode === 'protected' && (!initialToken || !/^[A-Za-z0-9._~-]{32,256}$/.test(initialToken))) {
     throw new Error('Protected DCR requires a random initial access token');
   }

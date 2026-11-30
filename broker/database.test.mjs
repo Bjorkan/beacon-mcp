@@ -151,3 +151,24 @@ test('unverified DCR registrations have isolated capacity and expire without dis
     await clients.upsert('another', { client_id: 'another' });
   } finally { await db.close(); }
 });
+
+test('offline recovery invalidates old authorizations and keeps dedicated sessions for cleanup', async t => {
+  const opts = await fixture(t);
+  const a = await openDatabase(opts);
+  try {
+    await a.adapter('Grant').upsert('g', { accountId: user }, 300);
+    await a.adapter('AccessToken').upsert('token', { grantId: 'g' }, 300);
+    await a.adapter('Client').upsert('client', { client_id: 'client' });
+    await a.promoteClient('client');
+    await new DurableVault({}, a).put('g', { subject: user, token: 'dedicated', expires: Date.now() + 300000 });
+    await a.invalidateAuthorizations();
+    assert.equal(await a.adapter('Grant').find('g'), undefined);
+    assert.equal(await a.adapter('AccessToken').find('token'), undefined);
+    assert.equal(await a.adapter('Client').find('client'), undefined);
+    assert.equal((await a.adapter('BeaconGrant').find('g')).revoked, true);
+    assert.ok(await a.ready());
+    const report = await a.status();
+    assert.ok(report.diskAvailableBytes > 0);
+    assert.ok(!JSON.stringify(report).includes('dedicated'));
+  } finally { await a.close(); }
+});

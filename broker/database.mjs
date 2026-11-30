@@ -1,6 +1,6 @@
 import { createClient } from '@libsql/client';
 import { createCipheriv, createDecipheriv, createHmac, generateKeyPairSync, hkdfSync, randomBytes } from 'node:crypto';
-import { mkdir, chmod, open, lstat } from 'node:fs/promises';
+import { mkdir, chmod, open, lstat, statfs } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve, join, isAbsolute } from 'node:path';
@@ -236,6 +236,25 @@ export async function openDatabase({ directory, key, issuer, resource,
       await meta.insert('signing-key', keyRecord);
     }
     return { adapter, cookieKey, jwk: keyRecord.jwk,
+      async status() { return enqueue(async () => {
+        const groups = (await sql(db, 'SELECT model,consumed,count(*) AS records,coalesce(sum(bytes),0) AS bytes FROM oauth_records GROUP BY model,consumed')).rows;
+        const disk = await statfs(directory);
+        return { records: groups.map(row => ({ model: row.model, consumed: !!row.consumed,
+          records: Number(row.records), bytes: Number(row.bytes) })),
+          diskAvailableBytes: disk.bavail * disk.bsize };
+      }); },
+      async invalidateAuthorizations() { return transaction(async tx => {
+        // Offline disaster recovery: never make OAuth tokens from an older
+        // backup live again. Preserve encrypted upstream tokens for cleanup.
+        for (const row of (await sql(tx, "SELECT * FROM oauth_records WHERE model='BeaconGrant'")).rows) {
+          const record = unseal('BeaconGrant', row);
+          const payload = { ...record, revoked: true };
+          const encrypted = seal('BeaconGrant', row.id, payload, null);
+          await sql(tx, 'UPDATE oauth_records SET payload=?,bytes=? WHERE model=? AND id=?',
+            [encrypted, Buffer.byteLength(encrypted), 'BeaconGrant', row.id]);
+        }
+        await sql(tx, "DELETE FROM oauth_records WHERE model NOT IN ('BeaconGrant','BrokerMeta')");
+      }); },
       async promoteClient(id) { return transaction(async tx => {
         const existing = await lookup(tx, 'Client', id);
         if (existing) return; // Do not renew a client's registration on every request.
@@ -245,10 +264,13 @@ export async function openDatabase({ directory, key, issuer, resource,
         await sql(tx, 'DELETE FROM oauth_records WHERE model=? AND id=?', ['PendingClient', pending.id]);
         await write(tx, 'Client', id, payload, expiry('Client'), true);
       }); },
-      async ready() { return enqueue(async () => {
-        const row = await lookup(db, 'BrokerMeta', 'signing-key');
+      async ready() { return transaction(async tx => {
+        const row = await lookup(tx, 'BrokerMeta', 'signing-key');
         if (!row || !unseal('BrokerMeta', row).jwk) throw new Error('OAuth storage unavailable');
-        const totals = (await sql(db, 'SELECT consumed,coalesce(sum(bytes),0) AS n FROM oauth_records GROUP BY consumed')).rows;
+        await sql(tx, 'DELETE FROM oauth_records WHERE expires IS NOT NULL AND expires<=?', [now()]);
+        const disk = await statfs(directory);
+        if (disk.bavail * disk.bsize < 16 * 1024 * 1024) throw new Error('OAuth storage disk space low');
+        const totals = (await sql(tx, 'SELECT consumed,coalesce(sum(bytes),0) AS n FROM oauth_records GROUP BY consumed')).rows;
         if (totals.some(row => Number(row.n) >= (Number(row.consumed) ? replayBytes : maxBytes))) throw new Error('OAuth storage capacity reached');
         return true;
       }); },

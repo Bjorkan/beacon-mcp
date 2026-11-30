@@ -16,6 +16,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
+    io::Read,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -132,7 +133,36 @@ fn https_url(value: &str, name: &str) -> Result<Url, String> {
 
 impl Auth {
     pub fn from_env() -> Result<Option<Arc<Self>>, String> {
-        Self::parse(|name| std::env::var(name).ok())
+        // A non-UTF8 mode is an invalid configuration, not an absent opt-in.
+        let mode = match std::env::var("MCP_AUTH_MODE") {
+            Ok(value) => Some(value),
+            Err(std::env::VarError::NotPresent) => None,
+            Err(_) => return Err("invalid MCP_AUTH_MODE".into()),
+        };
+        let secret = if mode.as_deref() == Some("oauth") {
+            let env_secret = std::env::var("MCP_OAUTH_CLIENT_SECRET").ok();
+            let file = std::env::var_os("MCP_OAUTH_CLIENT_SECRET_FILE")
+                .filter(|value| !value.is_empty());
+            if let Some(path) = file {
+                if env_secret.as_ref().is_some_and(|value| !value.is_empty()) {
+                    return Err("set only one MCP OAuth client secret source".into());
+                }
+                let mut value = String::new();
+                std::fs::File::open(path)
+                    .and_then(|file| file.take(2051).read_to_string(&mut value))
+                    .map_err(|_| "cannot read MCP OAuth client secret file")?;
+                Some(value.trim_end_matches(['\r', '\n']).to_owned())
+            } else {
+                env_secret
+            }
+        } else {
+            None
+        };
+        Self::parse(|name| match name {
+            "MCP_AUTH_MODE" => mode.clone(),
+            "MCP_OAUTH_CLIENT_SECRET" => secret.clone(),
+            _ => std::env::var(name).ok(),
+        })
     }
 
     fn parse(mut get: impl FnMut(&str) -> Option<String>) -> Result<Option<Arc<Self>>, String> {
@@ -251,7 +281,7 @@ impl Auth {
         Ok(user)
     }
 
-    async fn verify(&self, token: &str) -> Result<Uuid, Denial> {
+    async fn introspect(&self, token: &str) -> Result<Claims, Denial> {
         let _permit = self
             .permits
             .try_acquire()
@@ -286,8 +316,22 @@ impl Auth {
             }
             body.extend_from_slice(&chunk);
         }
-        let claims = serde_json::from_slice::<Claims>(&body).map_err(|_| Denial::Unavailable)?;
+        serde_json::from_slice::<Claims>(&body).map_err(|_| Denial::Unavailable)
+    }
+
+    async fn verify(&self, token: &str) -> Result<Uuid, Denial> {
+        let claims = self.introspect(token).await?;
         self.check(claims, chrono::Utc::now().timestamp())
+    }
+
+    pub async fn ready(&self) -> StatusCode {
+        // A synthetic invalid token checks the configured introspection URL,
+        // credentials and response contract without creating a Beacon session.
+        // This is not a real-user /me check or a liveness probe.
+        match self.introspect("beacon-mcp-readiness-probe-invalid").await {
+            Ok(claims) if !claims.active => StatusCode::OK,
+            _ => StatusCode::SERVICE_UNAVAILABLE,
+        }
     }
 
     fn admit(&self, user: Option<Uuid>) -> bool {
@@ -625,6 +669,8 @@ mod tests {
             403
         );
         mock.abort();
+        assert_eq!(http.get(format!("{root}/readyz")).send().await.unwrap().status(), 503);
+        assert_eq!(http.get(format!("{root}/healthz")).send().await.unwrap().status(), 200);
         assert_eq!(
             request()
                 .bearer_auth("valid")
