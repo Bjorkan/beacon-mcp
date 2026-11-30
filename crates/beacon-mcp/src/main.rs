@@ -96,10 +96,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         config.beacon_timeout,
         config.stats_timeout,
     )?;
-    if auth.is_some() && config.subscriptions.enabled {
+    let subscriptions_allowed = auth.as_ref().is_none_or(|auth| auth.subscriptions_enabled());
+    if !subscriptions_allowed && config.subscriptions.enabled {
         tracing::info!("Live subscriptions disabled in OAuth mode");
     }
-    let live = (config.subscriptions.enabled && auth.is_none()).then(|| {
+    let live = (config.subscriptions.enabled && subscriptions_allowed).then(|| {
         Live::configured(
             config.subscriptions.max_streams,
             config.subscriptions.debounce,

@@ -210,3 +210,12 @@ rotation is not implemented: for a suspected compromised key, revoke all
 broker-issued Beacon sessions, retire the old directory and backups securely,
 and initialize a fresh private directory and newly generated key. Changing the
 key against an existing database fails closed.
+
+## Authenticated subscriptions (Phase 2)
+
+The broker contract is unchanged. The gateway may explicitly opt in via
+`MCP_OAUTH_SUBSCRIPTIONS_ENABLED=true` together with enabled Beacon subscriptions.
+Every open POST SSE response is subject to bounded, periodically revalidated
+authorization and is closed on revocation, identity change or broker failure.
+See [Phase 2](../docs/authentication-phase-2.md). Public mode and broker storage
+are unchanged; personal Atlas and alerts are not exposed.

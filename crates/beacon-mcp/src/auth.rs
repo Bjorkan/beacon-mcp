@@ -2,10 +2,11 @@
 //! linking belong to a separately deployed authorization server.
 use axum::{
     Json, Router,
+    body::{Body, BodyDataStream},
     extract::{Request, State},
     http::{
         HeaderMap, HeaderValue, Method, StatusCode,
-        header::{AUTHORIZATION, CACHE_CONTROL, HOST, ORIGIN, WWW_AUTHENTICATE},
+        header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, HOST, ORIGIN, WWW_AUTHENTICATE},
     },
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -31,6 +32,12 @@ const MAX_RESPONSE: usize = 16 * 1024;
 const MAX_USERS: usize = 4096;
 const GLOBAL_PER_MINUTE: u32 = 600;
 const USER_PER_MINUTE: u32 = 120;
+// Separate, deliberately small authenticated stream budget. Renewals share
+// ordinary introspection rate/concurrency limits; never spawn a per-user task.
+const MAX_AUTH_STREAMS: usize = 16;
+const MAX_USER_STREAMS: usize = 2;
+const STREAM_RECHECK: Duration = Duration::from_secs(30);
+const STREAM_LIFETIME: Duration = Duration::from_secs(300);
 
 struct RateWindow {
     since: Instant,
@@ -83,6 +90,10 @@ pub struct Auth {
     http: reqwest::Client,
     permits: Semaphore,
     rates: Mutex<RateWindow>,
+    subscriptions: bool,
+    streams: Mutex<HashMap<Uuid, usize>>,
+    stream_recheck: Duration,
+    stream_lifetime: Duration,
     challenge: HeaderValue,
     invalid: HeaderValue,
     insufficient: HeaderValue,
@@ -158,8 +169,14 @@ impl Auth {
         } else {
             None
         };
+        let subscriptions = match std::env::var("MCP_OAUTH_SUBSCRIPTIONS_ENABLED") {
+            Ok(value) => Some(value),
+            Err(std::env::VarError::NotPresent) => None,
+            Err(_) => return Err("invalid MCP_OAUTH_SUBSCRIPTIONS_ENABLED".into()),
+        };
         Self::parse(|name| match name {
             "MCP_AUTH_MODE" => mode.clone(),
+            "MCP_OAUTH_SUBSCRIPTIONS_ENABLED" => subscriptions.clone(),
             "MCP_OAUTH_CLIENT_SECRET" => secret.clone(),
             _ => std::env::var(name).ok(),
         })
@@ -171,6 +188,11 @@ impl Auth {
             Some("oauth") => {}
             _ => return Err("MCP_AUTH_MODE must be none or oauth".into()),
         }
+        let subscriptions = match get("MCP_OAUTH_SUBSCRIPTIONS_ENABLED").as_deref() {
+            None | Some("false") => false,
+            Some("true") => true,
+            _ => return Err("MCP_OAUTH_SUBSCRIPTIONS_ENABLED must be true or false".into()),
+        };
         let mut required = |name: &str| {
             get(name)
                 .filter(|value| !value.is_empty() && value.len() <= 2048)
@@ -239,6 +261,10 @@ impl Auth {
             http,
             permits: Semaphore::new(32),
             rates: Mutex::new(RateWindow::new()),
+            subscriptions,
+            streams: Mutex::new(HashMap::new()),
+            stream_recheck: STREAM_RECHECK,
+            stream_lifetime: STREAM_LIFETIME,
             challenge: missing,
             invalid,
             insufficient,
@@ -319,9 +345,29 @@ impl Auth {
         serde_json::from_slice::<Claims>(&body).map_err(|_| Denial::Unavailable)
     }
 
-    async fn verify(&self, token: &str) -> Result<Uuid, Denial> {
+    async fn verify(&self, token: &str) -> Result<(Uuid, i64), Denial> {
         let claims = self.introspect(token).await?;
-        self.check(claims, chrono::Utc::now().timestamp())
+        let expires = claims.exp.ok_or(Denial::Invalid)?;
+        let user = self.check(claims, chrono::Utc::now().timestamp())?;
+        Ok((user, expires))
+    }
+
+    pub fn subscriptions_enabled(&self) -> bool {
+        self.subscriptions
+    }
+
+    fn reserve_stream(self: &Arc<Self>, user: Uuid) -> Option<StreamPermit> {
+        let mut streams = self.streams.lock().ok()?;
+        if streams.values().sum::<usize>() >= MAX_AUTH_STREAMS
+            || streams.get(&user).copied().unwrap_or_default() >= MAX_USER_STREAMS
+        {
+            return None;
+        }
+        *streams.entry(user).or_default() += 1;
+        Some(StreamPermit {
+            auth: self.clone(),
+            user,
+        })
     }
 
     pub async fn ready(&self) -> StatusCode {
@@ -366,6 +412,105 @@ impl Auth {
                 .insert(WWW_AUTHENTICATE, challenge.clone());
         }
         response
+    }
+}
+
+// The permit lives with the HTTP response body, not the SDK handler or a
+// detached renewal task. Dropping the body frees the slot and token.
+struct StreamPermit {
+    auth: Arc<Auth>,
+    user: Uuid,
+}
+
+impl Drop for StreamPermit {
+    fn drop(&mut self) {
+        if let Ok(mut streams) = self.auth.streams.lock()
+            && let Some(count) = streams.get_mut(&self.user)
+        {
+            *count -= 1;
+            if *count == 0 {
+                streams.remove(&self.user);
+            }
+        }
+    }
+}
+
+struct StreamLease {
+    permit: StreamPermit,
+    token: String,
+    body: BodyDataStream,
+    expires: i64,
+    deadline: tokio::time::Instant,
+    recheck: tokio::time::Instant,
+}
+
+impl StreamLease {
+    fn new(permit: StreamPermit, token: String, expires: i64, body: Body) -> Self {
+        let now = tokio::time::Instant::now();
+        let auth = &permit.auth;
+        let lifetime = Duration::from_secs(
+            expires.saturating_sub(chrono::Utc::now().timestamp()).max(0) as u64,
+        )
+        .min(auth.stream_lifetime);
+        let deadline = now + lifetime;
+        let recheck = now + auth.stream_recheck;
+        Self {
+            permit,
+            token,
+            body: body.into_data_stream(),
+            expires,
+            deadline,
+            recheck,
+        }
+    }
+
+    async fn next(mut self) -> Option<(Result<bytes::Bytes, axum::Error>, Self)> {
+        loop {
+            let now = tokio::time::Instant::now();
+            if now >= self.deadline || chrono::Utc::now().timestamp() >= self.expires {
+                return None;
+            }
+            if now >= self.recheck {
+                let auth = &self.permit.auth;
+                // Fail closed on rate exhaustion, upstream failure, expiration,
+                // revoked scope or a changed identity. Do not retry.
+                if !auth.admit(None) || !auth.admit(Some(self.permit.user)) {
+                    return None;
+                }
+                let (user, expires) = tokio::time::timeout_at(
+                    self.deadline,
+                    auth.verify(&self.token),
+                )
+                .await
+                .ok()?
+                .ok()?;
+                if user != self.permit.user {
+                    return None;
+                }
+                self.expires = self.expires.min(expires);
+                let now = tokio::time::Instant::now();
+                let remaining = Duration::from_secs(
+                    self.expires.saturating_sub(chrono::Utc::now().timestamp()).max(0) as u64,
+                );
+                self.deadline = self.deadline.min(now + remaining);
+                self.recheck = now + auth.stream_recheck;
+                continue;
+            }
+            // Timers are preferred over queued data when simultaneously ready.
+            // Backpressure cannot bypass a recheck on the next body poll.
+            tokio::select! {
+                biased;
+                _ = tokio::time::sleep_until(self.deadline) => return None,
+                _ = tokio::time::sleep_until(self.recheck) => continue,
+                item = self.body.next() => {
+                    let item = item?;
+                    if chrono::Utc::now().timestamp() >= self.expires {
+                        return None;
+                    }
+                    return Some((item, self));
+                }
+            }
+        }
     }
 }
 
@@ -419,19 +564,34 @@ async fn require_auth(State(auth): State<Arc<Auth>>, mut request: Request, next:
         return auth.rate_limited();
     }
     match auth.verify(token).await {
-        Ok(user) => {
+        Ok((user, expires)) => {
             if !auth.admit(Some(user)) {
                 return auth.rate_limited();
             }
-            // Keep the credential out of rmcp and all public Beacon API requests.
-            request.headers_mut().remove(AUTHORIZATION);
-            request.extensions_mut().insert(user);
-            // Phase 1 has no authenticated long-lived streams. POST JSON-RPC is
-            // still supported; the authenticated router does not attach Live.
+            // Standalone GET streams remain unsupported. Modern listen is a
+            // POST SSE response. Keep credentials out of rmcp and upstream GETs.
             if request.method() == Method::GET {
                 return auth.response(StatusCode::METHOD_NOT_ALLOWED, None);
             }
+            let stream_token = auth.subscriptions.then(|| token.to_owned());
+            request.headers_mut().remove(AUTHORIZATION);
+            request.extensions_mut().insert(user);
             let mut response = next.run(request).await;
+            if let Some(token) = stream_token
+                && response.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok())
+                    .is_some_and(|v| v.split(';').next().is_some_and(|kind| kind.trim().eq_ignore_ascii_case("text/event-stream")))
+            {
+                let Some(permit) = auth.reserve_stream(user) else {
+                    return auth.rate_limited();
+                };
+                let (mut parts, body) = response.into_parts();
+                parts.headers.remove(CONTENT_LENGTH);
+                let lease = StreamLease::new(permit, token, expires, body);
+                response = Response::from_parts(
+                    parts,
+                    Body::from_stream(futures_util::stream::unfold(lease, StreamLease::next)),
+                );
+            }
             response
                 .headers_mut()
                 .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -511,6 +671,140 @@ mod tests {
             "token_type": "Bearer",
             "exp": chrono::Utc::now().timestamp() + 600,
         })
+    }
+
+    #[test]
+    fn subscription_opt_in_and_per_user_global_quota() {
+        let mut values = config();
+        assert!(!parse(&values).unwrap().unwrap().subscriptions_enabled());
+        values.insert("MCP_OAUTH_SUBSCRIPTIONS_ENABLED", "yes");
+        assert!(parse(&values).is_err());
+        values.insert("MCP_OAUTH_SUBSCRIPTIONS_ENABLED", "true");
+        let auth = parse(&values).unwrap().unwrap();
+        assert!(auth.subscriptions_enabled());
+        let user = Uuid::parse_str(USER).unwrap();
+        let first = auth.reserve_stream(user).unwrap();
+        let second = auth.reserve_stream(user).unwrap();
+        assert!(auth.reserve_stream(user).is_none());
+        drop(first);
+        let replacement = auth.reserve_stream(user).unwrap();
+        drop(second);
+        drop(replacement);
+        assert!(auth.streams.lock().unwrap().is_empty());
+        let permits: Vec<_> = (0..MAX_AUTH_STREAMS)
+            .map(|n| auth.reserve_stream(Uuid::from_u128(n as u128 + 1)).unwrap())
+            .collect();
+        assert!(auth.reserve_stream(user).is_none());
+        drop(permits);
+        assert!(auth.streams.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn authenticated_listen_rechecks_and_closes_on_denial() {
+        use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+        use crate::subscriptions::Live;
+        use tokio_util::sync::CancellationToken;
+
+        // Test the actual MCP HTTP router and SSE body, not a surrogate stream.
+        // 0=active, 1=revoked, 2=issuer unavailable, 3=changed subject,
+        // 4=missing scope. The credential never enters the upstream bridge.
+        let mode = Arc::new(AtomicU8::new(0));
+        let checks = Arc::new(AtomicUsize::new(0));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mock = tokio::spawn({
+            let mode = mode.clone();
+            let checks = checks.clone();
+            async move {
+                axum::serve(listener, Router::new().route("/", post(move |body: String| {
+                    let mode = mode.clone();
+                    let checks = checks.clone();
+                    async move {
+                        assert!(body.contains("token=valid&"));
+                        checks.fetch_add(1, Ordering::SeqCst);
+                        let mut claims = active();
+                        match mode.load(Ordering::SeqCst) {
+                            1 => return Json(json!({"active": false})).into_response(),
+                            2 => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+                            3 => claims["sub"] = json!("123e4567-e89b-42d3-a456-426614174001"),
+                            4 => claims["scope"] = json!("other"),
+                            _ => {}
+                        }
+                        Json(claims).into_response()
+                    }
+                }))).await.unwrap();
+            }
+        });
+        let mut values = config();
+        values.insert("MCP_OAUTH_SUBSCRIPTIONS_ENABLED", "true");
+        // Both identities are individually authorized; switching identity on
+        // an existing stream must nevertheless end that stream.
+        values.remove("MCP_AUTH_ALLOWED_USERS");
+        values.insert("MCP_AUTH_ALLOW_ALL_USERS", "true");
+        let mut auth = parse(&values).unwrap().unwrap();
+        let config = Arc::get_mut(&mut auth).unwrap();
+        config.introspection = format!("http://{addr}/").parse().unwrap();
+        config.stream_recheck = Duration::from_millis(100);
+        config.stream_lifetime = Duration::from_secs(3);
+        let shutdown = CancellationToken::new();
+        let live = Live::new(4, Duration::ZERO, shutdown.clone());
+        let client = beacon_api::client::BeaconClient::new(
+            "http://127.0.0.1:9/".parse().unwrap(),
+            Duration::from_secs(1), Duration::from_secs(1),
+        ).unwrap();
+        let app = crate::server::router_with_auth(shutdown.clone(), client, Some(live.clone()), Some(auth.clone()));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let root = format!("http://{}/", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let http = reqwest::Client::new();
+        let listen = || http.post(&root)
+            .header(HOST, "mcp.example.org")
+            .header("Accept", "application/json, text/event-stream")
+            .header("MCP-Protocol-Version", "2026-07-28")
+            .header("Mcp-Method", "subscriptions/listen")
+            .bearer_auth("valid")
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":"subscriptions/listen","params":{
+                "notifications":{"resourceSubscriptions":[format!("beacon://nodes/{USER}")]},
+                "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",
+                "io.modelcontextprotocol/clientInfo":{"name":"oauth-test","version":"1"},
+                "io.modelcontextprotocol/clientCapabilities":{}}
+            }}));
+        for denial in [1, 2, 3, 4] {
+            mode.store(0, Ordering::SeqCst);
+            let response = listen().send().await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
+            let mut stream = response.bytes_stream();
+            let mut text = String::new();
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while !text.contains("acknowledged") {
+                    let bytes = stream.next().await.unwrap().unwrap();
+                    text.push_str(std::str::from_utf8(&bytes).unwrap());
+                }
+            }).await.unwrap();
+            live.received("nodeUpdate", &json!({"nodeId": USER}));
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while !text.contains("notifications/resources/updated") {
+                    let bytes = stream.next().await.unwrap().unwrap();
+                    text.push_str(std::str::from_utf8(&bytes).unwrap());
+                }
+            }).await.unwrap();
+            let before = checks.load(Ordering::SeqCst);
+            mode.store(denial, Ordering::SeqCst);
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while stream.next().await.is_some() {}
+            }).await.expect("denied stream must close");
+            assert!(checks.load(Ordering::SeqCst) > before);
+            drop(stream);
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while live.permits.available_permits() != 4 || !auth.streams.lock().unwrap().is_empty() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }).await.unwrap();
+        }
+        shutdown.cancel();
+        task.abort();
+        mock.abort();
     }
 
     #[test]

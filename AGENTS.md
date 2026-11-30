@@ -188,7 +188,8 @@ The Compose example drops capabilities, sets a read-only rootfs, no-new-
 privileges, bounded memory/CPU/PIDs, rotates logs and terminates gracefully.
 Terminate TLS at the reverse proxy; the gateway does not trust `X-Forwarded-*`.
 OAuth mode requires the configured public Host, restricts Origin, and disables
-long-lived subscriptions pending authenticated stream lifecycle support.
+long-lived subscriptions by default. Explicit Phase 2 opt-in permits bounded,
+periodically revalidated POST SSE streams; standalone GET stays rejected.
 Do not buffer subscription SSE streams in public mode.
 
 ## Release
