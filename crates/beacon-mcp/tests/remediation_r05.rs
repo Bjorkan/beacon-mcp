@@ -423,12 +423,15 @@ async fn embedded_neighbor_limit_applies_to_every_projection() {
                 let items = data["node"]["neighbors"].as_array().unwrap();
                 assert_eq!(items.len(), limit.min(3));
                 assert_eq!(data["node"]["knownNeighborCount"], 3);
-                assert_eq!(data["embeddedNeighborProjection"], json!({
-                    "requestedLimit": limit,
-                    "availableInNodeResponse": 3,
-                    "returnedCount": limit.min(3),
-                    "truncated": limit < 3
-                }));
+                assert_eq!(
+                    data["embeddedNeighborProjection"],
+                    json!({
+                        "requestedLimit": limit,
+                        "availableInNodeResponse": 3,
+                        "returnedCount": limit.min(3),
+                        "truncated": limit < 3
+                    })
+                );
                 assert_eq!(items[0].get("publicKey").is_none(), compact);
             }
         }
