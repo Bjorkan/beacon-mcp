@@ -480,3 +480,44 @@ async fn r15_windows_reach_upstream_verbatim() {
         h.queries.lock().unwrap()
     );
 }
+
+#[tokio::test]
+async fn next_call_replays_exact_filters_without_client_reconstruction() {
+    let (h, _t) = setup_with(|path, query, _, _| {
+        if path != "/api/v1/messages" || !query.contains("iatas=JKG") {
+            return err(StatusCode::BAD_REQUEST);
+        }
+        if query.contains("cursor=5") {
+            return ok(json!({"items": [{"id": 3}], "hasMore": false}));
+        }
+        ok(json!({"items": [{"id": 1}, {"id": 2}], "hasMore": true, "nextCursor": 5}))
+    })
+    .await;
+    let page = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_messages",
+        json!({"iata": "JKG", "limit": 2, "detail": "summary"}),
+    )
+    .await;
+    let content = &page["result"]["structuredContent"];
+    let next = &content["nextCalls"][0];
+    assert_eq!(next["tool"], "beacon_messages");
+    assert_eq!(next["arguments"]["iata"], "JKG");
+    assert_eq!(next["arguments"]["limit"], 2);
+    assert_eq!(next["arguments"]["detail"], "summary");
+    assert_eq!(
+        next["arguments"]["continuation"],
+        content["data"]["continuation"]
+    );
+    let second = tool_call(
+        &h.client,
+        &h.root,
+        next["tool"].as_str().unwrap(),
+        next["arguments"].clone(),
+    )
+    .await;
+    let second = &second["result"]["structuredContent"];
+    assert_eq!(second["data"]["items"], json!([{"id": 3}]));
+    assert!(second.get("nextCalls").is_none());
+}

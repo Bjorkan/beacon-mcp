@@ -182,6 +182,37 @@ async fn r16_three_modes_differ() {
 
 // AC2: either with one direction failing → Partial, usable kept.
 #[tokio::test]
+async fn ranking_lookahead_distinguishes_top_n_from_exhaustive_result() {
+    let (h, _t) = setup_with(|path, query| {
+        if path == "/api/v1/stats/top-nodes" {
+            if query.contains("limit=3") {
+                return ok(json!([{"id": 1}, {"id": 2}, {"id": 3}]));
+            }
+            if query.contains("limit=5") {
+                return ok(json!([{"id": 1}, {"id": 2}, {"id": 3}]));
+            }
+        }
+        err(StatusCode::NOT_FOUND)
+    })
+    .await;
+    for (limit, exhaustive, returned) in [(2, false, 2), (4, true, 3)] {
+        let result = tool_call(
+            &h.client,
+            &h.root,
+            "beacon_analyze_network",
+            json!({"iata": "ARN", "mode": "topNodes", "limit": limit}),
+        )
+        .await;
+        let data = &result["result"]["structuredContent"]["data"];
+        assert_eq!(data["ranking"]["requestedTop"], limit, "{result}");
+        assert_eq!(data["ranking"]["returnedCount"], returned);
+        assert_eq!(data["ranking"]["exhaustive"], exhaustive);
+        assert_eq!(data["ranking"]["pageable"], false);
+        assert_eq!(data["pagination"]["hasMore"], false);
+    }
+}
+
+#[tokio::test]
 async fn r16_either_partial_on_one_failure() {
     let (h, _t) = setup_with(|path, query| {
         if path == "/api/v1/routes/search" {
@@ -223,11 +254,11 @@ async fn r16_scope_isolated_honest() {
                 "until": 2u64, "windowHours": 24}));
         }
         if path == "/api/v1/stats/scopes" {
-            return ok(json!({"items": [
-                {"scope": "#bc", "count": 5},
-                {"scope": "#BC", "count": 0},
-                {"scope": "#other", "count": 3}
-            ], "pagination": {"hasMore": false}}));
+            return ok(json!([
+                {"name": "#bc", "packetCount": 5},
+                {"name": "#BC", "packetCount": 0},
+                {"name": "#other", "packetCount": 3}
+            ]));
         }
         err(StatusCode::NOT_FOUND)
     })
@@ -240,8 +271,12 @@ async fn r16_scope_isolated_honest() {
         json!({"iatas": ["ARN"], "scope": "#bc"}),
     )
     .await;
-    let sc =
-        serde_json::to_string(&body["result"]["structuredContent"]["data"]["scopeStats"]).unwrap();
+    let data = &body["result"]["structuredContent"]["data"];
+    assert_eq!(data["areaStats"]["totalPackets"], 5);
+    assert!(data.get("totalPackets").is_none());
+    assert_eq!(data["scopeStats"]["stats"]["packetCount"], 5);
+    assert_eq!(data["scopeStats"]["isolated"], true);
+    let sc = serde_json::to_string(&data["scopeStats"]).unwrap();
     assert!(sc.contains("#bc"), "{body}");
     assert!(
         !sc.contains("#other"),
@@ -255,10 +290,11 @@ async fn r16_scope_isolated_honest() {
         json!({"iatas": ["ARN"], "scope": "#BC"}),
     )
     .await;
-    assert!(
-        serde_json::to_string(&zero).unwrap().contains("#BC"),
-        "{zero}"
-    );
+    let data = &zero["result"]["structuredContent"]["data"];
+    assert_eq!(data["scopeStats"]["stats"]["packetCount"], 0);
+    assert_eq!(data["scopeStats"]["isolated"], true);
+    assert_eq!(data["areaStats"]["totalPackets"], 5);
+    assert!(data.get("totalPackets").is_none());
     // Absent name on complete array → missing (not zero), with warning.
     let missing = tool_call(
         &h.client,
@@ -267,6 +303,11 @@ async fn r16_scope_isolated_honest() {
         json!({"iatas": ["ARN"], "scope": "#missing"}),
     )
     .await;
+    let data = &missing["result"]["structuredContent"]["data"];
+    assert_eq!(data["scopeStats"]["stats"], Value::Null);
+    assert_eq!(data["scopeStats"]["isolated"], false);
+    assert_eq!(data["areaStats"]["totalPackets"], 5);
+    assert!(data.get("totalPackets").is_none());
     let mtext = serde_json::to_string(&missing).unwrap();
     assert!(
         mtext.contains("missing") || mtext.contains("absent"),
@@ -318,32 +359,37 @@ async fn r16_polling_mixed_errors_never_notfound() {
 }
 
 #[tokio::test]
-async fn ranking_lookahead_distinguishes_top_n_from_exhaustive_result() {
-    let (h, _t) = setup_with(|path, query| {
-        if path == "/api/v1/stats/top-nodes" {
-            if query.contains("limit=3") {
-                return ok(json!([{"id": 1}, {"id": 2}, {"id": 3}]));
-            }
-            if query.contains("limit=5") {
-                return ok(json!([{"id": 1}, {"id": 2}, {"id": 3}]));
-            }
+async fn regional_comparison_detail_does_not_pollute_domain_arguments() {
+    let (h, _t) = setup_with(|path, _| {
+        if path == "/api/v1/stats/overview" {
+            return ok(json!({"activeIatas": 1, "totalPackets": 5}));
         }
         err(StatusCode::NOT_FOUND)
     })
     .await;
-    for (limit, exhaustive, returned) in [(2, false, 2), (4, true, 3)] {
-        let result = tool_call(
-            &h.client,
-            &h.root,
-            "beacon_analyze_network",
-            json!({"iata": "ARN", "mode": "topNodes", "limit": limit}),
-        )
-        .await;
-        let data = &result["result"]["structuredContent"]["data"];
-        assert_eq!(data["ranking"]["requestedTop"], limit, "{result}");
-        assert_eq!(data["ranking"]["returnedCount"], returned);
-        assert_eq!(data["ranking"]["exhaustive"], exhaustive);
-        assert_eq!(data["ranking"]["pageable"], false);
-        assert_eq!(data["pagination"]["hasMore"], false);
-    }
+    let valid = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_compare",
+        json!({"iataA": "ARN", "iataB": "JKG", "detail": "summary"}),
+    )
+    .await;
+    assert_eq!(
+        valid["result"]["structuredContent"]["status"], "Complete",
+        "{valid}"
+    );
+    let before = h.hits.load(Ordering::SeqCst);
+    let same = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_compare",
+        json!({"iataA": "ARN", "iataB": "arn", "detail": "summary"}),
+    )
+    .await;
+    assert!(
+        same.to_string()
+            .contains("iataA and iataB must be different"),
+        "{same}"
+    );
+    assert_eq!(h.hits.load(Ordering::SeqCst), before);
 }
