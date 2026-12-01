@@ -247,9 +247,8 @@ async fn r01_strict_mock_rejects_unmatched() {
 }
 
 #[tokio::test]
-async fn r01_ignored_iata_documents_global_query() {
-    // F01: beacon_network_status advertises iata/region but unified.rs passes Map::new().
-    // Capturing mock records the actual upstream query; today it contains no IATA.
+async fn r01_network_status_verifies_and_forwards_requested_iata() {
+    // F01: the requested area must be verified, then forwarded without a global fallback.
     let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let router = Router::new().fallback(get({
         let seen = seen.clone();
@@ -259,9 +258,16 @@ async fn r01_ignored_iata_documents_global_query() {
                 let q = req.uri().query().unwrap_or("").to_owned();
                 let p = req.uri().path().to_owned();
                 seen.lock().unwrap().push(format!("{p}?{q}"));
-                let text = r#"{"items":[],"ok":true}"#.to_owned();
+                let (status, text) = match p.as_str() {
+                    "/api/v1/iatas" => (StatusCode::OK, r#"[{"iata":"ARN"}]"#),
+                    "/api/v1/stats/overview" if q == "iatas=ARN" => (
+                        StatusCode::OK,
+                        r#"{"activeIatas":1,"totalPackets":10}"#,
+                    ),
+                    _ => (StatusCode::BAD_REQUEST, r#"{"error":"unexpected request"}"#),
+                };
                 Response::builder()
-                    .status(StatusCode::OK)
+                    .status(status)
                     .body(Body::from(text))
                     .unwrap()
             }
@@ -297,10 +303,15 @@ async fn r01_ignored_iata_documents_global_query() {
         json!("Complete"),
         "{body}"
     );
-    let queries = seen.lock().unwrap().join("\n");
-    assert!(
-        queries.contains("ARN"),
-        "R04 fixed F01: upstream query must carry ARN:\n{queries}"
+    assert_eq!(
+        body["result"]["structuredContent"]["data"]["totalPackets"],
+        json!(10)
+    );
+    let queries = seen.lock().unwrap().clone();
+    assert_eq!(
+        queries,
+        ["/api/v1/iatas?", "/api/v1/stats/overview?iatas=ARN"],
+        "must verify the IATA before fetching the scoped overview"
     );
     token.cancel();
     for t in [backend, front] {
