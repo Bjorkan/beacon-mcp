@@ -3,7 +3,7 @@ use beacon_mcp::server;
 use tokio_util::sync::CancellationToken;
 
 #[tokio::test]
-async fn invalid_tool_inputs_are_plain_errors_but_upstream_400_is_structured() {
+async fn validation_and_upstream_errors_are_structured_with_distinct_origins() {
     let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let backend = format!("http://{}/", upstream.local_addr().unwrap());
     let upstream_task = tokio::spawn(async move {
@@ -64,10 +64,10 @@ async fn invalid_tool_inputs_are_plain_errors_but_upstream_400_is_structured() {
             .await
             .unwrap();
         assert_eq!(reply["result"]["isError"], true, "{reply}");
-        assert!(
-            reply["result"].get("structuredContent").is_none(),
-            "{reply}"
-        );
+        let error = &reply["result"]["structuredContent"]["error"];
+        assert_eq!(error["code"], "INVALID_ARGUMENT", "{reply}");
+        assert_eq!(error["type"], "ValidationError", "{reply}");
+        assert_eq!(error["origin"], "gateway_validation", "{reply}");
         assert!(
             reply["result"]["content"][0]["text"]
                 .as_str()
@@ -115,7 +115,7 @@ async fn invalid_tool_inputs_are_plain_errors_but_upstream_400_is_structured() {
             .unwrap();
         assert_eq!(
             reply["result"]["structuredContent"]["error"],
-            serde_json::json!({"code":"INVALID_ARGUMENT","type":"ValidationError"})
+            serde_json::json!({"code":"INVALID_ARGUMENT","type":"ValidationError","origin":"gateway_validation","message":message})
         );
         assert_eq!(reply["result"]["content"][0]["text"], message);
     }

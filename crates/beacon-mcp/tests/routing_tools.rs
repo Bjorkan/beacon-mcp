@@ -30,7 +30,17 @@ async fn setup() -> (
             async move {
                 seen.lock().unwrap().push(request.uri().to_string());
                 let (status, data) = match request.uri().path() {
-                    "/api/v1/routes" => (StatusCode::OK, json!([{"id": 7, "hopCount": 2}])),
+                    "/api/v1/routes" => {
+                        let query = request.uri().query().unwrap_or_default();
+                        let data = if query.split('&').any(|p| p == "iata=JKG") {
+                            json!([{"id": 8, "hopCount": 2, "iata": "JKG"}])
+                        } else if query.split('&').any(|p| p == "iata=ZZZ") {
+                            json!([])
+                        } else {
+                            json!([{"id": 7, "hopCount": 2, "iata": "ORB"}])
+                        };
+                        (StatusCode::OK, data)
+                    }
                     "/api/v1/routes/ARN/0123456789abcdef0123456789abcdef/observations" => {
                         (StatusCode::OK, json!({"observations": []}))
                     }
@@ -138,6 +148,35 @@ async fn routes_validation_before_upstream() {
         seen.lock().unwrap().is_empty()
             || !seen.lock().unwrap().iter().any(|u| u.contains("TOOLONG"))
     );
+    token.cancel();
+    for task in tasks {
+        task.abort();
+    }
+}
+
+#[tokio::test]
+async fn route_list_forwards_area_and_never_falls_back_to_global() {
+    let (client, root, seen, token, tasks) = setup().await;
+    for (iata, expected) in [
+        ("jkg", json!([{"id": 8, "hopCount": 2, "iata": "JKG"}])),
+        ("ZZZ", json!([])),
+    ] {
+        let response = rpc(
+            &client,
+            &root,
+            "beacon_routes",
+            json!({"mode": "list", "iata": iata, "limit": 3}),
+        )
+        .await;
+        assert_eq!(response["isError"], false, "{response}");
+        assert_eq!(response["structuredContent"]["data"]["items"], expected);
+        let filter = format!("iata={}", iata.to_ascii_uppercase());
+        assert!(seen.lock().unwrap().iter().any(|uri| {
+            uri.split_once('?').is_some_and(|(path, query)| {
+                path == "/api/v1/routes" && query.split('&').any(|p| p == filter)
+            })
+        }));
+    }
     token.cancel();
     for task in tasks {
         task.abort();
