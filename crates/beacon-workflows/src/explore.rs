@@ -332,7 +332,9 @@ pub(crate) fn decode_bound_continuation(
     let Some(token) = object.get("continuation") else {
         return Ok(None);
     };
-    let token = token.as_str().ok_or_else(|| invalid("invalid continuation token"))?;
+    let token = token
+        .as_str()
+        .ok_or_else(|| invalid("invalid continuation token"))?;
     let decoded = beacon_api::continuation::decode(token, key)?;
     let mut expected = object.clone();
     expected.remove("continuation");

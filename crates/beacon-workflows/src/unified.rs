@@ -1917,7 +1917,14 @@ impl UnifiedTools {
         let context = self.context_for(args);
         let selector = single_identity(args, "beacon_polling")?;
         if selector.is_some() {
-            for key in ["iatas", "region", "regionId", "scope", "limit", "continuation"] {
+            for key in [
+                "iatas",
+                "region",
+                "regionId",
+                "scope",
+                "limit",
+                "continuation",
+            ] {
                 if args.contains_key(key) {
                     return Err(invalid(format!(
                         "entity-specific polling does not support {key}; use directory mode"
@@ -1942,7 +1949,14 @@ impl UnifiedTools {
                 "limit".to_owned(),
                 args.get("limit").cloned().unwrap_or(json!(20)),
             );
-            for key in ["iata", "iatas", "region", "regionId", "scope", "continuation"] {
+            for key in [
+                "iata",
+                "iatas",
+                "region",
+                "regionId",
+                "scope",
+                "continuation",
+            ] {
                 if let Some(value) = args.get(key) {
                     directory_args.insert(key.to_owned(), value.clone());
                 }
