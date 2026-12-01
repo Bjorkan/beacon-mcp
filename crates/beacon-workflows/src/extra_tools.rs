@@ -238,7 +238,9 @@ impl ExtraTools {
             let converted = match key.as_str() {
                 "iatas" => {
                     let codes = value.as_array().ok_or_else(|| invalid("invalid iatas"))?;
-                    let codes = codes.iter().map(|code| code.as_str().ok_or_else(|| invalid("invalid IATA")))
+                    let codes = codes
+                        .iter()
+                        .map(|code| code.as_str().ok_or_else(|| invalid("invalid IATA")))
                         .collect::<Result<Vec<_>, _>>()?;
                     crate::filters::normalize_iatas(codes, 20)?.join(",")
                 }

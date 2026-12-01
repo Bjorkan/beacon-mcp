@@ -160,9 +160,7 @@ impl RoutingTools {
                 100
             };
             let codes = crate::filters::normalize_iatas(values.iter().map(String::as_str), bound)?;
-            if name == "beacon_find_cross_iata_routes"
-                && codes.len() < 2
-            {
+            if name == "beacon_find_cross_iata_routes" && codes.len() < 2 {
                 return Err(invalid("cross-IATA search requires two distinct codes"));
             }
             put("iatas", Some(codes.join(",")));
