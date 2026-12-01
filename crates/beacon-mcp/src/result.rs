@@ -353,7 +353,9 @@ fn local_validation_error(message: &str) -> CallToolResult {
 }
 
 pub fn invalid_input(name: &str, reason: &str) -> CallToolResult {
-    local_validation_error(&format!("Input validation error: Invalid arguments for tool {name}: {reason}"))
+    local_validation_error(&format!(
+        "Input validation error: Invalid arguments for tool {name}: {reason}"
+    ))
 }
 
 pub fn adapter_input_error(message: &str) -> CallToolResult {
@@ -494,7 +496,10 @@ mod semantic_text_tests {
 #[cfg(test)]
 #[test]
 fn gateway_error_has_structured_message_and_origin() {
-    let result = error(GatewayError::new(ErrorCode::Unavailable, "upstream unavailable"));
+    let result = error(GatewayError::new(
+        ErrorCode::Unavailable,
+        "upstream unavailable",
+    ));
     let wire = serde_json::to_value(result).unwrap();
     let error = &wire["structuredContent"]["error"];
     assert_eq!(error["code"], "UNAVAILABLE");
