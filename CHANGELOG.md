@@ -6,6 +6,9 @@ track the gateway's own MCP contract.
 
 ## [Unreleased] — Beacon-backed OAuth and personal account tools
 
+- Migrate the optional OAuth broker to native TypeScript ESM with compiler
+  checks; keep the public Rust gateway and existing encrypted storage format.
+
 - Client-neutral OAuth registration by default (CIMD and DCR), native loopback
   callbacks, explicit redirect binding and DNS-pinned bounded metadata retrieval.
   Removes legacy manual OAuth client registration settings; public mode unchanged.

@@ -6,9 +6,7 @@
     "types": [
       "node"
     ],
-    "strict": false,
-    "noImplicitAny": false,
-    "strictNullChecks": false,
+    "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
@@ -18,7 +16,7 @@
   },
   "include": [
     "*.mts",
-    "*.d.mts"
+    "*.d.ts"
   ],
   "exclude": [
     "*.test.mts",

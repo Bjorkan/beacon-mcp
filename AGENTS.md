@@ -193,6 +193,10 @@ UID/GID 1000 with no application writes, and contains no development tools.
 The Compose example drops capabilities, sets a read-only rootfs, no-new-
 privileges, bounded memory/CPU/PIDs, rotates logs and terminates gracefully.
 Terminate TLS at the reverse proxy; the gateway does not trust `X-Forwarded-*`.
+The optional OAuth broker uses native TypeScript ESM (`.mts`), Node type
+stripping and a locked development-only compiler. Run `cd broker && npm ci
+--ignore-scripts --no-audit --no-fund && npm run typecheck && npm test`
+before changing the broker. Keep the public Rust deployment independent.
 Beacon-backed OAuth brokers support automatic CIMD and DCR; manual client
 allowlists and registration tokens are not supported. Registered redirect
 matching (including native loopback port flexibility), mandatory PKCE S256,
