@@ -568,7 +568,7 @@ mod tests {
         let text = serde_json::to_string(&page).unwrap();
         assert!(!text.contains("ws-ticket"));
         let error = list(Some("no-such-category"), 20, None).unwrap_err();
-        assert_eq!(error.code, ErrorCode::InvalidArgument);
+        assert_eq!(error.code, beacon_api::client::ErrorCode::InvalidArgument);
         assert!(error.message.contains("valid categories"));
         // Full catalog discoverable via bounded pages + continuation.
         let mut seen = 0usize;
