@@ -328,11 +328,19 @@ async fn explicit_message_summary_omits_only_content() {
             "/api/v1/messages/backfill" => ok(json!([row])),
             _ => err(StatusCode::NOT_FOUND),
         }
-    }).await;
+    })
+    .await;
     for backfill in [false, true] {
-        let mut args = if backfill { json!({"afterId": 10}) } else { json!({}) };
+        let mut args = if backfill {
+            json!({"afterId": 10})
+        } else {
+            json!({})
+        };
         let default = tool_call(&h.client, &h.root, "beacon_messages", args.clone()).await;
-        assert_eq!(default["result"]["structuredContent"]["data"]["items"][0]["content"], "test message", "{default}");
+        assert_eq!(
+            default["result"]["structuredContent"]["data"]["items"][0]["content"], "test message",
+            "{default}"
+        );
         for detail in ["summary", "standard", "full"] {
             args["detail"] = json!(detail);
             let result = tool_call(&h.client, &h.root, "beacon_messages", args.clone()).await;
