@@ -521,3 +521,65 @@ async fn next_call_replays_exact_filters_without_client_reconstruction() {
     assert_eq!(second["data"]["items"], json!([{"id": 3}]));
     assert!(second.get("nextCalls").is_none());
 }
+
+#[tokio::test]
+async fn presentation_detail_does_not_change_pagination_identity() {
+    let (h, _t) = setup_with(|path, query, _, _| {
+        if path != "/api/v1/messages" || !query.contains("iatas=JKG") {
+            return err(StatusCode::BAD_REQUEST);
+        }
+        if query.contains("cursor=5") {
+            return ok(json!({"items": [{"id": 3}], "hasMore": false}));
+        }
+        ok(json!({"items": [{"id": 1}, {"id": 2}], "hasMore": true, "nextCursor": 5}))
+    })
+    .await;
+    let page = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_messages",
+        json!({"iata": "JKG", "limit": 2, "detail": "summary"}),
+    )
+    .await;
+    let token = page["result"]["structuredContent"]["data"]["continuation"]
+        .as_str()
+        .unwrap();
+    let decoded = beacon_api::continuation::decode(token, "message.search").unwrap();
+    assert!(decoded.filters.get("detail").is_none());
+    // Old v1 tokens bound the presentation tier. They must also replay.
+    let old = beacon_api::continuation::encode(
+        "message.search",
+        Some("5"),
+        None,
+        None,
+        &json!({"iata": "JKG", "limit": 2, "detail": "summary"}),
+        None,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    for token in [token, old.as_str()] {
+        let next = tool_call(
+            &h.client,
+            &h.root,
+            "beacon_messages",
+            json!({"iata": "JKG", "limit": 2, "detail": "full", "continuation": token}),
+        )
+        .await;
+        assert_eq!(
+            next["result"]["structuredContent"]["data"]["items"],
+            json!([{"id": 3}])
+        );
+        let before = h.hits.load(Ordering::SeqCst);
+        let bad = tool_call(
+            &h.client,
+            &h.root,
+            "beacon_messages",
+            json!({"iata": "ARN", "limit": 2, "detail": "full", "continuation": token}),
+        )
+        .await;
+        assert_eq!(bad["result"]["isError"], true, "{bad}");
+        assert_eq!(h.hits.load(Ordering::SeqCst), before);
+    }
+}
