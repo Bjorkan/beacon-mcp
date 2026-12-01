@@ -480,3 +480,53 @@ async fn r15_windows_reach_upstream_verbatim() {
         h.queries.lock().unwrap()
     );
 }
+
+#[tokio::test]
+async fn polling_directory_continuation_replays_the_same_filters() {
+    let (h, _t) = setup_with(|path, query, _, _| {
+        if path == "/api/v1/info" {
+            return ok(json!({"serverVersion": "2.3.4", "features": {"polling": true}}));
+        }
+        if path != "/api/v1/observers/directory" || !query.contains("JKG") {
+            return err(StatusCode::BAD_REQUEST);
+        }
+        if query.contains("cursor=2") {
+            return ok(json!({"items": [{"id": "c"}], "hasMore": false}));
+        }
+        ok(json!({"items": [{"id": "a"}, {"id": "b"}], "hasMore": true, "nextCursor": 2}))
+    })
+    .await;
+    let first = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_polling",
+        json!({"iata": "JKG", "limit": 2, "detail": "summary"}),
+    )
+    .await;
+    let token = first["result"]["structuredContent"]["data"]["continuation"]
+        .as_str()
+        .unwrap();
+    let next = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_polling",
+        json!({"iata": "JKG", "limit": 2, "detail": "full", "continuation": token}),
+    )
+    .await;
+    let data = &next["result"]["structuredContent"]["data"];
+    assert_eq!(data["items"], json!([{"id": "c"}]));
+    assert_eq!(data["pagination"]["hasMore"], false);
+    assert!(data.get("continuation").is_none());
+    assert!(h.queries.lock().unwrap().iter().any(|q| {
+        q.contains("/observers/directory?") && q.contains("JKG") && q.contains("cursor=2")
+    }));
+    let before = h.hits.load(Ordering::SeqCst);
+    for args in [
+        json!({"iata": "ARN", "limit": 2, "continuation": token}),
+        json!({"id": "123e4567-e89b-42d3-a456-426614174000", "continuation": token}),
+    ] {
+        let bad = tool_call(&h.client, &h.root, "beacon_polling", args).await;
+        assert_eq!(bad["result"]["isError"], true, "{bad}");
+    }
+    assert_eq!(h.hits.load(Ordering::SeqCst), before);
+}

@@ -2337,7 +2337,7 @@
   },
   "beacon_polling": {
     "name": "beacon_polling",
-    "description": "Polling assignments and live claims/targets/slots by node UUID or exact name (optional IATA for name resolution). With neither selector, list observer directory. Entity-specific reads reject directory filters and limit. Assigned poller differs from live claim; polled means a stored reading exists; latestReadingAt is the newest trusted reading. Beacon 2.3.4 separates server assignments from foreign observers and claimless local polling; null poller/claim does not mean no readings. Foreign status is not a trust verdict.",
+    "description": "Polling assignments and live claims/targets/slots by node UUID or exact name (optional IATA for name resolution). With neither selector, list observer directory. Entity-specific reads reject directory filters and limit. Assigned poller differs from live claim; polled means a stored reading exists; latestReadingAt is the newest trusted reading. Beacon 2.3.4 separates server assignments from foreign observers and claimless local polling; null poller/claim does not mean no readings. Foreign status is not a trust verdict. Directory mode returns an opaque continuation for more pages; replay with the original area filters and limit. Entity mode rejects pagination.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
