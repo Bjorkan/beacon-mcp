@@ -1432,6 +1432,20 @@ mod schema_keyword_tests {
         assert!(validate_field(&json!("A"), &schema, "f").is_err());
     }
     #[test]
+    fn all_expert_examples_match_the_public_operation_schema() {
+        for entry in beacon_api::registry::REGISTRY {
+            let description = beacon_workflows::explore::describe(entry.key).unwrap();
+            let example: serde_json::Value =
+                serde_json::from_str(description["example"].as_str().unwrap()).unwrap();
+            assert!(
+                validate_field(&example, &description["inputSchema"], "args").is_ok(),
+                "{}: {example}",
+                entry.key
+            );
+        }
+    }
+
+    #[test]
     fn rejects_missing_nested_fields_and_schema_siblings() {
         let schema = json!({
             "type": "object",
