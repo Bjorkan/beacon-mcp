@@ -4,27 +4,6 @@ All notable changes to the Beacon MCP Server gateway. Upstream Beacon Server
 pins are recorded separately (`vendor/UPSTREAM.md`); gateway releases below
 track the gateway's own MCP contract.
 
-## [Unreleased] — Beacon-backed OAuth and personal account tools
-
-- Client-neutral OAuth registration by default (CIMD and DCR), native loopback
-  callbacks, explicit redirect binding and DNS-pinned bounded metadata retrieval.
-  Removes legacy manual OAuth client registration settings; public mode unchanged.
-
-- Preserve the 14 public tools and 54 public GET operations by default.
-- Optional OAuth-scoped Atlas and Alerts reads and four account mutations,
-  with separate operator read/write opt-ins and explicit consent. No public
-  network writes or device/admin endpoints.
-- Atlas replacement requires a fresh revision and an exact list of intended
-  removals; unpinning may delete associated alert rules. Reject conflicts
-  and implicit removals before dispatch. Never automatically retry mutations.
-- Account state and OAuth credentials remain isolated in the optional encrypted
-  single-replica broker. The Rust gateway remains stateless.
-- Add a mandatory real broker/release gateway TLS integration gate, including
-  combined scopes, account isolation, revocation, restart and read-back.
-- Roll out using matching immutable images; see the
-  [production runbook](docs/authentication-production.md). Actual Beacon and
-  ChatGPT deployment acceptance is required before enabling personal writes.
-
 ## [3.1.0] — Beacon Server 2.3.4 synchronization
 
 - Pin the latest published server release `v2.3.4` at `d67ab0c7a9d9b8e7c41375a41cc0a4fd0cbc23af`; vendor exact Swagger.

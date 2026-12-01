@@ -35,8 +35,6 @@ jobs:
         run: cargo +1.99.1 test --workspace --all-features --locked
       - name: Build Rust gateway
         run: cargo +1.99.1 build --workspace --release --locked
-      - name: Verify real OAuth broker and gateway together over TLS
-        run: sh tests/oauth/run.sh
 
   container:
     name: Container verification
@@ -51,18 +49,12 @@ jobs:
       - name: Build and verify hardened container
         run: tests/container/run.sh
 
-  broker:
-    name: OAuth broker verification
-    uses: ./.github/workflows/oauth-broker.yml
-    permissions:
-      contents: read
-
   publish-image:
     name: Publish container image
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    needs: [test, container, broker]
+    needs: [test, container]
     permissions:
       contents: read
       packages: write
@@ -103,28 +95,3 @@ jobs:
           sbom: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-      - name: Generate broker image metadata
-        id: broker-metadata
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ghcr.io/bjorkan/beacon-mcp-broker
-          flavor: latest=false
-          tags: |
-            type=raw,value=edge,enable=${{ github.ref == 'refs/heads/main' }}
-            type=sha,format=long
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-      - name: Build and publish optional broker image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: ./broker
-          platforms: linux/amd64
-          pull: true
-          push: true
-          tags: ${{ steps.broker-metadata.outputs.tags }}
-          labels: ${{ steps.broker-metadata.outputs.labels }}
-          provenance: mode=max
-          sbom: true
-          cache-from: type=gha,scope=oauth-broker
-          cache-to: type=gha,mode=max,scope=oauth-broker

@@ -68,11 +68,3 @@ frees permits and listeners; debounce coalesces bursts (500 ms default).
   `observerStatus` fan-out, malformed/unknown events emit nothing, payload
   bytes never reach the bus, unsupported kinds rejected as subscriptions
   yet docs readable, traffic gating unchanged.
-
-## OAuth mode (Phase 2)
-
-Public mode behavior is unchanged. OAuth POST subscriptions are disabled by
-default and require explicit opt-in. The existing public URI-only bridge is
-reused; the HTTP response is bound to the authenticated subject, token expiry,
-a hard lifetime and periodic fail-closed introspection. See
-[authentication Phase 2](../authentication-phase-2.md) for limits and rollout.
