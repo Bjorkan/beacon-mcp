@@ -323,6 +323,12 @@ impl ExtraTools {
         if start.zip(end).is_some_and(|(since, until)| since >= until) {
             return Err(invalid("since must be before until"));
         }
+        let ranked = matches!(
+            op,
+            Operation::TopNodes | Operation::TopObservers | Operation::TopTalkers
+        );
+        // Ranked APIs support up to 200 rows upstream. Fetch one extra to
+        // distinguish a full top-N from an exhaustive ranking.
         // The Beacon server applies a hard page cap, but this gateway is stricter.
         if properties.contains_key("limit")
             && !matches!(
@@ -338,7 +344,10 @@ impl ExtraTools {
                     | Operation::ScopeStats
             )
         {
-            query.push(("limit", limit.to_string()));
+            query.push((
+                "limit",
+                (if ranked { limit + 1 } else { limit }).to_string(),
+            ));
         }
         // Unpaged public APIs can return large arrays: stop downloading after
         // one extra item rather than buffering and parsing the full response.
@@ -352,10 +361,22 @@ impl ExtraTools {
             if truncated {
                 pagination["truncated"] = json!(true);
             }
-            return Ok(json!({
+            let exhaustive = result.complete && result.items.len() <= limit as usize;
+            let returned = result.items.len().min(limit as usize);
+            let mut data = json!({
                 "items": result.items.into_iter().take(limit as usize).collect::<Vec<_>>(),
                 "pagination": pagination
-            }));
+            });
+            if ranked {
+                data["ranking"] = json!({
+                    "requestedTop": limit,
+                    "returnedCount": returned,
+                    "exhaustive": exhaustive,
+                    "population": "eligible ranked entries, not all network entities",
+                    "pageable": false
+                });
+            }
+            return Ok(data);
         }
         let response = self
             .client
