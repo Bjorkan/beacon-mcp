@@ -192,7 +192,7 @@ pub fn describe(key: &str) -> Result<Value, GatewayError> {
         "key": meta.key,
         "tool": tool_name,
         "path": format!("GET /api/v1/{}", meta.path),
-        "inputSchema": tool.get("inputSchema").cloned().unwrap_or(Value::Null),
+        "inputSchema": operation_input_schema(key, tool.get("inputSchema").cloned().unwrap_or(Value::Null)),
         "outputSchema": tool.get("outputSchema").cloned().unwrap_or(Value::Null),
         "example": meta.example_query,
         "capabilities": {
@@ -205,122 +205,145 @@ pub fn describe(key: &str) -> Result<Value, GatewayError> {
     }))
 }
 
-/// Canonical operation-key args -> legacy tool args (R03).
-/// Operation keys use exact upstream path-param names (`regionId`, `iata`,
-/// `scope`, `hash`, `tag`, `channelID`/`id` per registry examples) while the
-/// frozen legacy tools use a generic `id` string for single-identifier reads
-/// (and `channelId` camelCase for channel messages). This is the one
-/// authoritative mapping: wrong field names, wrong types and extra fields are
-/// rejected pre-network with zero upstream calls; the legacy typed handler
-/// then enforces the rest of its exact contract (mutual exclusions,
-/// serialization, bounds).
+/// A single mapping for operation-facing identifiers whose public names or
+/// representations differ from the internal typed handlers. Both discovery
+/// and execution use it; never expose a handler-only parameter as a public
+/// operation argument.
+#[derive(Clone, Copy)]
+enum IdentifierKind {
+    Text,
+    NumberAsText,
+    ChannelAsText,
+    ChannelAsNumber,
+}
+
+#[derive(Clone, Copy)]
+struct IdentifierArgument {
+    public: &'static str,
+    legacy: &'static str,
+    alias: Option<&'static str>,
+    kind: IdentifierKind,
+}
+
+fn identifier_argument(key: &str) -> Option<IdentifierArgument> {
+    use IdentifierKind::*;
+    let (public, legacy, alias, kind) = match key {
+        "iata.get" | "iata.border" => ("iata", "id", None, Text),
+        "region.get" => ("regionId", "id", None, NumberAsText),
+        "scope.get" => ("scope", "id", None, Text),
+        "channel.get" => ("id", "id", Some("channelID"), ChannelAsText),
+        "channel.messages" => ("id", "channelId", Some("channelID"), ChannelAsNumber),
+        _ => return None,
+    };
+    Some(IdentifierArgument {
+        public,
+        legacy,
+        alias,
+        kind,
+    })
+}
+
+fn operation_input_schema(key: &str, mut schema: Value) -> Value {
+    let Some(spec) = identifier_argument(key) else {
+        return schema;
+    };
+    let properties = schema["properties"]
+        .as_object_mut()
+        .expect("mapped handler has object properties");
+    let legacy = properties
+        .remove(spec.legacy)
+        .expect("mapped handler has identifier property");
+    let number = json!({"type": "integer", "minimum": 1, "maximum": i32::MAX});
+    let property = match spec.kind {
+        IdentifierKind::Text => legacy,
+        IdentifierKind::NumberAsText => number,
+        IdentifierKind::ChannelAsText | IdentifierKind::ChannelAsNumber => json!({
+            "anyOf": [
+                number,
+                {"type": "string", "pattern": "^[0-9]*[1-9][0-9]*$", "maxLength": 10,
+                 "description": "Positive decimal channel ID, at most 2147483647."}
+            ]
+        }),
+    };
+    properties.insert(spec.public.to_owned(), property.clone());
+    if let Some(alias) = spec.alias {
+        properties.insert(alias.to_owned(), property);
+    }
+    let required = schema["required"]
+        .as_array_mut()
+        .expect("mapped handler has required identifier");
+    required.retain(|field| field.as_str() != Some(spec.legacy));
+    if let Some(alias) = spec.alias {
+        // Exactly one of the canonical name and the supported legacy alias.
+        schema["oneOf"] = json!([
+            {"required": [spec.public]},
+            {"required": [alias]}
+        ]);
+    } else {
+        required.push(json!(spec.public));
+    }
+    schema
+}
+
+/// Translate only the identifier mapping; the typed handler owns validation
+/// of all remaining filters. Explicit handler-only names cannot bypass the
+/// public operation contract.
 fn translate_operation_args(
     key: &str,
     object: &serde_json::Map<String, Value>,
 ) -> Result<rmcp::model::JsonObject, GatewayError> {
-    let get_str = |name: &str| -> Result<String, GatewayError> {
-        object
-            .get(name)
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .ok_or_else(|| invalid(format!("missing {name}")))
+    let mut legacy = object.clone();
+    legacy.remove("continuation");
+    let Some(spec) = identifier_argument(key) else {
+        return Ok(legacy);
     };
-    let reject_extra = |allowed: &[&str]| -> Result<(), GatewayError> {
-        for field in object.keys() {
-            if field != "continuation" && !allowed.contains(&field.as_str()) {
-                return Err(invalid(format!("unknown filter: {field}")));
-            }
-        }
-        Ok(())
-    };
-    let mut legacy = rmcp::model::JsonObject::new();
-    match key {
-        "iata.get" | "iata.border" => {
-            reject_extra(&["iata"])?;
-            legacy.insert("id".to_owned(), Value::from(get_str("iata")?));
-            Ok(legacy)
-        }
-        "region.get" => {
-            reject_extra(&["regionId"])?;
-            let number = object
-                .get("regionId")
-                .and_then(Value::as_u64)
-                .ok_or_else(|| invalid("regionId must be a positive integer"))?;
-            legacy.insert("id".to_owned(), Value::from(number.to_string()));
-            Ok(legacy)
-        }
-        "scope.get" => {
-            reject_extra(&["scope"])?;
-            legacy.insert("id".to_owned(), Value::from(get_str("scope")?));
-            Ok(legacy)
-        }
-        "channel.get" => {
-            reject_extra(&["id", "channelID"])?;
-            let raw = object
-                .get("id")
-                .or_else(|| object.get("channelID"))
-                .ok_or_else(|| invalid("missing id"))?;
-            let text = match raw {
-                Value::String(s) => s.clone(),
-                Value::Number(n) => n.to_string(),
-                _ => return Err(invalid("invalid channel id")),
-            };
-            legacy.insert("id".to_owned(), Value::from(text));
-            Ok(legacy)
-        }
-        "channel.messages" => {
-            for field in object.keys() {
-                if field != "continuation"
-                    && ![
-                        "channelID",
-                        "id",
-                        "limit",
-                        "cursor",
-                        "iatas",
-                        "region",
-                        "regionId",
-                        "scope",
-                        "since",
-                    ]
-                    .contains(&field.as_str())
-                {
-                    return Err(invalid(format!("unknown filter: {field}")));
-                }
-            }
-            let raw = object
-                .get("channelID")
-                .or_else(|| object.get("id"))
-                .ok_or_else(|| invalid("missing channel id"))?;
-            let channel_id = match raw {
-                Value::String(s) => s
-                    .parse::<u32>()
-                    .map_err(|_| invalid("invalid channel id"))?,
-                Value::Number(n) => n
-                    .as_u64()
-                    .and_then(|v| u32::try_from(v).ok())
-                    .ok_or_else(|| invalid("invalid channel id"))?,
-                _ => return Err(invalid("invalid channel id")),
-            };
-            legacy.insert("channelId".to_owned(), Value::from(channel_id));
-            for (k, v) in object {
-                if k != "channelID" && k != "id" && k != "continuation" {
-                    legacy.insert(k.clone(), v.clone());
-                }
-            }
-            Ok(legacy)
-        }
-        _ => {
-            // All other keys share field names with their legacy tool;
-            // pass through (continuation already stripped by the caller path
-            // below) so the legacy allowlist remains authoritative.
-            for (k, v) in object {
-                if k != "continuation" {
-                    legacy.insert(k.clone(), v.clone());
-                }
-            }
-            Ok(legacy)
-        }
+    if spec.public != spec.legacy && legacy.contains_key(spec.legacy) {
+        return Err(invalid(format!("unknown filter: {}", spec.legacy)));
     }
+    let primary = legacy.remove(spec.public);
+    let alias = spec.alias.and_then(|name| legacy.remove(name));
+    if primary.is_some() && alias.is_some() {
+        return Err(invalid("provide exactly one identifier"));
+    }
+    let value = primary
+        .or(alias)
+        .ok_or_else(|| invalid(format!("missing {}", spec.public)))?;
+    let mapped = match spec.kind {
+        IdentifierKind::Text => {
+            if !value.is_string() {
+                return Err(invalid(format!("{} must be a string", spec.public)));
+            }
+            value
+        }
+        IdentifierKind::NumberAsText => {
+            let number = value
+                .as_u64()
+                .filter(|n| (1..=i32::MAX as u64).contains(n))
+                .ok_or_else(|| invalid(format!("{} must be a positive integer", spec.public)))?;
+            json!(number.to_string())
+        }
+        IdentifierKind::ChannelAsText | IdentifierKind::ChannelAsNumber => {
+            let number = value
+                .as_u64()
+                .or_else(|| {
+                    value.as_str().and_then(|s| {
+                        if s.len() <= 10 && s.bytes().all(|b| b.is_ascii_digit()) {
+                            s.parse::<u64>().ok()
+                        } else {
+                            None
+                        }
+                    })
+                })
+                .filter(|n| (1..=i32::MAX as u64).contains(n))
+                .ok_or_else(|| invalid("invalid channel id"))?;
+            match spec.kind {
+                IdentifierKind::ChannelAsText => json!(number.to_string()),
+                _ => json!(number),
+            }
+        }
+    };
+    legacy.insert(spec.legacy.to_owned(), mapped);
+    Ok(legacy)
 }
 
 /// Single canonical execution path (R03): every one of the 54 public reads
