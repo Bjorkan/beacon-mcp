@@ -3863,6 +3863,16 @@ impl UnifiedTools {
         };
         match result {
             Ok(mut data) => {
+                // The pinned ChannelMessage contract explicitly defines
+                // sentAt as the sender's embedded clock, not reception time.
+                // Preserve anomalies; never repair or infer clock skew from
+                // the age of a historic message.
+                data["timestampSemantics"] = json!({
+                    "sentAt": {"unit": "unix_ms_utc", "clock": "sender_reported", "quality": "unverified"},
+                    "since": {"basis": "sentAt", "inclusive": true},
+                    "order": if tool == "beacon_backfill_messages" { "message_id_ascending" } else { "message_id_descending" },
+                    "receptionTimeAvailable": false
+                });
                 // Mint opaque token only for message.search (never backfill).
                 if tool == "beacon_search_messages"
                     && let Some(pagination) = data.get("pagination")
@@ -3909,7 +3919,7 @@ impl UnifiedTools {
                     json!({}),
                     json!(args),
                     data,
-                    "channelHash only; collisions exist; sentAt >= since".to_owned(),
+                    "channelHash only; collisions exist; sentAt is unverified sender-clock time, not reception; since filters sentAt; ordering is by message ID".to_owned(),
                     vec![op_label.to_owned()],
                     vec![],
                     vec![],
