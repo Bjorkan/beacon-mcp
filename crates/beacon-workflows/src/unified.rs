@@ -2951,7 +2951,9 @@ impl UnifiedTools {
                     .iter()
                     .all(|key| !args.contains_key(*key)));
         if args.get("continuation").is_some() && !list_mode {
-            return Err(invalid("continuation is only supported for route list mode"));
+            return Err(invalid(
+                "continuation is only supported for route list mode",
+            ));
         }
         // R06: list/search/trace/observations all wired. Search needs explicit
         // from+to; trace needs an 8-hex tag; observations need the composite
@@ -3163,11 +3165,8 @@ impl UnifiedTools {
             if let Some(token) = args.get("continuation") {
                 map.insert("continuation".to_owned(), token.clone());
             }
-            match Self::call_counted(
-                &context,
-                self.explore.execute_paged_task("route.list", map),
-            )
-            .await
+            match Self::call_counted(&context, self.explore.execute_paged_task("route.list", map))
+                .await
             {
                 Ok(data) => Ok(envelope_json(
                     Completion::Complete,

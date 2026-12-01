@@ -32,7 +32,8 @@ async fn setup() -> (
                 let (status, data) = match request.uri().path() {
                     "/api/v1/routes" => {
                         let query = request.uri().query().unwrap_or_default();
-                        let data = if query.contains("iata=ARN") && query.contains("cursor=42")
+                        let data = if query.contains("iata=ARN")
+                            && query.contains("cursor=42")
                             && query.contains("cursorId=3000000001")
                         {
                             json!([{"id": 3000000000u64, "lastSeen": 42, "iata": "ARN"}])
