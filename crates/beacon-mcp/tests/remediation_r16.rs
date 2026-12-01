@@ -342,3 +342,44 @@ async fn r16_polling_mixed_errors_never_notfound() {
         "{both404}"
     );
 }
+
+#[tokio::test]
+async fn scope_selection_searches_beyond_display_limit() {
+    let (h, _t) = setup_with(|path, _| {
+        if path == "/api/v1/stats/overview" {
+            return ok(json!({"activeIatas": 1, "totalPackets": 90}));
+        }
+        if path == "/api/v1/stats/scopes" {
+            let mut scopes: Vec<Value> = (0..60)
+                .map(|n| json!({"name": format!("#other{n}"), "packetCount": 1}))
+                .collect();
+            scopes.push(json!({"name": "#target", "packetCount": 7}));
+            return ok(json!(scopes));
+        }
+        err(StatusCode::NOT_FOUND)
+    })
+    .await;
+    let result = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_network_status",
+        json!({"iata": "ARN", "scope": "#target"}),
+    )
+    .await;
+    let env = &result["result"]["structuredContent"];
+    assert_eq!(env["status"], "Complete", "{result}");
+    assert_eq!(env["data"]["scopeStats"]["stats"]["packetCount"], 7);
+    let absent = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_network_status",
+        json!({"iata": "ARN", "scope": "#absent"}),
+    )
+    .await;
+    assert_eq!(absent["result"]["structuredContent"]["status"], "Partial");
+    assert!(
+        absent
+            .to_string()
+            .contains("absent from complete scope list")
+    );
+}
