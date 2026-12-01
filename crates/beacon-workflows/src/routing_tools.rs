@@ -24,7 +24,7 @@ struct Args {
     iatas: Option<Vec<String>>,
     hop_count: Option<u32>,
     cursor: Option<u64>,
-    cursor_id: Option<u32>,
+    cursor_id: Option<u64>,
     cursor_tag: Option<String>,
     limit: Option<u32>,
     from: Option<String>,
@@ -134,7 +134,7 @@ impl RoutingTools {
             .is_some_and(|id| id == 0 || id > i32::MAX as u32)
             || args
                 .cursor_id
-                .is_some_and(|id| id == 0 || id > i32::MAX as u32)
+                .is_some_and(|id| id == 0 || id > 9_007_199_254_740_991)
             || args
                 .hop_count
                 .is_some_and(|count| count == 0 || count > i32::MAX as u32)
@@ -257,8 +257,13 @@ impl RoutingTools {
                 json!({"items":result.items.into_iter().take(limit as usize).collect::<Vec<_>>(),"pagination":pagination}),
             );
         }
-        put("limit", Some(limit.to_string()));
-        let op = if name == "beacon_list_routes" {
+        let route_list = name == "beacon_list_routes";
+        // /routes returns an array, not a page object. Fetch one lookahead
+        // row to distinguish an exactly-full last page from a real next
+        // page. The upstream cap is 200; our public result cap stays 50.
+        let upstream_limit = if route_list { limit + 1 } else { limit };
+        put("limit", Some(upstream_limit.to_string()));
+        let op = if route_list {
             Operation::Routes
         } else {
             Operation::Traces
@@ -276,8 +281,13 @@ impl RoutingTools {
             .cloned()
             .collect::<Vec<_>>();
         let mut pagination = json!({"hasMore":false});
-        if let Some(last) = items.last().filter(|_| items.len() == limit as usize) {
-            let cursor = if name == "beacon_list_routes" {
+        let has_more = if route_list {
+            source.len() > limit as usize
+        } else {
+            items.len() == limit as usize
+        };
+        if let Some(last) = items.last().filter(|_| has_more) {
+            let cursor = if route_list {
                 json!({"cursor":last["lastSeen"],"cursorId":last["id"]})
             } else {
                 json!({"cursor":last["lastHeardAt"],"cursorTag":last["traceTag"]})
@@ -288,6 +298,11 @@ impl RoutingTools {
                     .is_some_and(|fields| !fields.values().any(Value::is_null))
             {
                 pagination = json!({"hasMore":true,"nextCursor":cursor});
+            } else if route_list {
+                return Err(GatewayError::new(
+                    ErrorCode::Unavailable,
+                    "Beacon returned a route page without a valid compound cursor",
+                ));
             }
         }
         Ok(json!({"items":items,"pagination":pagination}))

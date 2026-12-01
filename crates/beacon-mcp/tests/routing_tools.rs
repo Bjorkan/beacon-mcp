@@ -32,7 +32,16 @@ async fn setup() -> (
                 let (status, data) = match request.uri().path() {
                     "/api/v1/routes" => {
                         let query = request.uri().query().unwrap_or_default();
-                        let data = if query.split('&').any(|p| p == "iata=JKG") {
+                        let data = if query.contains("iata=ARN") && query.contains("cursor=42")
+                            && query.contains("cursorId=3000000001")
+                        {
+                            json!([{"id": 3000000000u64, "lastSeen": 42, "iata": "ARN"}])
+                        } else if query.contains("iata=ARN") && query.contains("limit=2") {
+                            json!([
+                                {"id": 3000000001u64, "lastSeen": 42, "iata": "ARN"},
+                                {"id": 3000000000u64, "lastSeen": 42, "iata": "ARN"}
+                            ])
+                        } else if query.split('&').any(|p| p == "iata=JKG") {
                             json!([{"id": 8, "hopCount": 2, "iata": "JKG"}])
                         } else if query.split('&').any(|p| p == "iata=ZZZ") {
                             json!([])
@@ -177,6 +186,47 @@ async fn route_list_forwards_area_and_never_falls_back_to_global() {
             })
         }));
     }
+    token.cancel();
+    for task in tasks {
+        task.abort();
+    }
+}
+
+#[tokio::test]
+async fn route_list_continuation_preserves_both_cursor_components_and_area() {
+    let (client, root, seen, token, tasks) = setup().await;
+    let page = rpc(
+        &client,
+        &root,
+        "beacon_routes",
+        json!({"mode": "list", "iata": "ARN", "limit": 1}),
+    )
+    .await;
+    let data = &page["structuredContent"]["data"];
+    assert_eq!(data["items"].as_array().unwrap().len(), 1);
+    let continuation = data["continuation"].as_str().unwrap();
+    let next = rpc(
+        &client,
+        &root,
+        "beacon_routes",
+        json!({"mode": "list", "iata": "ARN", "limit": 1, "continuation": continuation}),
+    )
+    .await;
+    let data = &next["structuredContent"]["data"];
+    assert_eq!(data["items"][0]["id"], 3000000000u64);
+    assert_eq!(data["pagination"]["hasMore"], false);
+    assert!(data.get("continuation").is_none());
+    assert!(seen.lock().unwrap().iter().any(|q| {
+        q.contains("iata=ARN") && q.contains("cursor=42") && q.contains("cursorId=3000000001")
+    }));
+    let bad = rpc(
+        &client,
+        &root,
+        "beacon_routes",
+        json!({"mode": "list", "iata": "JKG", "limit": 1, "continuation": continuation}),
+    )
+    .await;
+    assert_eq!(bad["isError"], true, "{bad}");
     token.cancel();
     for task in tasks {
         task.abort();

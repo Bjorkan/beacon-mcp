@@ -2945,10 +2945,13 @@ impl UnifiedTools {
 
     async fn routes(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         let context = self.context_for(args);
-        // R15: routes has no opaque continuation in this catalog (use limit +
-        // explicit filters per mode). Rejected pre-upstream, never ignored.
-        if args.get("continuation").is_some() {
-            return Err(invalid("beacon_routes does not support continuation"));
+        let list_mode = args.get("mode").and_then(Value::as_str) == Some("list")
+            || (args.get("mode").is_none()
+                && ["from", "to", "tag", "pathKey", "hash"]
+                    .iter()
+                    .all(|key| !args.contains_key(*key)));
+        if args.get("continuation").is_some() && !list_mode {
+            return Err(invalid("continuation is only supported for route list mode"));
         }
         // R06: list/search/trace/observations all wired. Search needs explicit
         // from+to; trace needs an 8-hex tag; observations need the composite
@@ -3157,9 +3160,12 @@ impl UnifiedTools {
             if let Some(iata) = args.get("iata") {
                 map.insert("iata".to_owned(), iata.clone());
             }
+            if let Some(token) = args.get("continuation") {
+                map.insert("continuation".to_owned(), token.clone());
+            }
             match Self::call_counted(
                 &context,
-                self.routing.execute("beacon_list_routes", Some(map)),
+                self.explore.execute_paged_task("route.list", map),
             )
             .await
             {
@@ -3168,7 +3174,7 @@ impl UnifiedTools {
                     json!({}),
                     json!(args),
                     data,
-                    "compound cursor; reuse exact nextCursor".to_owned(),
+                    "compound cursor; replay continuation with original filters".to_owned(),
                     vec!["route.list".to_owned()],
                     vec![],
                     vec![],

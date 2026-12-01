@@ -3777,7 +3777,7 @@
   },
   "beacon_routes": {
     "name": "beacon_routes",
-    "description": "Saved routes, traces, and retained evidence. Route keys are IATA-scoped; TRACE widths excluded; no present-reachability claims from retained data.",
+    "description": "Saved routes, traces, and retained evidence. Route keys are IATA-scoped; TRACE widths excluded; no present-reachability claims from retained data. List mode returns an opaque continuation for more pages; replay it with the original IATA and limit.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
