@@ -239,7 +239,7 @@ impl UnifiedTools {
 
     /// Canonical resource links for tool results. Only validated canonical
     /// URIs are emitted; tool-only clients ignore them safely.
-    fn links_for(args: &Map<String, Value>) -> Vec<String> {
+    fn links_for(name: &str, args: &Map<String, Value>) -> Vec<String> {
         use beacon_domain::resources::parse_uri;
         let mut candidates = Vec::new();
         // R07: id-based links are NOT built from raw args (a node UUID must
@@ -254,8 +254,13 @@ impl UnifiedTools {
         if let Some(tag) = args.get("tag").and_then(Value::as_str) {
             candidates.push(format!("beacon://traces/{tag}"));
         }
-        candidates.push("beacon://server/capabilities".to_owned());
-        candidates.push("beacon://docs/v2/overview".to_owned());
+        // Static/discovery resources belong on capability discovery, not
+        // every task response. Some clients eagerly read every resource_link.
+        // They remain independently discoverable and readable.
+        if name == "beacon_capabilities" {
+            candidates.push("beacon://server/capabilities".to_owned());
+            candidates.push("beacon://docs/v2/overview".to_owned());
+        }
         candidates
             .into_iter()
             .filter(|uri| parse_uri(uri).is_some())
@@ -263,8 +268,8 @@ impl UnifiedTools {
             .collect()
     }
 
-    fn with_links(mut envelope: Value, args: &Map<String, Value>) -> Value {
-        let mut links = Self::links_for(args);
+    fn with_links(name: &str, mut envelope: Value, args: &Map<String, Value>) -> Value {
+        let mut links = Self::links_for(name, args);
         // Verified typed identity links from the envelope subject (never from
         // unverified args): node UUIDs link only node resources, observer
         // UUIDs only observer resources.
@@ -322,7 +327,7 @@ impl UnifiedTools {
             _ => Err(invalid("unknown Beacon tool")),
         };
         result.map(|envelope| {
-            let mut envelope = Self::with_links(envelope, &map);
+            let mut envelope = Self::with_links(name, envelope, &map);
             Self::attach_next_calls(name, &mut envelope);
             envelope
         })
@@ -334,6 +339,26 @@ impl UnifiedTools {
     fn attach_next_calls(tool: &str, envelope: &mut Value) {
         let status = envelope.get("status").and_then(Value::as_str);
         if !matches!(status, Some("Complete" | "Partial")) {
+            return;
+        }
+        // A continuation is bound to the original arguments. Return the
+        // complete executable next request, not just a token that requires
+        // the client to reconstruct those arguments from memory.
+        if envelope
+            .pointer("/data/pagination/hasMore")
+            .and_then(Value::as_bool)
+            == Some(true)
+            && let Some(token) = envelope
+                .pointer("/data/continuation")
+                .and_then(Value::as_str)
+            && let Some(mut arguments) = envelope.get("query").and_then(Value::as_object).cloned()
+        {
+            arguments.insert("continuation".to_owned(), json!(token));
+            envelope["nextCalls"] = json!([{
+                "tool": tool,
+                "reason": "Fetch the next page using the original filters",
+                "arguments": arguments
+            }]);
             return;
         }
         let hint = match tool {
@@ -1429,6 +1454,24 @@ impl UnifiedTools {
         );
         let mut data = Map::new();
         let mut node = node;
+        // The node detail endpoint embeds its own unpaged neighbor array.
+        // Apply the same requested output bound to that projection in every
+        // tier, independently of whether a separate neighbors read was made.
+        // Preserve the reported knownNeighborCount and distinguish the number
+        // in this upstream response from the total known population.
+        if let Some(items) = node.get_mut("neighbors").and_then(Value::as_array_mut) {
+            let available = items.len();
+            items.truncate(neighbor_limit);
+            data.insert(
+                "embeddedNeighborProjection".to_owned(),
+                json!({
+                    "requestedLimit": neighbor_limit,
+                    "availableInNodeResponse": available,
+                    "returnedCount": items.len(),
+                    "truncated": available > items.len()
+                }),
+            );
+        }
         if args.get("compact").and_then(Value::as_bool) == Some(true) {
             let omitted = Self::compact_node_metadata(&mut node);
             data.insert("compaction".to_owned(), json!({"omittedFields": omitted}));
@@ -3198,6 +3241,12 @@ impl UnifiedTools {
                 "limit".to_owned(),
                 args.get("limit").cloned().unwrap_or(json!(20)),
             );
+            // The upstream route-list endpoint accepts a single IATA.
+            // Preserve it through the typed routing handler (which validates
+            // and uppercases the code); never substitute a global listing.
+            if let Some(iata) = args.get("iata") {
+                map.insert("iata".to_owned(), iata.clone());
+            }
             match Self::call_counted(
                 &context,
                 self.routing.execute("beacon_list_routes", Some(map)),
@@ -3506,11 +3555,15 @@ impl UnifiedTools {
             args.get("iataA").and_then(Value::as_str),
             args.get("iataB").and_then(Value::as_str),
         ) {
-            let _ = (a, b);
+            // The composite handler accepts only its own domain arguments.
+            // Unified presentation options must not be forwarded to it.
+            let map = Map::from_iter([
+                ("iataA".to_owned(), json!(a)),
+                ("iataB".to_owned(), json!(b)),
+            ]);
             match Self::call_counted(
                 &context,
-                self.composite
-                    .execute("beacon_compare_regions", Some(args.clone())),
+                self.composite.execute("beacon_compare_regions", Some(map)),
             )
             .await
             {

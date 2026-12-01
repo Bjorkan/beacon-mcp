@@ -913,7 +913,8 @@
         "neighborLimit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 50
+          "maximum": 50,
+          "description": "Maximum embedded and separate neighbor items returned (default 5). Counts and truncation metadata are preserved."
         },
         "name": {
           "type": "string",
@@ -4392,7 +4393,7 @@
   },
   "beacon_packets": {
     "name": "beacon_packets",
-    "description": "Packet search, full details, node observations, and ID-ordered backfill. Server timestamps differ from observer-reported heardAt; prefer opaque pageCursor across millisecond ties. Packet detail brokers are MQTT arrival sources, not radio hops. Use beacon_explore broker.sources for original broker names.",
+    "description": "Packet search, full details, node observations, and ID-ordered backfill. Server timestamps differ from observer-reported heardAt; prefer opaque pageCursor across millisecond ties. Packet detail brokers are MQTT arrival sources, not radio hops. Use beacon_explore broker.sources for original broker names. When more results are available, execute the returned nextCalls entry with its complete arguments; a bare continuation token does not restore filters.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -4732,7 +4733,7 @@
   },
   "beacon_messages": {
     "name": "beacon_messages",
-    "description": "Public channels, channel details, message search, and backfill. Messages carry channelHash only; hash collisions exist; region filters are mutually exclusive.",
+    "description": "Public channels, channel details, message search, and backfill. Messages carry channelHash only; hash collisions exist; region filters are mutually exclusive. When more results are available, execute the returned nextCalls entry with its complete arguments; a bare continuation token does not restore filters.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,

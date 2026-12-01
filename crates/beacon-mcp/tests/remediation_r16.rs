@@ -342,3 +342,39 @@ async fn r16_polling_mixed_errors_never_notfound() {
         "{both404}"
     );
 }
+
+#[tokio::test]
+async fn regional_comparison_detail_does_not_pollute_domain_arguments() {
+    let (h, _t) = setup_with(|path, _| {
+        if path == "/api/v1/stats/overview" {
+            return ok(json!({"activeIatas": 1, "totalPackets": 5}));
+        }
+        err(StatusCode::NOT_FOUND)
+    })
+    .await;
+    let valid = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_compare",
+        json!({"iataA": "ARN", "iataB": "JKG", "detail": "summary"}),
+    )
+    .await;
+    assert_eq!(
+        valid["result"]["structuredContent"]["status"], "Complete",
+        "{valid}"
+    );
+    let before = h.hits.load(Ordering::SeqCst);
+    let same = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_compare",
+        json!({"iataA": "ARN", "iataB": "arn", "detail": "summary"}),
+    )
+    .await;
+    assert!(
+        same.to_string()
+            .contains("iataA and iataB must be different"),
+        "{same}"
+    );
+    assert_eq!(h.hits.load(Ordering::SeqCst), before);
+}
