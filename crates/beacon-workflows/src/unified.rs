@@ -2138,22 +2138,47 @@ impl UnifiedTools {
                     // Execution success is not historical coverage. Preserve
                     // the upstream coverage counters/status, and surface
                     // incomplete evidence at the task level.
-                    let coverage_status = data.pointer("/coverage/status")
-                        .and_then(Value::as_str).unwrap_or("unknown").to_owned();
-                    let incomplete = data.pointer("/coverage/partialHours").and_then(Value::as_u64).is_some_and(|n| n > 0)
-                        || data.pointer("/coverage/missingHours").and_then(Value::as_u64).is_some_and(|n| n > 0)
-                        || matches!(coverage_status.as_str(), "partial" | "missing" | "incomplete");
+                    let coverage_status = data
+                        .pointer("/coverage/status")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown")
+                        .to_owned();
+                    let incomplete = data
+                        .pointer("/coverage/partialHours")
+                        .and_then(Value::as_u64)
+                        .is_some_and(|n| n > 0)
+                        || data
+                            .pointer("/coverage/missingHours")
+                            .and_then(Value::as_u64)
+                            .is_some_and(|n| n > 0)
+                        || matches!(
+                            coverage_status.as_str(),
+                            "partial" | "missing" | "incomplete"
+                        );
                     data["coverageStatus"] = json!(coverage_status);
                     let warnings = if incomplete {
                         vec!["observer directory contains partial or missing hours; observation counts are not complete-window totals".to_owned()]
-                    } else { vec![] };
+                    } else {
+                        vec![]
+                    };
                     Ok(envelope_json(
-                        if incomplete { Completion::Partial } else { Completion::Complete },
-                        json!({}), json!(args), data,
-                        format!("directory overview; historical coverage: {coverage_status}; execution and coverage are distinct"),
-                        vec!["observer.directory".to_owned()], vec![], warnings, vec![],
+                        if incomplete {
+                            Completion::Partial
+                        } else {
+                            Completion::Complete
+                        },
+                        json!({}),
+                        json!(args),
+                        data,
+                        format!(
+                            "directory overview; historical coverage: {coverage_status}; execution and coverage are distinct"
+                        ),
+                        vec!["observer.directory".to_owned()],
+                        vec![],
+                        warnings,
+                        vec![],
                     ))
-                },
+                }
                 Err(error) => {
                     if Self::is_validation(&error) {
                         return Err(error);
