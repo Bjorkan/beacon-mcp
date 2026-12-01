@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { memoryAdapter } from './store.mjs';
 import { openDatabase } from './database.mjs';
 import { DurableVault } from './durable-vault.mjs';
-import { clientPolicy, validRegistration, validCimd, metadataFetcher } from './client-policy.mjs';
+import { clientPolicy, cimdEnabled, isCimdId, interactionRedirect, normalizeNative, validRegistration, validCimd, metadataFetcher } from './client-policy.mjs';
 import { secret as readSecret } from './secrets.mjs';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
@@ -45,10 +45,11 @@ export function config(env) {
   if (!/^([1-9]|[12][0-9]|30)$/.test(days)) throw new Error('BROKER_GRANT_TTL_DAYS must be 1–30');
   const issuer = beaconOrigin + PREFIX;
   const policy = clientPolicy(env);
+  policy.blockedOrigins = new Set([beaconOrigin, resource]);
   // CIMD draft-03 requires a non-root path and separates client identity
   // from the authorization/resource server. Fail at startup on bad policy.
   for (const id of policy.metadata) {
-    if (new URL(id).pathname === '/' || id === issuer || id === resource) {
+    if (!isCimdId(id, policy) || id === issuer || id === resource) {
       throw new Error('Invalid CIMD client identity');
     }
   }
@@ -64,7 +65,7 @@ export function config(env) {
 const esc = value => String(value).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, metadataFetch = fetch) {
+export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, metadataFetch) {
   if (cfg.personal && !database) throw new Error('Personal access requires the durable vault');
   const grantSeconds = (cfg.grantDays ?? 7) * 86400;
   const vault = database ? new DurableVault(beacon, database, { ttl: grantSeconds * 1000 }) : new Vault(beacon, 512, grantSeconds * 1000);
@@ -73,8 +74,8 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
   const consenting = new Set(), linkingUsers = new Set();
   const provider = new Provider(cfg.issuer, {
     adapter: database?.adapter ?? memoryAdapter(),
-    // Public DCR must not turn the authorization server into an SSRF proxy.
-    // Neither client metadata URL resolution nor remote key retrieval is used.
+    // All remote CIMD/JWKS retrieval is bounded and DNS-pinned by the broker.
+    // DCR cannot register remote key URLs or other server-side fetch targets.
     fetch: metadataFetcher(cfg.policy, metadataFetch),
     jwks: { keys: [key] },
     cookies: { keys: [database?.cookieKey ?? randomBytes(32).toString('base64url')], names: {
@@ -87,7 +88,7 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
       grant_types: [], response_types: [], redirect_uris: [],
     }],
     clientAuthMethods: ['none', 'client_secret_basic', 'client_secret_post',
-      ...(cfg.policy.metadata.size ? ['private_key_jwt'] : [])],
+      ...(cimdEnabled(cfg.policy) ? ['private_key_jwt'] : [])],
     responseTypes: ['code'],
     subjectTypes: ['public'],
     pkce: { required: () => true },
@@ -115,8 +116,8 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
       devInteractions: { enabled: false },
       // oidc-provider 9.15.1 implements CIMD draft-03. Acknowledge the exact
       // reviewed revision, never silently accept a future experimental draft.
-      clientIdMetadataDocument: { enabled: cfg.policy.metadata.size > 0, ack: 'draft-03',
-        allowFetch: (_ctx, id) => id !== cfg.issuer && id !== cfg.resource && cfg.policy.metadata.has(id),
+      clientIdMetadataDocument: { enabled: cimdEnabled(cfg.policy), ack: 'draft-03',
+        allowFetch: (_ctx, id) => id !== cfg.issuer && id !== cfg.resource && isCimdId(id, cfg.policy),
         allowClient: (_ctx, client) => validCimd(client, cfg.policy) },
       requestObjects: { enabled: false },
       dPoP: { enabled: false },
@@ -173,18 +174,11 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
     }
     return info;
   }
-  function safeRedirect(raw) {
-    try {
-      const target = new URL(raw);
-      return !target.username && !target.password && !target.hash &&
-        (target.protocol === 'https:' || (target.protocol === 'http:' &&
-          ['127.0.0.1', '[::1]', 'localhost'].includes(target.hostname)));
-    } catch { return false; }
-  }
   const interaction = '/interaction/:uid';
   router.get(interaction, security, async (req, res) => {
     const info = await details(req, res);
-    if (!safeRedirect(info.params.redirect_uri) || !cfg.policy.redirects.has(info.params.redirect_uri)) return res.sendStatus(403);
+    const client = await provider.Client.find(info.params.client_id);
+    if (!interactionRedirect(client, info.params.redirect_uri, cfg.policy)) return res.sendStatus(403);
     const user = await beacon.user(browserSession(req.headers.cookie));
     if (!user) return page(res, 'Sign in to Beacon',
       '<p><a target="_blank" rel="noopener noreferrer" href="' + esc(cfg.beaconOrigin) +
@@ -195,7 +189,6 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
       return page(res, 'Account changed', '<p>Restart the connection with the intended Beacon account.</p>', 403);
     }
     const consent = info.prompt.name === 'consent';
-    const client = await provider.Client.find(info.params.client_id);
     const requestedScopes = info.prompt.details.missingResourceScopes?.[cfg.resource] ?? [];
     const personalConsent = [
       ...(requestedScopes.includes(PERSONAL_SCOPES.atlas) ? ['Read your personal Atlas pins and dashboard settings.'] : []),
@@ -203,8 +196,9 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
       ...(requestedScopes.includes('beacon:atlas:write') ? ['Change or remove your Atlas pins and dashboard settings, including rules removed by unpinning.'] : []),
       ...(requestedScopes.includes('beacon:alerts:write') ? ['Create, change or delete alert rules and turn email or push notifications on or off.'] : []),
     ].map(label => '<p>' + esc(label) + '</p>').join('');
-    const clientHost = cfg.policy.metadata.has(info.params.client_id)
-      ? '<p>Client metadata host: ' + esc(new URL(info.params.client_id).hostname) + '</p>' : '';
+    const clientHost = client.clientIdMetadataDocument === true
+      ? '<p>Client metadata host: ' + esc(new URL(info.params.client_id).hostname) + '</p><p>Published client metadata; application name is self-declared.</p>' :
+      '<p>Unverified dynamically registered client; application name is self-declared.</p>';
     return page(res, consent ? 'Authorize Beacon MCP' : 'Continue with Beacon',
       '<p>Account: ' + esc(user) + '</p><p>Client: ' + esc(client?.clientName ?? info.params.client_id) +
       '</p>' + clientHost + '<p>Registered callback: ' + esc(info.params.redirect_uri) +
@@ -222,7 +216,8 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
       return res.sendStatus(403);
     }
     const info = await details(req, res);
-    if (!safeRedirect(info.params.redirect_uri) || !cfg.policy.redirects.has(info.params.redirect_uri)) return res.sendStatus(403);
+    const client = await provider.Client.find(info.params.client_id);
+    if (!interactionRedirect(client, info.params.redirect_uri, cfg.policy)) return res.sendStatus(403);
     if (req.body?.decision === 'deny') return provider.interactionFinished(req, res,
       { error: 'access_denied', error_description: 'User declined' }, { mergeWithLastSubmission: false });
     if (req.body?.decision !== 'allow') return res.sendStatus(400);
@@ -254,7 +249,7 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
         try { await vault.claimConsent(info.uid, user); }
         catch { return res.status(409).type('text').send('Authorization already submitted or unavailable; restart the connection.'); }
       }
-      if (database && !cfg.policy.metadata.has(info.params.client_id)) await database.promoteClient(info.params.client_id);
+      if (database && client.clientIdMetadataDocument !== true) await database.promoteClient(info.params.client_id);
       grantId = await grant.save();
       linked = await beacon.link(session, user);
       if (!linked) { await grant.destroy(); return res.sendStatus(403); }
@@ -280,6 +275,7 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
   // upstream-body fallback and still performs all protocol validation.
   router.post('/reg', express.json({ limit: '12kb', strict: true }), (req, res, next) => {
     if (cfg.policy.mode === 'disabled') return res.sendStatus(404);
+    normalizeNative(req.body);
     if (!validRegistration(req.body, cfg.policy)) return res.status(400).json({ error: 'invalid_client_metadata' });
     next();
   });

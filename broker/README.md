@@ -63,11 +63,11 @@ verified consent promotes a client into the 512-record registered pool for
 from 1–30 days via `BROKER_GRANT_TTL_DAYS`; access tokens expire after 15
 minutes. Limits remain 512 grants and a 32 MiB encrypted payload budget,
 not a hard on-disk size limit. DCR and global rate limits remain in place.
-DCR is disabled by default; only the explicitly selected restricted or
-initial-access-token-protected mode exposes registration. Restricted DCR can
+DCR defaults to open for new client-neutral deployments. Existing explicit
+allowlist settings retain restrictive registration. DCR can
 still exhaust the pending pool temporarily; use per-client proxy limits.
-CIMD uses exact operator-configured metadata/JWKS URLs and callback allowlists.
-Outbound metadata requests disallow redirects and are size/time bounded. No multi-replica sharing is supported; an exclusive Linux flock prevents a second broker from opening the directory. The host needs a local filesystem supporting flock; non-container execution requires util-linux flock. Consumed refresh tokens have a separate 256 MiB encrypted payload quota (524288 records) and are retained through grant expiry for replay detection. These are logical limits, not disk quotas. Schema version 2 is migrated transactionally at startup.
+CIMD supports client-neutral public metadata discovery or exact operator allowlists.
+Outbound metadata requests are DNS-pinned, disallow redirects and are size/time bounded. No multi-replica sharing is supported; an exclusive Linux flock prevents a second broker from opening the directory. The host needs a local filesystem supporting flock; non-container execution requires util-linux flock. Consumed refresh tokens have a separate 256 MiB encrypted payload quota (524288 records) and are retained through grant expiry for replay detection. These are logical limits, not disk quotas. Schema version 2 is migrated transactionally at startup.
 
 Revoking either OAuth token ends its entire dedicated grant. Expired or revoked grants are disabled immediately and their dedicated Beacon
 session is queued for cleanup. The broker retries logout using only that
@@ -93,31 +93,56 @@ version-tag pushes; pull requests do not publish. No production login is implied
 
 ## Client registration policy
 
-Choose CIMD (recommended) or explicitly opt in to DCR. Example for the stable
-ChatGPT callback/metadata mode (confirm the exact URLs in your connection's
-management page, as callback-specific variants also exist):
+New Beacon-backed OAuth deployments default to client-neutral **open**
+registration: automatic CIMD discovery and DCR, with exact client-registered
+HTTPS callbacks and native loopback HTTP callbacks (including dynamic ports
+for native clients). No provider names or callback allowlists are required.
+Existing explicit allowlists/restricted DCR configurations retain restrictive
+behavior. Open registration is not anonymous Beacon access: user allowlist,
+PKCE S256, explicit consent, per-client grants, scope policy and native
+session isolation remain mandatory.
+
+To opt in explicitly to the new policy, remove old callback/metadata/JWKS
+allowlists and configure:
 
 ```dotenv
-BROKER_ALLOWED_CALLBACKS=https://chatgpt.com/connector_platform_oauth_redirect
-BROKER_CIMD_URLS=https://chatgpt.com/oauth/client.json
-BROKER_CIMD_JWKS_URLS=https://chatgpt.com/oauth/jwks.json
-BROKER_DCR_MODE=disabled
+BROKER_CLIENT_POLICY=open
+BROKER_DCR_MODE=open
+BROKER_CIMD_ENABLED=true
 ```
 
-The metadata and JWKS URLs must be explicitly trusted HTTPS destinations.
-Do not allowlist untrusted or internally hosted URLs. Use network egress
-controls as defense in depth. CIMD uses the exact draft-03 implementation in pinned oidc-provider 9.15.1.
-It supports none/private_key_jwt; when a client advertises private_key_jwt,
-the provider prefers it even if the singular method is none. Shared-secret
-methods in CIMD metadata are rejected. Metadata identifiers must have a
-non-root path and cannot identify the authorization or resource server.
-Consent displays the metadata hostname. Real client interoperability remains
-subject to testing. For DCR set `BROKER_DCR_MODE=restricted`
-and allowlist exact client callback URLs; for operator-controlled registration
-use `protected` and set `BROKER_DCR_INITIAL_ACCESS_TOKEN` to a random secret.
-A client must be able to send that token; ordinary automatic ChatGPT DCR may
-not support it. Never set the token in public client metadata. Callback
-allowlists do not prove the identity of public DCR clients.
+DCR accepts public clients and supported shared-secret methods; it rejects
+remote keys and other remote request destinations. CIMD supports none and
+private_key_jwt (preferred when advertised), as defined by the pinned
+oidc-provider draft-03 implementation. Consent labels DCR clients unverified
+and CIMD names self-declared; a metadata hostname is not proof of a brand.
+Registered redirect matching is enforced by the provider and rechecked at
+both login and consent. The native loopback port exception does not permit
+host/path/query changes. Non-loopback HTTP and custom URI schemes are excluded.
+
+For a restrictive deployment set BROKER_CLIENT_POLICY=allowlist, configure
+exact comma-separated BROKER_ALLOWED_CALLBACKS, BROKER_CIMD_URLS and
+BROKER_CIMD_JWKS_URLS as appropriate, and set BROKER_DCR_MODE=restricted,
+protected or disabled. Protected registration requires a random initial
+access token supported by the client. BROKER_CIMD_ENABLED=false disables
+CIMD (keep a DCR mode enabled). Explicit allowlists are not silently ignored.
+
+All outbound metadata/JWKS requests, even in allowlist mode, use canonical
+public DNS HTTPS on port 443, no credentials or redirects, a bounded DNS
+resolution and a TLS connection pinned to a checked public address. Private,
+loopback, link-local, special-use, mixed public/private DNS answers and
+the deployment's own origins are rejected. Only GET is supported; no caller
+headers or cookies are sent. Responses are capped at 32 KiB, eight concurrent
+fetches and 120 attempts/minute per broker. Maintain network egress controls
+as defense in depth, including blocking internal routes to globally numbered
+addresses. Public DCR still has 30 registrations/minute and bounded pending
+and promoted client pools; deploy proxy rate limits. A malicious registered
+client can still ask a user to grant its own access; review consent.
+
+Real third-party clients vary in protocol version, OAuth flow and requested
+scopes. The registration policy is vendor-neutral; interoperability is not a
+claim that every client or redirect scheme is supported. CI uses offline
+fixtures only.
 
 ## Optional container deployment
 

@@ -5,6 +5,7 @@ import { request as httpRequest } from 'node:http';
 import { createHash, randomBytes, generateKeyPairSync, sign } from 'node:crypto';
 import { build, config } from './server.mjs';
 import { Beacon } from './beacon.mjs';
+import { clientPolicy } from './client-policy.mjs';
 import { prepareGateway } from './test-support/gateway-integration.mjs';
 import { openDatabase } from './database.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -77,12 +78,14 @@ test('broker publishes path-issuer OAuth discovery and requires a trusted Host',
   })).status, 403);
 });
 
-for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD personal', 'DCR write', 'CIMD write', 'CIMD all write']) test(mode + ': PKCE, consent, refresh across database restart and revocation through real provider', async t => {
+for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD personal', 'DCR write', 'CIMD write', 'CIMD all write', 'DCR open write', 'CIMD open write', 'DCR loopback write']) test(mode + ': PKCE, consent, refresh across database restart and revocation through real provider', async t => {
   let revoked = false, linked = 0, personalReads = 0, mutations = [];
   let call;
   const integration = await prepareGateway(t, () => call.port);
   const cfg = integration ? {...defaultConfig, beaconOrigin: integration.origin, issuer: integration.origin + '/mcp-auth'} : defaultConfig;
   const combined = mode === 'CIMD all write';
+  const open = mode.includes('open') || mode.includes('loopback');
+  const loopback = mode.includes('loopback');
   const writing = mode.endsWith('write');
   const personal = writing || mode.endsWith('personal');
   let atlas = { revision: 1, range:'24h', limit:20, pins:[pin] };
@@ -154,10 +157,11 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
   const otherOperation = isCimd ? 'atlas' : 'alerts';
   const clientMetadata = 'https://client.example.org/client.json';
   const keysUrl = 'https://client.example.org/jwks.json';
-  const redirectUri = 'https://client.example.org/callback';
+  const redirectUri = loopback ? 'http://127.0.0.1:49152/callback' : open ? 'https://arbitrary-agent.example.org/callback' : 'https://client.example.org/callback';
+  const registeredRedirect = loopback ? 'http://127.0.0.1:49151/callback' : redirectUri;
   const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const publicJwk = { ...pair.publicKey.export({ format: 'jwk' }), kid: 'test-key', use: 'sig', alg: 'RS256' };
-  const effective = isCimd ? { ...cfg, personal, personalWrite: personal, policy: { ...cfg.policy, mode: 'disabled', metadata: new Set([clientMetadata]), jwks: new Set([keysUrl]) } } : { ...cfg, personal, personalWrite: personal };
+  const effective = open ? {...cfg, personal, personalWrite:personal, policy:{...clientPolicy({}),blockedOrigins:new Set([cfg.beaconOrigin,cfg.resource])}} : isCimd ? { ...cfg, personal, personalWrite: personal, policy: { ...cfg.policy, mode: 'disabled', metadata: new Set([clientMetadata]), jwks: new Set([keysUrl]) } } : { ...cfg, personal, personalWrite: personal };
   const remote = async url => {
     if (url === keysUrl) return Response.json({ keys: [publicJwk] });
     assert.equal(url, clientMetadata);
@@ -182,7 +186,7 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
   if (!isCimd) {
   const registration = await call(path(metadata.registration_endpoint), {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ redirect_uris: [redirectUri], grant_types: ['authorization_code', 'refresh_token'],
+    body: JSON.stringify({ redirect_uris: [registeredRedirect], grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'], token_endpoint_auth_method: 'none', client_name: 'Offline test' }),
   });
   assert.equal(registration.status, 201, registration.text);
@@ -196,7 +200,8 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
   assert.ok(unsafe.status >= 400, 'remote registration metadata must be rejected');
   } else {
     assert.equal(metadata.client_id_metadata_document_supported, true);
-    assert.equal(metadata.registration_endpoint, undefined);
+    if (open) assert.ok(metadata.registration_endpoint);
+    else assert.equal(metadata.registration_endpoint, undefined);
   }
   const verifier = randomBytes(32).toString('base64url');
   const challenge = createHash('sha256').update(verifier).digest('base64url');
@@ -205,6 +210,13 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
   authorization.search = new URLSearchParams({ client_id: client, redirect_uri: redirectUri,
     response_type: 'code', scope, resource: cfg.resource, state,
     code_challenge: challenge, code_challenge_method: 'S256' });
+  if (open) {
+    const bad = new URL(authorization);
+    bad.searchParams.set('redirect_uri', loopback ? 'http://127.0.0.1:49152/other' : 'https://wrong-agent.example.org/callback');
+    const denied = await call(path(bad));
+    assert.ok(denied.status >= 400, denied.text);
+    assert.equal(denied.headers.location,undefined,'must not redirect to an unregistered callback');
+  }
   const jar = new Map([['beacon_session', 'browser']]);
   const browser = async (url, opts = {}) => {
     assert.equal(new URL(url, cfg.issuer).origin, cfg.beaconOrigin);
@@ -226,6 +238,7 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
     if (reply.status === 200) {
       assert.match(reply.text, /Continue with Beacon|Authorize Beacon MCP/);
       if (isCimd) assert.match(reply.text, /Client metadata host: client\.example\.org/);
+      else assert.match(reply.text,/Unverified dynamically registered client/);
       const crossOrigin = await browser(next, { method: 'POST', headers: {
         Origin: 'https://evil.example.org', 'Content-Type': 'application/x-www-form-urlencoded',
       }, body: 'decision=allow' });
