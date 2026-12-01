@@ -316,3 +316,23 @@ async fn r16_polling_mixed_errors_never_notfound() {
         "{both404}"
     );
 }
+
+#[tokio::test]
+async fn directory_partial_history_is_not_complete_window_evidence() {
+    let (h, _t) = setup_with(|path, _| {
+        if path == "/api/v1/info" { return ok(json!({"serverVersion": "2.3.4", "features": {"polling": true}})); }
+        if path == "/api/v1/observers/directory" {
+            return ok(json!({"items": [{"id": "test", "observationCount": 0}],
+                "hasMore": false, "windowStart": 1, "windowEnd": 2,
+                "coverage": {"status": "partial", "expectedHours": 3, "completeHours": 1, "partialHours": 1, "missingHours": 1}}));
+        }
+        err(StatusCode::NOT_FOUND)
+    }).await;
+    let result = tool_call(&h.client, &h.root, "beacon_polling", json!({})).await;
+    let env = &result["result"]["structuredContent"];
+    assert_eq!(env["status"], "Partial", "{result}");
+    assert_eq!(env["data"]["coverageStatus"], "partial");
+    assert_eq!(env["data"]["coverage"]["missingHours"], 1);
+    assert_eq!(env["data"]["items"][0]["observationCount"], 0);
+    assert!(!env["warnings"].as_array().unwrap().is_empty());
+}
