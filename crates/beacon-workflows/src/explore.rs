@@ -251,9 +251,7 @@ fn operation_input_schema(key: &str, mut schema: Value) -> Result<Value, Gateway
     let properties = schema["properties"]
         .as_object_mut()
         .ok_or_else(schema_error)?;
-    let legacy = properties
-        .remove(spec.legacy)
-        .ok_or_else(schema_error)?;
+    let legacy = properties.remove(spec.legacy).ok_or_else(schema_error)?;
     let number = json!({"type": "integer", "minimum": 1, "maximum": i32::MAX});
     let property = match spec.kind {
         IdentifierKind::Text => legacy,
@@ -270,9 +268,7 @@ fn operation_input_schema(key: &str, mut schema: Value) -> Result<Value, Gateway
     if let Some(alias) = spec.alias {
         properties.insert(alias.to_owned(), property);
     }
-    let required = schema["required"]
-        .as_array_mut()
-        .ok_or_else(schema_error)?;
+    let required = schema["required"].as_array_mut().ok_or_else(schema_error)?;
     required.retain(|field| field.as_str() != Some(spec.legacy));
     if let Some(alias) = spec.alias {
         // Exactly one of the canonical name and the supported legacy alias.
