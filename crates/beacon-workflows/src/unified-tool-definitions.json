@@ -4852,7 +4852,11 @@
               "type": "array",
               "maxItems": 10,
               "description": "Bounded candidates; select a verified UUID, never guess.",
-              "items": {
+              "timestampSemantics": {
+              "type": "object",
+              "description": "Sender clock provenance, filtering basis and message ID ordering; not a reception timestamp."
+            },
+            "items": {
                 "type": "object",
                 "properties": {
                   "id": {
