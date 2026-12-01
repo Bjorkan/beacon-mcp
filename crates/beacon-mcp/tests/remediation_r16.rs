@@ -109,6 +109,33 @@ fn err(status: StatusCode) -> Response<Body> {
 
 // AC1: three modes differ; either issues both upstream reads.
 #[tokio::test]
+async fn duplicate_iata_filters_are_canonicalized_on_the_wire() {
+    let (h, _t) = setup_with(|path, _| {
+        if path == "/api/v1/stats/overview" {
+            return ok(json!({"activeIatas": 2}));
+        }
+        err(StatusCode::NOT_FOUND)
+    })
+    .await;
+    let result = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_network_status",
+        json!({"iatas": ["jkg", "JKG", "arn", "jkg"]}),
+    )
+    .await;
+    assert_eq!(
+        result["result"]["structuredContent"]["status"], "Complete",
+        "{result}"
+    );
+    let queries = h.queries.lock().unwrap().join("\n");
+    assert!(
+        queries.contains("iatas=JKG%2CARN") || queries.contains("iatas=JKG,ARN"),
+        "{queries}"
+    );
+}
+
+#[tokio::test]
 async fn r16_three_modes_differ() {
     let (h, _t) = setup_with(|path, query| {
         if path == "/api/v1/routes/search" {

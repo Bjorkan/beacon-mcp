@@ -159,16 +159,8 @@ impl RoutingTools {
             } else {
                 100
             };
-            if values.is_empty() || values.len() > bound || values.iter().any(|code| !iata(code)) {
-                return Err(invalid("invalid iatas"));
-            }
-            let codes = values
-                .iter()
-                .map(|value| value.trim().to_ascii_uppercase())
-                .collect::<Vec<_>>();
-            if name == "beacon_find_cross_iata_routes"
-                && codes.iter().collect::<std::collections::HashSet<_>>().len() < 2
-            {
+            let codes = crate::filters::normalize_iatas(values.iter().map(String::as_str), bound)?;
+            if name == "beacon_find_cross_iata_routes" && codes.len() < 2 {
                 return Err(invalid("cross-IATA search requires two distinct codes"));
             }
             put("iatas", Some(codes.join(",")));

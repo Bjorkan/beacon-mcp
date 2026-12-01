@@ -112,25 +112,8 @@ impl AnalyticsTools {
             }
         };
         if let Some(iatas) = args.iatas {
-            if iatas.is_empty()
-                || iatas.len() > 20
-                || iatas.iter().any(|code| {
-                    let code = code.trim();
-                    code.len() != 3 || !code.bytes().all(|byte| byte.is_ascii_alphanumeric())
-                })
-            {
-                return Err(invalid("invalid IATA codes"));
-            }
-            put(
-                "iatas",
-                Some(
-                    iatas
-                        .iter()
-                        .map(|value| value.trim().to_ascii_uppercase())
-                        .collect::<Vec<_>>()
-                        .join(","),
-                ),
-            );
+            let normalized = crate::filters::normalize_iatas(iatas.iter().map(String::as_str), 20)?;
+            put("iatas", Some(normalized.join(",")));
         }
         put("region", args.region);
         put("regionId", args.region_id.map(|value| value.to_string()));

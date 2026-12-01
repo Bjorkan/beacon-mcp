@@ -238,14 +238,11 @@ impl ExtraTools {
             let converted = match key.as_str() {
                 "iatas" => {
                     let codes = value.as_array().ok_or_else(|| invalid("invalid iatas"))?;
-                    if codes.is_empty() || codes.len() > 20 {
-                        return Err(invalid("iatas must contain 1-20 values"));
-                    }
-                    codes
+                    let codes = codes
                         .iter()
-                        .map(|code| iata(code.as_str().ok_or_else(|| invalid("invalid IATA"))?))
-                        .collect::<Result<Vec<_>, _>>()?
-                        .join(",")
+                        .map(|code| code.as_str().ok_or_else(|| invalid("invalid IATA")))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    crate::filters::normalize_iatas(codes, 20)?.join(",")
                 }
                 "iata" => iata(value.as_str().ok_or_else(|| invalid("invalid iata"))?)?,
                 "since" | "until" => {
