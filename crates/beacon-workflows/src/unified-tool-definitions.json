@@ -4733,7 +4733,7 @@
   },
   "beacon_messages": {
     "name": "beacon_messages",
-    "description": "Public channels, channel details, message search, and backfill. Messages carry channelHash only; hash collisions exist; region filters are mutually exclusive. When more results are available, execute the returned nextCalls entry with its complete arguments; a bare continuation token does not restore filters.",
+    "description": "Public channels, channel details, message search, and backfill. Messages carry channelHash only; hash collisions exist; region filters are mutually exclusive. When more results are available, execute the returned nextCalls entry with its complete arguments; a bare continuation token does not restore filters. Explicit detail=summary returns message metadata without content; omitted detail, standard and full preserve message content.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,

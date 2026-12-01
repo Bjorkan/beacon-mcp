@@ -3938,6 +3938,19 @@ impl UnifiedTools {
         };
         match result {
             Ok(mut data) => {
+                // Summary explicitly requests message metadata, not content.
+                // Keep default/standard/full compatible with message retrieval,
+                // and preserve IDs and hashes for exact joins and pagination.
+                if args.get("detail").and_then(Value::as_str) == Some("summary") {
+                    if let Some(items) = data.get_mut("items").and_then(Value::as_array_mut) {
+                        for item in items {
+                            if let Some(object) = item.as_object_mut() {
+                                object.remove("content");
+                            }
+                        }
+                    }
+                    data["projection"] = json!({"detail": "summary", "omittedFields": ["content"]});
+                }
                 // Mint opaque token only for message.search (never backfill).
                 if tool == "beacon_search_messages"
                     && let Some(pagination) = data.get("pagination")

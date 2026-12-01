@@ -328,6 +328,46 @@ async fn r16_polling_mixed_errors_never_notfound() {
 }
 
 #[tokio::test]
+async fn explicit_message_summary_omits_only_content() {
+    let (h, _t) = setup_with(|path, _| {
+        let row = json!({"id": 123, "packetHash": "abcdef0123456789", "channelHash": "11",
+            "senderName": "example", "sentAt": 1793121731000u64, "content": "test message",
+            "observationCount": 2, "scope": null, "scopeStatus": "unknown"});
+        match path.as_str() {
+            "/api/v1/messages" => ok(json!({"items": [row], "hasMore": false})),
+            "/api/v1/messages/backfill" => ok(json!([row])),
+            _ => err(StatusCode::NOT_FOUND),
+        }
+    })
+    .await;
+    for backfill in [false, true] {
+        let mut args = if backfill {
+            json!({"afterId": 10})
+        } else {
+            json!({})
+        };
+        let default = tool_call(&h.client, &h.root, "beacon_messages", args.clone()).await;
+        assert_eq!(
+            default["result"]["structuredContent"]["data"]["items"][0]["content"], "test message",
+            "{default}"
+        );
+        for detail in ["summary", "standard", "full"] {
+            args["detail"] = json!(detail);
+            let result = tool_call(&h.client, &h.root, "beacon_messages", args.clone()).await;
+            let data = &result["result"]["structuredContent"]["data"];
+            assert_eq!(data["items"][0]["id"], 123, "{result}");
+            assert_eq!(data["items"][0]["packetHash"], "abcdef0123456789");
+            if detail == "summary" {
+                assert!(data["items"][0].get("content").is_none());
+                assert_eq!(data["projection"]["omittedFields"], json!(["content"]));
+            } else {
+                assert_eq!(data["items"][0]["content"], "test message");
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn regional_comparison_detail_does_not_pollute_domain_arguments() {
     let (h, _t) = setup_with(|path, _| {
         if path == "/api/v1/stats/overview" {
