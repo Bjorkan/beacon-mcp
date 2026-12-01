@@ -164,7 +164,7 @@ impl AnalyticsTools {
                     return Err(invalid("sort must be flood or direct"));
                 }
                 put("sort", args.sort);
-                put("limit", Some(limit.to_string()));
+                put("limit", Some((limit + 1).to_string()));
                 let page = self
                     .client
                     .array_page(Operation::TopAdvertisers, &query, limit as usize + 1)
@@ -174,9 +174,17 @@ impl AnalyticsTools {
                 if truncated {
                     pagination["truncated"] = json!(true);
                 }
-                return Ok(
-                    json!({"items":page.items.into_iter().take(limit as usize).collect::<Vec<_>>(),"pagination":pagination}),
-                );
+                let exhaustive = page.complete && page.items.len() <= limit as usize;
+                let returned = page.items.len().min(limit as usize);
+                return Ok(json!({
+                    "items": page.items.into_iter().take(limit as usize).collect::<Vec<_>>(),
+                    "pagination": pagination,
+                    "ranking": {
+                        "requestedTop": limit, "returnedCount": returned, "exhaustive": exhaustive,
+                        "population": "eligible ranked entries, not all network entities",
+                        "pageable": false
+                    }
+                }));
             }
             _ => return Err(invalid("unknown Beacon analytics tool")),
         };

@@ -316,3 +316,28 @@ async fn r16_polling_mixed_errors_never_notfound() {
         "{both404}"
     );
 }
+
+#[tokio::test]
+async fn ranking_lookahead_distinguishes_top_n_from_exhaustive_result() {
+    let (h, _t) = setup_with(|path, query| {
+        if path == "/api/v1/stats/top-nodes" {
+            if query.contains("limit=3") {
+                return ok(json!([{"id": 1}, {"id": 2}, {"id": 3}]));
+            }
+            if query.contains("limit=5") {
+                return ok(json!([{"id": 1}, {"id": 2}, {"id": 3}]));
+            }
+        }
+        err(StatusCode::NOT_FOUND)
+    }).await;
+    for (limit, exhaustive, returned) in [(2, false, 2), (4, true, 3)] {
+        let result = tool_call(&h.client, &h.root, "beacon_analyze_network",
+            json!({"iata": "ARN", "mode": "topNodes", "limit": limit})).await;
+        let data = &result["result"]["structuredContent"]["data"];
+        assert_eq!(data["ranking"]["requestedTop"], limit, "{result}");
+        assert_eq!(data["ranking"]["returnedCount"], returned);
+        assert_eq!(data["ranking"]["exhaustive"], exhaustive);
+        assert_eq!(data["ranking"]["pageable"], false);
+        assert_eq!(data["pagination"]["hasMore"], false);
+    }
+}
