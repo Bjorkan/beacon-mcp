@@ -331,13 +331,30 @@ async fn message_channel_candidates_preserve_hash_collisions() {
         }
         err(StatusCode::NOT_FOUND)
     }).await;
-    let result = tool_call(&h.client, &h.root, "beacon_messages",
-        json!({"includeChannelCandidates": true})).await;
+    let result = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_messages",
+        json!({"includeChannelCandidates": true}),
+    )
+    .await;
     let data = &result["result"]["structuredContent"]["data"];
     let candidates = &data["channelCandidatesByHash"]["11"];
-    assert_eq!(candidates["candidates"].as_array().unwrap().len(), 2, "{result}");
+    assert_eq!(
+        candidates["candidates"].as_array().unwrap().len(),
+        2,
+        "{result}"
+    );
     assert_eq!(candidates["identityProven"], false);
     assert_eq!(data["items"][0]["channelHash"], "11");
     assert!(data["items"][0].get("channelId").is_none());
-    assert_eq!(h.queries.lock().unwrap().iter().filter(|q| q.starts_with("GET /api/v1/channels?")).count(), 1);
+    assert_eq!(
+        h.queries
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|q| q.starts_with("GET /api/v1/channels?"))
+            .count(),
+        1
+    );
 }
