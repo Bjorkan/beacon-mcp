@@ -324,16 +324,29 @@ async fn message_timestamp_semantics_do_not_treat_sender_clock_as_reception() {
         if path == "/api/v1/messages" {
             return ok(json!({"items": [row], "hasMore": false}));
         }
-        if path == "/api/v1/messages/backfill" { return ok(json!([row])); }
+        if path == "/api/v1/messages/backfill" {
+            return ok(json!([row]));
+        }
         err(StatusCode::NOT_FOUND)
-    }).await;
+    })
+    .await;
     for args in [json!({}), json!({"afterId": 10})] {
-        let order = if args.get("afterId").is_some() { "message_id_ascending" } else { "message_id_descending" };
+        let order = if args.get("afterId").is_some() {
+            "message_id_ascending"
+        } else {
+            "message_id_descending"
+        };
         let result = tool_call(&h.client, &h.root, "beacon_messages", args).await;
         let data = &result["result"]["structuredContent"]["data"];
         assert_eq!(data["items"][0]["sentAt"], 1600000000000u64, "{result}");
-        assert_eq!(data["timestampSemantics"]["sentAt"]["clock"], "sender_reported");
-        assert_eq!(data["timestampSemantics"]["sentAt"]["quality"], "unverified");
+        assert_eq!(
+            data["timestampSemantics"]["sentAt"]["clock"],
+            "sender_reported"
+        );
+        assert_eq!(
+            data["timestampSemantics"]["sentAt"]["quality"],
+            "unverified"
+        );
         assert_eq!(data["timestampSemantics"]["order"], order);
         assert_eq!(data["timestampSemantics"]["receptionTimeAvailable"], false);
     }
