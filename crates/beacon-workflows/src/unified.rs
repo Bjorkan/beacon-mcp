@@ -1429,6 +1429,24 @@ impl UnifiedTools {
         );
         let mut data = Map::new();
         let mut node = node;
+        // The node detail endpoint embeds its own unpaged neighbor array.
+        // Apply the same requested output bound to that projection in every
+        // tier, independently of whether a separate neighbors read was made.
+        // Preserve the reported knownNeighborCount and distinguish the number
+        // in this upstream response from the total known population.
+        if let Some(items) = node.get_mut("neighbors").and_then(Value::as_array_mut) {
+            let available = items.len();
+            items.truncate(neighbor_limit);
+            data.insert(
+                "embeddedNeighborProjection".to_owned(),
+                json!({
+                    "requestedLimit": neighbor_limit,
+                    "availableInNodeResponse": available,
+                    "returnedCount": items.len(),
+                    "truncated": available > items.len()
+                }),
+            );
+        }
         if args.get("compact").and_then(Value::as_bool) == Some(true) {
             let omitted = Self::compact_node_metadata(&mut node);
             data.insert("compaction".to_owned(), json!({"omittedFields": omitted}));

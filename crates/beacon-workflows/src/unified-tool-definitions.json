@@ -913,7 +913,8 @@
         "neighborLimit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 50
+          "maximum": 50,
+          "description": "Maximum embedded and separate neighbor items returned (default 5). Counts and truncation metadata are preserved."
         },
         "name": {
           "type": "string",
