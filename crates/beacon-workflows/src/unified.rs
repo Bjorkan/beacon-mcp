@@ -3157,17 +3157,33 @@ impl UnifiedTools {
             )
             .await
             {
-                Ok(data) => Ok(envelope_json(
-                    Completion::Complete,
-                    json!({}),
-                    json!(args),
-                    data,
-                    "compound cursor; reuse exact nextCursor".to_owned(),
-                    vec!["route.list".to_owned()],
-                    vec![],
-                    vec![],
-                    vec![],
-                )),
+                Ok(mut data) => {
+                    // Summary retains route identity, hop hashes and resolved
+                    // node IDs/names; the verbose public keys and coordinates
+                    // are available in full/standard and the expert operation.
+                    if args.get("detail").and_then(Value::as_str) == Some("summary") {
+                        if let Some(items) = data.get_mut("items").and_then(Value::as_array_mut) {
+                            for item in items {
+                                if let Some(hops) = item.get_mut("hops").and_then(Value::as_array_mut) {
+                                    for hop in hops {
+                                        if let Some(node) = hop.get_mut("node").and_then(Value::as_object_mut) {
+                                            for key in ["publicKey", "latitude", "longitude"] {
+                                                node.remove(key);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        data["projection"] = json!({"detail": "summary", "omittedFields": ["hops[].node.publicKey", "hops[].node.latitude", "hops[].node.longitude"]});
+                    }
+                    Ok(envelope_json(
+                        Completion::Complete,
+                        json!({}), json!(args), data,
+                        "compound cursor; reuse exact nextCursor".to_owned(),
+                        vec!["route.list".to_owned()], vec![], vec![], vec![],
+                    ))
+                },
                 Err(error) => {
                     if Self::is_validation(&error) {
                         return Err(error);
