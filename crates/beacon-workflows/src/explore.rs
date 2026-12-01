@@ -32,6 +32,17 @@ pub fn list(
     if limit == 0 || limit > MAX_LIST {
         return Err(invalid("limit must be from 1 to 50"));
     }
+    // Derive category validation from the same registry used to populate
+    // discovery. An unknown category is not an empty valid result.
+    let valid_categories = categories();
+    if let Some(category) = category
+        && !valid_categories.contains(&category)
+    {
+        return Err(invalid(format!(
+            "unknown discovery category '{category}'; valid categories: {}",
+            valid_categories.join(", ")
+        )));
+    }
     // Collect full filtered catalog (cheap, no upstream) then bound with an
     // opaque offset continuation so all 54 keys stay discoverable despite
     // the max-50 per-call bound. Token binds op + category filter.
@@ -80,7 +91,7 @@ pub fn list(
         "total": total,
         "hasMore": has_more,
         "truncated": false,
-        "categories": categories(),
+        "categories": valid_categories,
     });
     if has_more {
         let token = beacon_api::continuation::encode(
