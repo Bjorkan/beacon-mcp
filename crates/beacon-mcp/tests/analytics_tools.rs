@@ -33,6 +33,7 @@ async fn setup() -> (
                     "/api/v1/stats/top-nodes" => {
                         (StatusCode::OK, json!([{"id": "n1", "count": 5}]))
                     }
+                    "/api/v1/iatas" => (StatusCode::OK, json!([{"iata": "ARN"}])),
                     "/api/v1/stats/overview" => (StatusCode::OK, json!({"totalPackets": 10})),
                     _ => (
                         StatusCode::NOT_FOUND,
