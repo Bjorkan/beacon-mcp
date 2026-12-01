@@ -323,13 +323,30 @@ async fn r16_polling_mixed_errors_never_notfound() {
 #[tokio::test]
 async fn network_status_distinguishes_unknown_area_from_measured_zero() {
     let (h, _t) = setup_with(|path, _| {
-        if path == "/api/v1/iatas" { return ok(json!([{"iata": "ARN"}])); }
-        if path == "/api/v1/stats/overview" { return ok(json!({"activeIatas": 0, "totalPackets": 0})); }
+        if path == "/api/v1/iatas" {
+            return ok(json!([{"iata": "ARN"}]));
+        }
+        if path == "/api/v1/stats/overview" {
+            return ok(json!({"activeIatas": 0, "totalPackets": 0}));
+        }
         err(StatusCode::NOT_FOUND)
-    }).await;
-    let known = tool_call(&h.client, &h.root, "beacon_network_status", json!({"iata": "arn"})).await;
-    assert_eq!(known["result"]["structuredContent"]["status"], "Complete", "{known}");
-    assert_eq!(known["result"]["structuredContent"]["data"]["totalPackets"], 0);
+    })
+    .await;
+    let known = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_network_status",
+        json!({"iata": "arn"}),
+    )
+    .await;
+    assert_eq!(
+        known["result"]["structuredContent"]["status"], "Complete",
+        "{known}"
+    );
+    assert_eq!(
+        known["result"]["structuredContent"]["data"]["totalPackets"],
+        0
+    );
     for args in [json!({"iata": "ZZZ"}), json!({"iatas": ["ARN", "ZZZ"]})] {
         let before = h.hits.load(Ordering::SeqCst);
         let unknown = tool_call(&h.client, &h.root, "beacon_network_status", args).await;
@@ -340,6 +357,15 @@ async fn network_status_distinguishes_unknown_area_from_measured_zero() {
         assert_eq!(h.hits.load(Ordering::SeqCst) - before, 1);
     }
     let (failed, _t2) = setup_with(|_, _| err(StatusCode::NOT_FOUND)).await;
-    let result = tool_call(&failed.client, &failed.root, "beacon_network_status", json!({"iata": "ARN"})).await;
-    assert_eq!(result["result"]["structuredContent"]["status"], "Unavailable", "{result}");
+    let result = tool_call(
+        &failed.client,
+        &failed.root,
+        "beacon_network_status",
+        json!({"iata": "ARN"}),
+    )
+    .await;
+    assert_eq!(
+        result["result"]["structuredContent"]["status"], "Unavailable",
+        "{result}"
+    );
 }
