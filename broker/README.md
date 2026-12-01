@@ -63,10 +63,9 @@ verified consent promotes a client into the 512-record registered pool for
 from 1–30 days via `BROKER_GRANT_TTL_DAYS`; access tokens expire after 15
 minutes. Limits remain 512 grants and a 32 MiB encrypted payload budget,
 not a hard on-disk size limit. DCR and global rate limits remain in place.
-DCR defaults to open for new client-neutral deployments. Existing explicit
-allowlist settings retain restrictive registration. DCR can
+DCR is available automatically in every Beacon-backed OAuth deployment. DCR can
 still exhaust the pending pool temporarily; use per-client proxy limits.
-CIMD supports client-neutral public metadata discovery or exact operator allowlists.
+CIMD supports client-neutral public metadata discovery.
 Outbound metadata requests are DNS-pinned, disallow redirects and are size/time bounded. No multi-replica sharing is supported; an exclusive Linux flock prevents a second broker from opening the directory. The host needs a local filesystem supporting flock; non-container execution requires util-linux flock. Consumed refresh tokens have a separate 256 MiB encrypted payload quota (524288 records) and are retained through grant expiry for replay detection. These are logical limits, not disk quotas. Schema version 2 is migrated transactionally at startup.
 
 Revoking either OAuth token ends its entire dedicated grant. Expired or revoked grants are disabled immediately and their dedicated Beacon
@@ -93,23 +92,17 @@ version-tag pushes; pull requests do not publish. No production login is implied
 
 ## Client registration policy
 
-New Beacon-backed OAuth deployments default to client-neutral **open**
-registration: automatic CIMD discovery and DCR, with exact client-registered
-HTTPS callbacks and native loopback HTTP callbacks (including dynamic ports
-for native clients). No provider names or callback allowlists are required.
-Existing explicit allowlists/restricted DCR configurations retain restrictive
-behavior. Open registration is not anonymous Beacon access: user allowlist,
-PKCE S256, explicit consent, per-client grants, scope policy and native
-session isolation remain mandatory.
-
-To opt in explicitly to the new policy, remove old callback/metadata/JWKS
-allowlists and configure:
-
-```dotenv
-BROKER_CLIENT_POLICY=open
-BROKER_DCR_MODE=open
-BROKER_CIMD_ENABLED=true
-```
+All Beacon-backed OAuth deployments use automatic CIMD discovery and DCR,
+with client-registered HTTPS callbacks and native loopback HTTP callbacks
+(including dynamic ports for native clients). No provider names or callback
+allowlists are required. The former manual client-registration policy has
+been removed, including its initial registration token and client-specific
+environment settings. Delete those obsolete settings from deployment
+configuration. On upgrade, the registration endpoint and CIMD discovery are
+available automatically; the existing account authorization policy, encrypted
+database, grants and scope permissions remain unchanged. Registration is not
+anonymous Beacon access: user authorization policy, PKCE S256, explicit
+consent and isolated per-client grants remain mandatory.
 
 DCR accepts public clients and supported shared-secret methods; it rejects
 remote keys and other remote request destinations. CIMD supports none and
@@ -120,14 +113,7 @@ Registered redirect matching is enforced by the provider and rechecked at
 both login and consent. The native loopback port exception does not permit
 host/path/query changes. Non-loopback HTTP and custom URI schemes are excluded.
 
-For a restrictive deployment set BROKER_CLIENT_POLICY=allowlist, configure
-exact comma-separated BROKER_ALLOWED_CALLBACKS, BROKER_CIMD_URLS and
-BROKER_CIMD_JWKS_URLS as appropriate, and set BROKER_DCR_MODE=restricted,
-protected or disabled. Protected registration requires a random initial
-access token supported by the client. BROKER_CIMD_ENABLED=false disables
-CIMD (keep a DCR mode enabled). Explicit allowlists are not silently ignored.
-
-All outbound metadata/JWKS requests, even in allowlist mode, use canonical
+All outbound metadata/JWKS requests use canonical
 public DNS HTTPS on port 443, no credentials or redirects, a bounded DNS
 resolution and a TLS connection pinned to a checked public address. Private,
 loopback, link-local, special-use, mixed public/private DNS answers and
@@ -214,7 +200,7 @@ Neither probe establishes that a particular Beacon account can sign in.
 Use either each secret environment value or its `_FILE` alternative, never
 both. Mount files read-only into the appropriate containers as Docker Secrets
 or private bind mounts, for example `MCP_OAUTH_CLIENT_SECRET_FILE`,
-`BROKER_STORAGE_KEY_FILE` and `BROKER_DCR_INITIAL_ACCESS_TOKEN_FILE`. Ensure
+`BROKER_STORAGE_KEY_FILE`. Ensure
 UID 1000 can read them and do not expose them in Compose output or logs.
 
 For offline maintenance stop the broker, then use the same Compose files and

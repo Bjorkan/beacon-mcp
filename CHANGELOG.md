@@ -8,7 +8,7 @@ track the gateway's own MCP contract.
 
 - Client-neutral OAuth registration by default (CIMD and DCR), native loopback
   callbacks, explicit redirect binding and DNS-pinned bounded metadata retrieval.
-  Existing explicit allowlists remain restrictive; public mode unchanged.
+  Removes legacy manual OAuth client registration settings; public mode unchanged.
 
 - Preserve the 14 public tools and 54 public GET operations by default.
 - Optional OAuth-scoped Atlas and Alerts reads and four account mutations,

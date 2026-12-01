@@ -1,4 +1,3 @@
-import { secret } from './secrets.mjs';
 import { Resolver } from 'node:dns/promises';
 import { request as httpsRequest } from 'node:https';
 import { BlockList, isIP } from 'node:net';
@@ -27,17 +26,10 @@ function loopbackIdentity(raw) {
   url.port = '';
   return url.href;
 }
-function allowedRedirect(raw, policy, native = false) {
-  if (!safeRedirect(raw)) return false;
-  if (policy.open || policy.redirects.has(raw)) return true;
-  const loop = native && loopbackIdentity(raw);
-  return !!loop && [...policy.redirects].some(uri => loopbackIdentity(uri) === loop);
-}
 // The provider remains authoritative for exact redirect matching and the
-// native-client port exception. Policy is an additional gate, not a bypass.
-export function interactionRedirect(client, raw, policy) {
-  return !!client && allowedRedirect(raw, policy, client.applicationType === 'native') &&
-    client.redirectUriAllowed(raw);
+// native-client port exception. No operator-maintained callback allowlist.
+export function interactionRedirect(client, raw) {
+  return !!client && safeRedirect(raw) && client.redirectUriAllowed(raw);
 }
 
 // Only canonical public DNS HTTPS URLs are eligible for outbound retrieval.
@@ -50,50 +42,19 @@ export function remoteUrl(raw, policy) {
       url.hostname.endsWith('.') || policy?.blockedOrigins?.has(url.origin)) return;
   return url;
 }
-function urls(value, validator) {
-  const values = (value ?? '').split(',').map(s => s.trim()).filter(Boolean);
-  if (values.length > 32 || values.some(v => !validator(v))) throw new Error('Invalid client policy URLs');
-  return new Set(values);
-}
-export function clientPolicy(env) {
-  const redirects = urls(env.BROKER_ALLOWED_CALLBACKS, safeRedirect);
-  const metadata = urls(env.BROKER_CIMD_URLS, remoteUrl);
-  const jwks = urls(env.BROKER_CIMD_JWKS_URLS, remoteUrl);
-  // Existing deployments with explicit allowlists retain their restrictions.
-  const strategy = env.BROKER_CLIENT_POLICY ||
-    (redirects.size || metadata.size || jwks.size || ['restricted','protected','disabled'].includes(env.BROKER_DCR_MODE) ? 'allowlist' : 'open');
-  if (!['open','allowlist'].includes(strategy)) throw new Error('Invalid BROKER_CLIENT_POLICY');
-  const open = strategy === 'open';
-  const mode = env.BROKER_DCR_MODE || (open ? 'open' : 'disabled');
-  if (!['disabled','open','restricted','protected'].includes(mode) ||
-      (open && mode === 'restricted') || (!open && mode === 'open')) throw new Error('Invalid BROKER_DCR_MODE for client policy');
-  if (open && (redirects.size || metadata.size || jwks.size)) throw new Error('Remove allowlists when selecting open client policy');
-  const initialToken = secret(env, 'BROKER_DCR_INITIAL_ACCESS_TOKEN');
-  if (mode === 'protected' && (!initialToken || !/^[A-Za-z0-9._~-]{32,256}$/.test(initialToken))) {
-    throw new Error('Protected DCR requires a random initial access token');
-  }
-  const cimd = env.BROKER_CIMD_ENABLED || String(open || metadata.size > 0);
-  if (!['true','false'].includes(cimd) || (cimd === 'true' && !open && !metadata.size)) throw new Error('Invalid BROKER_CIMD_ENABLED');
-  if (!open && (mode !== 'disabled' || cimd === 'true') && !redirects.size) {
-    throw new Error('BROKER_ALLOWED_CALLBACKS is required in allowlist mode');
-  }
-  if (mode === 'disabled' && cimd === 'false') throw new Error('Configure CIMD or enable DCR');
-  return { open, redirects, metadata, jwks, mode, initialToken, cimd: cimd === 'true' };
-}
-export const cimdEnabled = policy => policy.cimd || policy.metadata.size > 0;
 export function isCimdId(id, policy) {
   const url = remoteUrl(id, policy);
-  return !!url && url.pathname !== '/' && (policy.open || policy.metadata.has(id));
+  return !!url && url.pathname !== '/';
 }
 const methods = new Set(['none','client_secret_basic','client_secret_post']);
 const disallowed = ['sector_identifier_uri','request_uris','backchannel_logout_uri',
   'backchannel_client_notification_endpoint','tls_client_certificate_bound_access_tokens',
   'post_logout_redirect_uris','require_pushed_authorization_requests'];
-export function validRegistration(body, policy) {
+export function validRegistration(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
   const { redirect_uris, grant_types, response_types, token_endpoint_auth_method, application_type } = body;
   return Array.isArray(redirect_uris) && redirect_uris.length > 0 && redirect_uris.length <= 8 &&
-    redirect_uris.every(uri => allowedRedirect(uri, policy, application_type === 'native')) &&
+    redirect_uris.every(safeRedirect) &&
     (!application_type || ['native','web'].includes(application_type)) &&
     (!grant_types || (Array.isArray(grant_types) && grant_types.every(g => ['authorization_code','refresh_token'].includes(g)))) &&
     (!response_types || (Array.isArray(response_types) && response_types.every(r => r === 'code'))) &&
@@ -111,10 +72,9 @@ export function normalizeNative(body) {
 export function validCimd(client, policy) {
   return isCimdId(client.clientId, policy) && Array.isArray(client.redirectUris) &&
     client.redirectUris.length > 0 && client.redirectUris.length <= 8 &&
-    client.redirectUris.every(uri => allowedRedirect(uri, policy, client.applicationType === 'native')) &&
+    client.redirectUris.every(safeRedirect) &&
     ['none','private_key_jwt'].includes(client.clientAuthMethod) &&
-    !client.sectorIdentifierUri && (!client.jwksUri ||
-      (!!remoteUrl(client.jwksUri, policy) && (policy.open || policy.jwks.has(client.jwksUri))));
+    !client.sectorIdentifierUri && (!client.jwksUri || !!remoteUrl(client.jwksUri, policy));
 }
 
 // Reject special-use/non-global ranges, including IPv4-mapped IPv6, NAT64,
@@ -191,8 +151,8 @@ export function metadataFetcher(policy, fetcher = publicHttps) {
   let pending = 0, attempts = 0, started = Date.now();
   return async (input, options = {}) => {
     const raw = typeof input === 'string' ? input : input.href;
-    if (!remoteUrl(raw,policy) || (!policy.open && !policy.metadata.has(raw) && !policy.jwks.has(raw)) || options.method !== 'GET') {
-      throw new Error('Remote OAuth metadata not allowlisted or unsafe');
+    if (!remoteUrl(raw,policy) || options.method !== 'GET') {
+      throw new Error('Unsafe remote OAuth metadata URL or method');
     }
     if (Date.now() - started >= 60000) { started = Date.now(); attempts = 0; }
     if (++attempts > 120 || pending >= 8) throw new Error('OAuth metadata fetch budget exhausted');

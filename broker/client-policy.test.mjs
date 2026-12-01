@@ -1,34 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clientPolicy, validRegistration, metadataFetcher, safeRedirect, publicAddress, pinnedTarget, interactionRedirect, normalizeNative, isCimdId } from './client-policy.mjs';
+import { validRegistration, metadataFetcher, safeRedirect, publicAddress, pinnedTarget, interactionRedirect, normalizeNative, isCimdId } from './client-policy.mjs';
 
-test('registration is explicitly configured, callback-bound and blocks remote keys in DCR', () => {
-  assert.equal(clientPolicy({}).mode, 'open');
-  assert.equal(clientPolicy({}).cimd,true);
-  const p = clientPolicy({ BROKER_DCR_MODE: 'restricted', BROKER_ALLOWED_CALLBACKS: 'https://client.example.org/cb' });
+test('DCR is callback-bound and blocks remote keys and request destinations', () => {
   const good = { redirect_uris: ['https://client.example.org/cb'], token_endpoint_auth_method: 'none' };
-  assert.equal(validRegistration(good, p), true);
-  assert.equal(validRegistration({ ...good, redirect_uris: ['https://client.example.org/other'] }, p), false);
-  assert.equal(validRegistration({ ...good, jwks_uri: 'https://client.example.org/keys' }, p), false);
-  assert.throws(() => clientPolicy({ BROKER_DCR_MODE: 'protected', BROKER_ALLOWED_CALLBACKS: 'https://client.example.org/cb' }), /initial access token/);
+  assert.equal(validRegistration(good),true);
+  assert.equal(validRegistration({...good,jwks_uri:'https://client.example.org/keys'}),false);
+  assert.equal(validRegistration({...good,sector_identifier_uri:'https://client.example.org/sector'}),false);
+  assert.equal(validRegistration({...good,grant_types:['client_credentials']}),false);
 });
-
-test('metadata fetch refuses unlisted URLs and bounds the response body', async () => {
-  const url = 'https://client.example.org/client.json';
-  const p = clientPolicy({ BROKER_CIMD_URLS: url, BROKER_ALLOWED_CALLBACKS: 'https://client.example.org/cb' });
+test('metadata fetch bounds the response body and rejects non-GET', async () => {
   let calls = 0;
-  const f = metadataFetcher(p, async () => { calls++; return new Response('x'.repeat(32769)); });
-  await assert.rejects(f('https://client.example.org/other', { method: 'GET' }), /allowlisted/);
-  assert.equal(calls, 0);
-  await assert.rejects(f(url, { method: 'GET' }), /too large/);
-  assert.equal(calls, 1);
+  const f = metadataFetcher({}, async () => { calls++; return new Response('x'.repeat(32769)); });
+  await assert.rejects(f('https://client.example.org/client.json',{method:'POST'}),/Unsafe/);
+  assert.equal(calls,0);
+  await assert.rejects(f('https://client.example.org/client.json',{method:'GET'}),/too large/);
+  assert.equal(calls,1);
 });
-
 test('open policy accepts arbitrary registered HTTPS and native loopback callbacks, not arbitrary redirects', () => {
-  const p = clientPolicy({});
   const good = uri => ({redirect_uris:[uri],token_endpoint_auth_method:'none'});
   for (const uri of ['https://new-agent.example.org/cb','http://127.0.0.1:49152/cb','http://[::1]:49153/cb','http://localhost:49154/cb']) {
-    assert.equal(validRegistration(good(uri),p),true);
+    assert.equal(validRegistration(good(uri)),true);
   }
   for (const uri of ['http://remote.example.org/cb','javascript:alert(1)','https://user:pass@example.org/cb',
     'https://example.org/cb#fragment','https://example.org/cb?code=wrong','http://127.0.0.2:49152/cb']) {
@@ -36,10 +28,9 @@ test('open policy accepts arbitrary registered HTTPS and native loopback callbac
   }
   assert.equal(normalizeNative(good('http://127.0.0.1:49152/cb')).application_type,'native');
   assert.equal(normalizeNative(good('https://agent.example.org/cb')).application_type,undefined);
-  assert.equal(interactionRedirect({applicationType:'web',redirectUriAllowed:()=>false},'https://agent.example.org/cb',p),false);
-  assert.equal(isCimdId('https://new-agent.example.org/client.json',p),true);
-  assert.equal(isCimdId('https://new-agent.example.org/',p),false);
-  assert.throws(()=>clientPolicy({BROKER_CLIENT_POLICY:'open',BROKER_ALLOWED_CALLBACKS:'https://old.example.org/cb'}),/Remove allowlists/);
+  assert.equal(interactionRedirect({applicationType:'web',redirectUriAllowed:()=>false},'https://agent.example.org/cb'),false);
+  assert.equal(isCimdId('https://new-agent.example.org/client.json',{}),true);
+  assert.equal(isCimdId('https://new-agent.example.org/',{}),false);
 });
 
 test('outbound metadata addresses fail closed before any network transport', async () => {
@@ -53,7 +44,7 @@ test('outbound metadata addresses fail closed before any network transport', asy
   await assert.rejects(pinnedTarget('mixed.example.org',async()=>['8.8.8.8','10.0.0.1']),/not public/);
   await assert.rejects(pinnedTarget('empty.example.org',async()=>[]),/not public/);
   assert.deepEqual(await pinnedTarget('public.example.org',async()=>['8.8.8.8']),{address:'8.8.8.8',family:4});
-  const policy = {...clientPolicy({}),blockedOrigins:new Set(['https://beacon.example.org'])};
+  const policy = {blockedOrigins:new Set(['https://beacon.example.org'])};
   let calls = 0;
   const f = metadataFetcher(policy,async (_url,opts)=>{
     calls++;
@@ -64,7 +55,7 @@ test('outbound metadata addresses fail closed before any network transport', asy
   for (const url of ['https://127.0.0.1/a','https://[::1]/a','https://localhost/a','https://foo.internal/a',
     'http://remote.example.org/a','https://remote.example.org:8443/a','https://beacon.example.org/a',
     'https://user:pass@remote.example.org/a','https://169.254.169.254/a']) {
-    await assert.rejects(f(url,{method:'GET'}),/unsafe/);
+    await assert.rejects(f(url,{method:'GET'}),/Unsafe/);
   }
   assert.equal(calls,0);
   assert.equal((await f('https://arbitrary.example.org/client.json',{method:'GET',headers:{Authorization:'secret'}})).status,200);
