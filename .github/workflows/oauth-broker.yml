@@ -15,9 +15,11 @@ jobs:
       - working-directory: broker
         run: npm ci --ignore-scripts --no-audit --no-fund
       - working-directory: broker
+        run: npm run typecheck
+      - working-directory: broker
         run: npm test
       - working-directory: broker
-        run: npm audit --omit=dev --audit-level=high
+        run: npm audit --audit-level=high
       - name: Build companion image for verification only
         run: docker build --pull -t beacon-mcp-broker:test broker
       - name: Smoke test hardened broker container and persistent data mount
@@ -45,7 +47,7 @@ jobs:
           jq -e '.issuer == "https://beacon.example.org/mcp-auth" and .client_id_metadata_document_supported == true and (.registration_endpoint | type == "string")' /tmp/broker-metadata.json
           jq -e '(.scopes_supported | index("beacon:atlas:read")) != null and (.scopes_supported | index("beacon:atlas:write")) != null and (.scopes_supported | index("beacon:alerts:read")) != null and (.scopes_supported | index("beacon:alerts:write")) != null' /tmp/broker-metadata.json
           test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Host: beacon.example.org' http://127.0.0.1:13001/mcp-auth/delegated)" = 401
-          docker exec broker-test node /app/healthcheck.mjs
+          docker exec broker-test node /app/healthcheck.mts
           test "$(docker exec broker-test id -u)" = 1000
           sudo test -s "$data/broker.db"
           docker restart broker-test
@@ -53,4 +55,4 @@ jobs:
             if curl -fsS -H 'Host: beacon.example.org' http://127.0.0.1:13001/.well-known/oauth-authorization-server/mcp-auth -o /tmp/broker-metadata.json; then break; fi
             sleep 1
           done
-          docker exec broker-test node /app/healthcheck.mjs
+          docker exec broker-test node /app/healthcheck.mts

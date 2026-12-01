@@ -1,36 +1,38 @@
 import { generateKeyPairSync, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { memoryAdapter } from './store.mjs';
-import { openDatabase } from './database.mjs';
-import { DurableVault } from './durable-vault.mjs';
-import { isCimdId, interactionRedirect, normalizeNative, validRegistration, validCimd, metadataFetcher } from './client-policy.mjs';
-import { secret as readSecret } from './secrets.mjs';
+import { memoryAdapter } from './store.mts';
+import { openDatabase } from './database.mts';
+import { DurableVault } from './durable-vault.mts';
+import { isCimdId, interactionRedirect, normalizeNative, validRegistration, validCimd, metadataFetcher } from './client-policy.mts';
+import { secret as readSecret } from './secrets.mts';
 import express from 'express';
+import type { Request, Response, NextFunction } from 'express';
+import type { BrokerConfig, BrokerDatabase, MetadataFetch, ClientMetadata, PersonalOperation, NativeSession, AccessToken, OAuthGrant, AuthResult } from './types.mts';
 import rateLimit from 'express-rate-limit';
 import Provider, { errors } from 'oidc-provider';
-import { Beacon, Vault, browserSession, uuid } from './beacon.mjs';
-import { WRITE_SCOPES, writeRequest } from './personal-write.mjs';
+import { Beacon, Vault, browserSession, uuid } from './beacon.mts';
+import { WRITE_SCOPES, writeRequest } from './personal-write.mts';
 
 const PREFIX = '/mcp-auth';
 const SCOPE = 'beacon:read';
 const PERSONAL_SCOPES = Object.freeze({ atlas: 'beacon:atlas:read', alerts: 'beacon:alerts:read' });
-const personalScopes = cfg => cfg.personal ? [...Object.values(PERSONAL_SCOPES),
+const personalScopes = (cfg: BrokerConfig): string[] => cfg.personal ? [...Object.values(PERSONAL_SCOPES),
   ...(cfg.personalWrite ? new Set(Object.values(WRITE_SCOPES)) : [])] : [];
-const resourceScopes = cfg => [SCOPE, ...personalScopes(cfg)];
-const hasScope = (value, scope) => typeof value === 'string' && value.split(' ').includes(scope);
-function required(env, key) {
+const resourceScopes = (cfg: BrokerConfig): string[] => [SCOPE, ...personalScopes(cfg)];
+const hasScope = (value: unknown, scope: string) => typeof value === 'string' && value.split(' ').includes(scope);
+function required(env: NodeJS.ProcessEnv, key: string): string {
   const value = env[key];
   if (!value || value.length > 2048) throw new Error('Missing or invalid ' + key);
   return value;
 }
-function origin(value) {
+function origin(value: string) {
   const url = new URL(value);
   if (url.protocol !== 'https:' || url.username || url.password || url.search ||
       url.hash || url.pathname !== '/') throw new Error('Expected HTTPS origin');
   return url.origin;
 }
-export function config(env) {
+export function config(env: NodeJS.ProcessEnv): BrokerConfig {
   const beaconOrigin = origin(required(env, 'BROKER_BEACON_ORIGIN'));
   const resource = origin(required(env, 'MCP_PUBLIC_URL'));
   const clientId = required(env, 'MCP_OAUTH_CLIENT_ID');
@@ -56,16 +58,16 @@ export function config(env) {
     personal: personal === 'true', personalWrite: personalWrite === 'true', policy,
     allowed: id => allowAll === 'true' || users.map(uuid).includes(id) };
 }
-const esc = value => String(value).replace(/[&<>"']/g, c =>
+const esc = (value: unknown) => String(value).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, metadataFetch) {
+export function build(cfg: BrokerConfig, beacon: Beacon = new Beacon(cfg.beaconOrigin), database?: BrokerDatabase, metadataFetch?: MetadataFetch) {
   if (cfg.personal && !database) throw new Error('Personal access requires the durable vault');
   const grantSeconds = (cfg.grantDays ?? 7) * 86400;
   const vault = database ? new DurableVault(beacon, database, { ttl: grantSeconds * 1000 }) : new Vault(beacon, 512, grantSeconds * 1000);
   const key = database?.jwk ?? { ...generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'jwk' }),
     use: 'sig', alg: 'RS256', kid: randomBytes(16).toString('hex') };
-  const consenting = new Set(), linkingUsers = new Set();
+  const consenting = new Set<string>(), linkingUsers = new Set<string>();
   const provider = new Provider(cfg.issuer, {
     adapter: database?.adapter ?? memoryAdapter(),
     // All remote CIMD/JWKS retrieval is bounded and DNS-pinned by the broker.
@@ -151,16 +153,16 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
   const app = express();
   app.disable('x-powered-by');
   const router = express.Router();
-  const security = (_req, res, next) => {
+  const security = (_req: Request, res: Response, next: NextFunction) => {
     res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
       'Content-Security-Policy': "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
       'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY' });
     next();
   };
-  const page = (res, title, body, status = 200) =>
+  const page = (res: Response, title: string, body: string, status = 200) =>
     res.status(status).type('html').send('<!doctype html><meta charset="utf-8"><title>' +
       esc(title) + '</title><h1>' + esc(title) + '</h1>' + body);
-  async function details(req, res) {
+  async function details(req: Request, res: Response) {
     const info = await provider.interactionDetails(req, res);
     if (info.uid !== req.params.uid || !['login','consent'].includes(info.prompt.name)) {
       throw new Error('Invalid interaction');
@@ -220,7 +222,7 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
     if (info.prompt.name === 'login') return provider.interactionFinished(req, res,
       { login: { accountId: user, remember: false } }, { mergeWithLastSubmission: false });
     if (info.session?.accountId !== user || consenting.has(info.uid) || linkingUsers.has(user)) return res.sendStatus(403);
-    const requested = info.prompt.details.missingResourceScopes ?? {};
+    const requested: Record<string, string[]> = info.prompt.details.missingResourceScopes ?? {};
     if (Object.keys(requested).some(resource => resource !== cfg.resource) ||
         Object.values(requested).flat().some(scope => !resourceScopes(cfg).includes(scope))) return res.sendStatus(403);
     const oidcScopes = info.prompt.details.missingOIDCScope ?? [];
@@ -235,11 +237,11 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
     else return res.sendStatus(403);
     consenting.add(info.uid);
     linkingUsers.add(user);
-    let linked, grantId, saved = false;
+    let linked: NativeSession | undefined, grantId: string | undefined, saved = false;
     try {
       if (!(await vault.available(consenting.size - 1))) return res.sendStatus(503);
       if (database) {
-        try { await vault.claimConsent(info.uid, user); }
+        try { await (vault as DurableVault).claimConsent(info.uid, user); }
         catch { return res.status(409).type('text').send('Authorization already submitted or unavailable; restart the connection.'); }
       }
       if (database && client.clientIdMetadataDocument !== true) await database.promoteClient(info.params.client_id);
@@ -309,14 +311,14 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
     }
     delegatedPending++;
     try {
-      const authorized = async () => {
-        const token = await provider.AccessToken.find(input.token);
+      const authorized = async (): Promise<AuthResult | undefined> => {
+        const token: AccessToken | undefined = await provider.AccessToken.find(input.token);
         if (!token?.isValid || token.kind !== 'AccessToken' || token.isSenderConstrained() ||
             !uuid(token.accountId) || !cfg.allowed(token.accountId) || !token.grantId ||
             token.clientId === cfg.clientId) return undefined;
         const audience = [token.aud].flat();
         if (audience.length !== 1 || audience[0] !== cfg.resource) return undefined;
-        const grant = await provider.Grant.find(token.grantId);
+        const grant: OAuthGrant | undefined = await provider.Grant.find(token.grantId);
         if (!grant || grant.isExpired || grant.clientId !== token.clientId || grant.accountId !== token.accountId ||
             !(await provider.Client.find(token.clientId))) return undefined;
         if (!required.every(s => hasScope(token.scope, s) && hasScope(grant.getResourceScope(cfg.resource), s))) {
@@ -334,12 +336,12 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
           const current = await authorized();
           return current && !current.insufficient && current.grantId === auth.grantId && current.subject === auth.subject;
         };
-        const result = await vault.personalWrite(auth.grantId, auth.subject, input.operation, input.arguments, sameAuthorization);
+        const result = await (vault as DurableVault).personalWrite(auth.grantId, auth.subject, input.operation, input.arguments, sameAuthorization);
         if (!result) return res.status(401).json({ error: 'invalid_token' });
         if (!(await sameAuthorization())) return res.status(503).json({ error: 'write_outcome_unknown' });
         return res.status(result.status).json(result.status === 200 ? { data: result.data } : { error: result.error });
       }
-      const result = await vault.personalRead(auth.grantId, auth.subject, input.operation);
+      const result = await (vault as DurableVault).personalRead(auth.grantId, auth.subject, input.operation as PersonalOperation);
       if (!result) return res.status(401).json({ error: 'invalid_token' });
       const after = await authorized();
       if (!after || after.insufficient || after.grantId !== auth.grantId || after.subject !== auth.subject) {
@@ -378,7 +380,7 @@ export function build(cfg, beacon = new Beacon(cfg.beaconOrigin), database, meta
     app(req, res);
   });
   if (database) {
-    const sweep = () => { void vault.cleanup().catch(() => console.warn('broker session cleanup failed')); };
+    const sweep = () => { void (vault as DurableVault).cleanup().catch(() => console.warn('broker session cleanup failed')); };
     const timer = setInterval(sweep, 60000);
     timer.unref();
     server.once('listening', sweep);

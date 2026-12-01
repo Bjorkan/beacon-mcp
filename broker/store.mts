@@ -1,8 +1,10 @@
 // Deliberately single-process and ephemeral. Bounded by model and item
 // size, with no silent eviction of live grants or client registrations.
 // The provider owns OAuth semantics; this implements its adapter contract.
-export function memoryAdapter({ now = Date.now, limits = {}, maxBytes = 32 * 1024 * 1024 } = {}) {
-  const models = new Map();
+import type { JsonRecord } from './types.mts';
+type StoredRecord = { expires: number; bytes: number; payload: JsonRecord };
+export function memoryAdapter({ now = Date.now, limits = {} as Record<string, number>, maxBytes = 32 * 1024 * 1024 } = {}) {
+  const models = new Map<string, Map<string, StoredRecord>>();
   let usedBytes = 0;
   const pruneAll = () => {
     const current = now();
@@ -15,16 +17,16 @@ export function memoryAdapter({ now = Date.now, limits = {}, maxBytes = 32 * 102
       }
     }
   };
-  const defaults = {
+  const defaults: Record<string, number> = {
     Client: 512, RegistrationAccessToken: 512, Session: 512,
     Interaction: 1024, Grant: 512, AccessToken: 2048,
     RefreshToken: 2048, AuthorizationCode: 1024, ReplayDetection: 2048,
   };
-  return model => {
+  return (model: string) => {
     if (!models.has(model)) models.set(model, new Map());
-    const records = models.get(model);
+    const records = models.get(model)!;
     const capacity = limits[model] ?? defaults[model] ?? 512;
-    const remove = id => {
+    const remove = (id: string) => {
       const record = records.get(id);
       if (record) usedBytes -= record.bytes;
       records.delete(id);
@@ -33,7 +35,7 @@ export function memoryAdapter({ now = Date.now, limits = {}, maxBytes = 32 * 102
       const current = now();
       for (const [id, record] of records) if (record.expires <= current) remove(id);
     };
-    const get = id => {
+    const get = (id: string) => {
       const record = records.get(id);
       if (record && record.expires <= now()) {
         remove(id);
@@ -41,7 +43,7 @@ export function memoryAdapter({ now = Date.now, limits = {}, maxBytes = 32 * 102
       }
       return record;
     };
-    const lookup = (field, value) => {
+    const lookup = (field: string, value: unknown) => {
       if (typeof value !== 'string' || !value) return undefined;
       prune();
       for (const record of records.values()) {
@@ -50,7 +52,7 @@ export function memoryAdapter({ now = Date.now, limits = {}, maxBytes = 32 * 102
       return undefined;
     };
     return {
-      async upsert(id, payload, expiresIn) {
+      async upsert(id: string, payload: JsonRecord, expiresIn?: number) {
         pruneAll();
         const bytes = Buffer.byteLength(JSON.stringify(payload));
         if (typeof id !== 'string' || id.length > 2048 || bytes > 65536) {

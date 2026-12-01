@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { secret } from './secrets.mjs';
+import { secret } from './secrets.mts';
 test('file secrets reject conflicting sources and never expose their path', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'beacon-secrets-'));
   t.after(() => rm(dir, { recursive: true, force: true }));

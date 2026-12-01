@@ -1,17 +1,18 @@
 // Pinned Beacon 2.3.4 account write contract. No caller-supplied path/method.
-import { uuid } from './beacon.mjs';
+import { uuid } from './beacon.mts';
+import type { JsonRecord, PersonalMutation } from './types.mts';
 export const WRITE_SCOPES = Object.freeze({
   atlas_replace: 'beacon:atlas:write', alert_upsert: 'beacon:alerts:write',
   alert_delete: 'beacon:alerts:write', alert_channels: 'beacon:alerts:write',
 });
-const key = v => typeof v === 'string' && /^[a-f0-9]{64}$/i.test(v);
-const object = (v, keys) => v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).every(k => keys.includes(k));
-const own = (v,k) => Object.hasOwn(v,k);
+const key = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/i.test(v);
+const object = (v: unknown, keys: string[]): v is JsonRecord => v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).every(k => keys.includes(k));
+const own = (v: object,k: string) => Object.hasOwn(v,k);
 const kinds = ['gone_quiet','back_online','telemetry_stopped','clock','battery_low','battery_falling','rebooted','temperature','noise_high','observer_offline'];
 const tiles = ['airtime','battery','uptime','types','packets','snr','rssi','noise','queue','errors'];
 const telemetryTiles = ['battery','noise','uptime','airtime','temperature','packets','signal','errors','humidity','pressure','gas','power','current','sensorVoltage'];
-const tileSet = (v, allowed) => Array.isArray(v) && v.length === 4 && new Set(v).size === 4 && v.every(x => allowed.includes(x));
-function pin(v) {
+const tileSet = (v: unknown, allowed: string[]) => Array.isArray(v) && v.length === 4 && new Set(v).size === 4 && v.every(x => allowed.includes(x));
+function pin(v: unknown) {
   if (!object(v, ['kind','publicKey','observerPublicKey','name','tiles','view','telemetryTiles']) ||
       !['node','observer'].includes(v.kind) || typeof v.name !== 'string' ||
       Array.from(v.name).length > 160 || v.name.includes('\0')) return false;
@@ -22,7 +23,7 @@ function pin(v) {
   } else if (!key(v.observerPublicKey) || ['publicKey','view','telemetryTiles'].some(k => own(v,k))) return false;
   return !own(v,'tiles') || tileSet(v.tiles, tiles);
 }
-function threshold(v) {
+function threshold(v: JsonRecord) {
   const lo = v.threshold ?? null, hi = v.thresholdHigh ?? null;
   const between = (x,a,b) => Number.isSafeInteger(x) && x >= a && x <= b;
   if (v.kind === 'temperature') return (lo !== null || hi !== null) &&
@@ -42,11 +43,11 @@ function threshold(v) {
 }
 // Canonical identities from the pinned GET/PUT Atlas DTOs. Read-only
 // resolved IDs never identify a removal; the radio public key does.
-function pinIdentity(p) {
+function pinIdentity(p: JsonRecord | undefined) {
   if (p?.kind === 'node' && key(p.publicKey)) return 'node:' + p.publicKey.toLowerCase();
   if (p?.kind === 'observer' && key(p.observerPublicKey)) return 'observer:' + p.observerPublicKey.toLowerCase();
 }
-function removalList(v) {
+function removalList(v: unknown): string[] | undefined {
   if (!Array.isArray(v) || v.length > 100 ||
       !v.every(x => typeof x === 'string' && /^(node|observer):[a-fA-F0-9]{64}$/.test(x))) return undefined;
   const normalized = v.map(x => x.toLowerCase());
@@ -54,7 +55,7 @@ function removalList(v) {
 }
 // Compare against a fresh authenticated GET, not a document supplied by
 // the model. The subsequent PUT still uses upstream's atomic revision check.
-export function atlasPrecondition(current, args) {
+export function atlasPrecondition(current: JsonRecord, args: JsonRecord) {
   if (!current || !Number.isSafeInteger(current.revision) || !Array.isArray(current.pins)) return 'invalid_atlas';
   if (current.revision !== args.baseRevision) return 'atlas_conflict';
   const existing = current.pins.map(pinIdentity);
@@ -67,7 +68,7 @@ export function atlasPrecondition(current, args) {
   const removed = existing.filter(id => !next.has(id));
   if (removed.length !== acknowledged.length || removed.some(id => !acknowledged.includes(id))) return 'atlas_removals_mismatch';
 }
-export function writeRequest(operation, v) {
+export function writeRequest(operation: string, v: JsonRecord): PersonalMutation | undefined {
   if (!v || v.confirm !== true) return undefined;
   if (operation === 'atlas_replace') {
     if (!object(v,['confirm','baseRevision','range','pins','removePins']) ||

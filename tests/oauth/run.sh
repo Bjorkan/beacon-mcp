@@ -31,4 +31,4 @@ export OAUTH_TEST_CERT="$tmp/server.crt"
 export OAUTH_TEST_KEY="$tmp/server.key"
 cd "$root/broker"
 npm ci --ignore-scripts --no-audit --no-fund
-node --test --test-timeout=90000 server.test.mjs
+node --experimental-strip-types --test --test-timeout=90000 server.test.mts

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { atlasPrecondition, writeRequest } from './personal-write.mjs';
+import { atlasPrecondition, writeRequest } from './personal-write.mts';
 const key = 'a'.repeat(64);
 const pin = {kind:'node',publicKey:key,name:'node',telemetryTiles:['humidity','pressure','gas','power']};
 const atlas = {confirm:true,baseRevision:1,range:'7d',pins:[pin]};

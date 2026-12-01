@@ -1,15 +1,15 @@
-import { openDatabase } from './database.mjs';
-import { config } from './server.mjs';
-import { secret } from './secrets.mjs';
+import { openDatabase } from './database.mts';
+import { config } from './server.mts';
+import { secret } from './secrets.mts';
 
 // Offline only: the same flock rejects use while the broker is running.
 const [command, confirmation] = process.argv.slice(2);
 if (!['status','invalidate-authorizations'].includes(command) ||
     (command === 'invalidate-authorizations' && confirmation !== '--confirm')) {
-  console.error('Usage: node admin.mjs status | invalidate-authorizations --confirm');
+  console.error('Usage: node admin.mts status | invalidate-authorizations --confirm');
   process.exitCode = 2;
 } else {
-  let db;
+  let db: Awaited<ReturnType<typeof openDatabase>> | undefined;
   try {
     process.umask(0o077);
     const cfg = config(process.env);

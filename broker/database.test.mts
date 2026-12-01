@@ -4,8 +4,8 @@ import { mkdtemp, rm, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
-import { openDatabase } from './database.mjs';
-import { DurableVault } from './durable-vault.mjs';
+import { openDatabase } from './database.mts';
+import { DurableVault } from './durable-vault.mts';
 
 const user = '123e4567-e89b-42d3-a456-426614174000';
 const other = '123e4567-e89b-42d3-a456-426614174001';

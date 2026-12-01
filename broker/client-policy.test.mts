@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { validRegistration, metadataFetcher, safeRedirect, publicAddress, pinnedTarget, publicHttps, interactionRedirect, normalizeNative, isCimdId } from './client-policy.mjs';
+import { validRegistration, metadataFetcher, safeRedirect, publicAddress, pinnedTarget, publicHttps, interactionRedirect, normalizeNative, isCimdId } from './client-policy.mts';
 
 test('DCR is callback-bound and blocks remote keys and request destinations', () => {
   const good = { redirect_uris: ['https://client.example.org/cb'], token_endpoint_auth_method: 'none' };

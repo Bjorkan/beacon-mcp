@@ -1,12 +1,14 @@
 import { createHash, randomBytes } from 'node:crypto';
 
+import type { NativeSession, BeaconRequest, PersonalMutation, MutationResult, PersonalOperation, JsonRecord } from './types.mts';
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TOKEN = /^[A-Za-z0-9._~+/-]{1,2048}={0,2}$/;
-export function uuid(value) {
+export function uuid(value: unknown): string | undefined {
   return typeof value === 'string' && UUID.test(value) ? value.toLowerCase() : undefined;
 }
 
-export function browserSession(cookie) {
+export function browserSession(cookie?: string): string | undefined {
   const values = (cookie ?? '').split(';').map(x => x.trim())
     .filter(x => x.startsWith('beacon_session='))
     .map(x => x.slice('beacon_session='.length));
@@ -15,16 +17,18 @@ export function browserSession(cookie) {
 
 export class Beacon {
   #pending = 0;
-  constructor(origin, fetcher = fetch) {
+  declare readonly origin: string;
+  declare readonly fetcher: typeof fetch;
+  constructor(origin: string, fetcher = fetch) {
     this.origin = origin;
     this.fetcher = fetcher;
   }
 
-  async #request(path, { session, bearer, body, logout = false, personal = false } = {}) {
+  async #request(path, { session, bearer, body, logout = false, personal = false }: BeaconRequest = {}) {
     if (this.#pending >= 32) throw new Error('Beacon unavailable');
     this.#pending++;
     try {
-      const headers = { Accept: 'application/json' };
+      const headers: Record<string, string> = { Accept: 'application/json' };
       if (session) headers.Cookie = 'beacon_session=' + session;
       if (bearer) headers.Authorization = 'Bearer ' + bearer;
       if (body) {
@@ -73,13 +77,13 @@ export class Beacon {
     }
   }
 
-  async user(session, bearer = false) {
+  async user(session: string | undefined, bearer = false): Promise<string | undefined> {
     if (!session || !TOKEN.test(session)) return undefined;
     const value = await this.#request('/me', bearer ? { bearer: session } : { session });
     return uuid(value?.user?.id);
   }
 
-  async personalRead(token, operation) {
+  async personalRead(token: string, operation: PersonalOperation): Promise<JsonRecord | null | undefined> {
     if (!token || !TOKEN.test(token)) return undefined;
     // Fixed method/path only. Never accept user IDs, URLs or arbitrary queries.
     const path = operation === 'atlas' ? '/me/atlas'
@@ -109,7 +113,7 @@ export class Beacon {
       })) };
   }
 
-  async personalWrite(token, mutation) {
+  async personalWrite(token: string, mutation: PersonalMutation): Promise<MutationResult | undefined> {
     if (!token || !TOKEN.test(token)) return undefined;
     // Defense in depth: no generic method/path even at the adapter boundary.
     if (!(mutation.method === 'PUT' && ['/me/atlas','/me/alerts/rules','/me/alerts/channels'].includes(mutation.path)) &&
@@ -140,12 +144,12 @@ export class Beacon {
     finally { this.#pending--; }
   }
 
-  async logout(token) {
+  async logout(token: string): Promise<boolean> {
     if (!token || !TOKEN.test(token)) return false;
     return (await this.#request('/auth/logout', { bearer: token, body: {}, logout: true })) === true;
   }
 
-  async link(session, expected) {
+  async link(session: string | undefined, expected: string): Promise<NativeSession | undefined> {
     if (!session || !TOKEN.test(session) || !uuid(expected)) return undefined;
     // Beacon v2.3.4 ends the oldest app session at the 11th login. Refuse
     // to create a new session when all 10 slots are already occupied.
@@ -174,8 +178,11 @@ export class Beacon {
 // Single-replica, bounded, ephemeral grant vault. A restart invalidates all
 // grants. Never persist or expose these broader Beacon session credentials.
 export class Vault {
-  #grants = new Map();
-  constructor(beacon, limit = 512, ttl = 86400000) {
+  #grants = new Map<string, NativeSession>();
+  declare readonly beacon: Pick<Beacon, 'user'>;
+  declare readonly limit: number;
+  declare readonly ttl: number;
+  constructor(beacon: Pick<Beacon, 'user'>, limit = 512, ttl = 86400000) {
     this.beacon = beacon;
     this.limit = limit;
     this.ttl = ttl;
@@ -186,16 +193,16 @@ export class Vault {
       if (grant.expires <= now) this.#grants.delete(id);
     }
   }
-  available() {
+  available(_pending?: number) {
     this.#prune();
     return this.#grants.size < this.limit;
   }
-  put(id, link) {
+  put(id: string, link: NativeSession) {
     if (!this.available() || this.#grants.has(id)) throw new Error('Grant capacity reached');
     this.#grants.set(id, { ...link, expires: Math.min(link.expires, Date.now() + this.ttl) });
   }
-  remove(id) { this.#grants.delete(id); }
-  async valid(id, subject) {
+  remove(id: string) { this.#grants.delete(id); }
+  async valid(id: string, subject: string) {
     this.#prune();
     const grant = this.#grants.get(id);
     if (!grant || grant.subject !== subject) return false;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { Beacon, Vault, browserSession } from './beacon.mjs';
+import { Beacon, Vault, browserSession } from './beacon.mts';
 
 const user = '123e4567-e89b-42d3-a456-426614174000';
 const other = '123e4567-e89b-42d3-a456-426614174001';

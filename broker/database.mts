@@ -6,9 +6,10 @@ import { spawnSync } from 'node:child_process';
 import { resolve, join, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import type { DatabaseOptions, BrokerDatabase, JsonRecord, DurableAdapter } from './types.mts';
 const DAY = 86400000;
 const CLIENT_TTL = 90 * DAY;
-const LIMITS = {
+const LIMITS: Record<string, number> = {
   Client: 512, PendingClient: 32, RegistrationAccessToken: 512, Session: 512,
   Interaction: 1024, Grant: 512, AccessToken: 2048,
   RefreshToken: 2048, AuthorizationCode: 1024, ReplayDetection: 2048,
@@ -23,7 +24,7 @@ const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS oauth_grant ON oauth_records(model,grant_key)',
 ];
 
-export function storageKey(value) {
+export function storageKey(value: unknown): Buffer {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value)) {
     throw new Error('BROKER_STORAGE_KEY must be 32 random bytes encoded as unpadded base64url');
   }
@@ -35,7 +36,7 @@ export function storageKey(value) {
 }
 
 export async function openDatabase({ directory, key, issuer, resource,
-  now = Date.now, maxBytes = 32 * 1024 * 1024, replayBytes = 256 * 1024 * 1024, limits = {} }) {
+  now = Date.now, maxBytes = 32 * 1024 * 1024, replayBytes = 256 * 1024 * 1024, limits = {} }: DatabaseOptions): Promise<BrokerDatabase> {
   if (!directory || !isAbsolute(directory) || resolve(directory) === '/') {
     throw new Error('BROKER_DATA_DIR must be an absolute dedicated directory');
   }
@@ -62,16 +63,16 @@ export async function openDatabase({ directory, key, issuer, resource,
     if (existing && !existing.isFile()) throw new Error('Broker database must be a regular file');
     db = createClient({ url: pathToFileURL(path).href });
   } catch (error) { await lock.close(); throw error; }
-  const sql = (executor, query, args = []) => executor.execute({ sql: query, args });
-  let chain = Promise.resolve(), queued = 0, closed = false;
-  function enqueue(task) {
+  const sql = (executor, query: string, args: unknown[] = []) => executor.execute({ sql: query, args });
+  let chain: Promise<unknown> = Promise.resolve(), queued = 0, closed = false;
+  function enqueue<T>(task: () => Promise<T>): Promise<T> {
     if (closed || queued >= 128) return Promise.reject(new Error('OAuth storage unavailable'));
     queued++;
     const next = chain.then(task).finally(() => { queued--; });
     chain = next.catch(() => {});
     return next;
   }
-  const transaction = task => enqueue(async () => {
+  const transaction = <T>(task: (tx: Awaited<ReturnType<ReturnType<typeof createClient>['transaction']>>) => Promise<T>): Promise<T> => enqueue(async () => {
     const tx = await db.transaction('write');
     try {
       const result = await task(tx);
@@ -125,13 +126,13 @@ export async function openDatabase({ directory, key, issuer, resource,
       [model, keyHash, encrypted, bytes, expires, secondary('uid', payload.uid),
         secondary('userCode', payload.userCode), secondary('grant', payload.grantId), consumed]);
   }
-  function expiry(model, expiresIn) {
+  function expiry(model: string, expiresIn?: number) {
     if (typeof expiresIn === 'number' && Number.isFinite(expiresIn)) return now() + Math.max(0, expiresIn) * 1000;
     if (model === 'PendingClient') return now() + DAY;
     return ['Client', 'RegistrationAccessToken'].includes(model) ? now() + CLIENT_TTL : null;
   }
-  function adapter(model) {
-    const read = id => enqueue(async () => {
+  function adapter<T extends JsonRecord = JsonRecord>(model: string): DurableAdapter<T> {
+    const read = (id: string) => enqueue(async () => {
       if (typeof id !== 'string' || !id) return undefined;
       let row = await lookup(db, model, id), storedModel = model;
       if (!row && model === 'Client') { storedModel = 'PendingClient'; row = await lookup(db, storedModel, id); }
@@ -150,13 +151,13 @@ export async function openDatabase({ directory, key, issuer, resource,
       });
     }
     return {
-      async upsert(id, payload, expiresIn) {
+      async upsert(id: string, payload: T, expiresIn?: number) {
         return transaction(async tx => {
           const storedModel = model === 'Client' && !(await lookup(tx, 'Client', id)) ? 'PendingClient' : model;
           return write(tx, storedModel, id, payload, expiry(storedModel, expiresIn), model === 'ReplayDetection');
         });
       },
-      async insert(id, payload, expiresIn) {
+      async insert(id: string, payload: T, expiresIn?: number) {
         return transaction(tx => write(tx, model, id, payload, expiry(model, expiresIn), true));
       },
       find: read,
@@ -167,7 +168,7 @@ export async function openDatabase({ directory, key, issuer, resource,
           'SELECT * FROM oauth_records WHERE model=? AND (expires IS NULL OR expires>?)',
           [model, now()])).rows.map(row => unseal(model, row)));
       },
-      async mutate(id, update) {
+      async mutate(id: string, update: (record: T) => T) {
         return transaction(async tx => {
           const row = await lookup(tx, model, id);
           if (!row) return undefined;
@@ -256,7 +257,7 @@ export async function openDatabase({ directory, key, issuer, resource,
         }
         await sql(tx, "DELETE FROM oauth_records WHERE model NOT IN ('BeaconGrant','BrokerMeta')");
       }); },
-      async promoteClient(id) { return transaction(async tx => {
+      async promoteClient(id: string) { return transaction(async tx => {
         const existing = await lookup(tx, 'Client', id);
         if (existing) return; // Do not renew a client's registration on every request.
         const pending = await lookup(tx, 'PendingClient', id);

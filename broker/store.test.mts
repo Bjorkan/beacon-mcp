@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { memoryAdapter } from './store.mjs';
+import { memoryAdapter } from './store.mts';
 
 test('adapter isolates models, expires records and rejects over-capacity writes', async () => {
   let now = 100000;

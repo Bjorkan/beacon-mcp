@@ -2,11 +2,11 @@ import { openSync, fstatSync, readSync, closeSync } from 'node:fs';
 
 // Docker Secrets, bind-mounted credentials, or environment variables. A
 // configuration error never includes a file path or a credential.
-export function secret(env, name) {
+export function secret(env: NodeJS.ProcessEnv, name: string): string | undefined {
   const value = env[name], file = env[name + '_FILE'];
   if (file && value) throw new Error('Set only one source for ' + name);
   if (!file) return value;
-  let fd;
+  let fd: number | undefined;
   try {
     fd = openSync(file, 'r');
     const stat = fstatSync(fd);

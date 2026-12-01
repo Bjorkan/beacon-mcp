@@ -44,11 +44,17 @@ Set Rust MCP configuration additionally to
 `MCP_OAUTH_INTROSPECTION_URL=https://beacon.example.org/mcp-auth/token/introspection`.
 Use the introspection URL advertised by discovery if the library route changes.
 
-Development with Node >=22.12: `npm ci --ignore-scripts`, `npm test`,
+The broker is written in TypeScript (`.mts` native ESM), executed by Node's
+native type stripping. Development with Node >=22.12: `npm ci --ignore-scripts`,
+`npm run typecheck`, `npm test`,
 then `npm start` with the above environment, an absolute `BROKER_DATA_DIR`
 and a `BROKER_STORAGE_KEY` as described below. Open the MCP connection in a
 client, use the browser's Beacon session and approve the displayed client.
-The broker uses an embedded Turso libSQL database (`@libsql/client`, no cloud
+The compiler and Node/Express declarations are development-only. The runtime
+image installs only production dependencies, with no transpiler or generated JS.
+The migration uses an incremental TypeScript checking configuration; the dynamic
+OAuth provider and JSON boundaries retain runtime validation and are not claimed
+fully strict. The broker uses an embedded Turso libSQL database (`@libsql/client`, no cloud
 service or remote database needed). OAuth clients, grants, tokens, session
 state, the signing key and isolated Beacon credentials survive restarts.
 The separate 32-byte storage key derives AES-256-GCM record encryption,
@@ -208,14 +214,14 @@ configuration with a one-shot container (no port mapping):
 
 ```sh
 docker compose -f compose.yaml -f compose.oauth.yaml stop beacon-oauth-broker
-docker compose -f compose.yaml -f compose.oauth.yaml run --rm --no-deps beacon-oauth-broker node /app/admin.mjs status
+docker compose -f compose.yaml -f compose.oauth.yaml run --rm --no-deps beacon-oauth-broker node /app/admin.mts status
 ```
 
 Status reports only record counts, encrypted bytes and free disk space. After
 restoring an older backup, keep the broker and MCP ingress offline and run:
 
 ```sh
-docker compose -f compose.yaml -f compose.oauth.yaml run --rm --no-deps beacon-oauth-broker node /app/admin.mjs invalidate-authorizations --confirm
+docker compose -f compose.yaml -f compose.oauth.yaml run --rm --no-deps beacon-oauth-broker node /app/admin.mts invalidate-authorizations --confirm
 ```
 
 This invalidates clients, OAuth tokens, interactions and sessions in the restored
