@@ -339,8 +339,13 @@ impl UnifiedTools {
         // A continuation is bound to the original arguments. Return the
         // complete executable next request, not just a token that requires
         // the client to reconstruct those arguments from memory.
-        if envelope.pointer("/data/pagination/hasMore").and_then(Value::as_bool) == Some(true)
-            && let Some(token) = envelope.pointer("/data/continuation").and_then(Value::as_str)
+        if envelope
+            .pointer("/data/pagination/hasMore")
+            .and_then(Value::as_bool)
+            == Some(true)
+            && let Some(token) = envelope
+                .pointer("/data/continuation")
+                .and_then(Value::as_str)
             && let Some(mut arguments) = envelope.get("query").and_then(Value::as_object).cloned()
         {
             arguments.insert("continuation".to_owned(), json!(token));

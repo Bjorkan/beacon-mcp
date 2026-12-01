@@ -506,7 +506,10 @@ async fn next_call_replays_exact_filters_without_client_reconstruction() {
     assert_eq!(next["arguments"]["iata"], "JKG");
     assert_eq!(next["arguments"]["limit"], 2);
     assert_eq!(next["arguments"]["detail"], "summary");
-    assert_eq!(next["arguments"]["continuation"], content["data"]["continuation"]);
+    assert_eq!(
+        next["arguments"]["continuation"],
+        content["data"]["continuation"]
+    );
     let second = tool_call(
         &h.client,
         &h.root,
