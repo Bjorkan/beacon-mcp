@@ -467,6 +467,7 @@ impl UnifiedTools {
             json!({"server": "beacon-mcp"}),
             json!({}),
             json!({
+                "implementation": {"name": "beacon-mcp", "version": env!("CARGO_PKG_VERSION")},
                 "tools": UNIFIED_ORDER,
                 "protocol": ["2026-07-28","2025-11-25","2025-06-18","2025-03-26","2024-11-05"],
                 "limits": {"default": 20, "max": 50},
