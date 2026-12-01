@@ -337,40 +337,45 @@ pub fn success(value: Value) -> CallToolResult {
     result
 }
 
-/// Zod/tool-schema failures in the previous MCP server were plain tool errors,
-/// unlike Beacon HTTP 400 responses, which retain structured error metadata.
-pub fn invalid_input(name: &str, reason: &str) -> CallToolResult {
-    let mut result = CallToolResult::default();
-    result.is_error = Some(true);
-    result.content = vec![ContentBlock::text(format!(
-        "Input validation error: Invalid arguments for tool {name}: {reason}"
-    ))];
-    result
-}
-
-/// Invalid calendar dates and time-window order reach the TypeScript adapter
-/// after schema validation; unlike schema failures they have classified metadata.
-pub fn adapter_input_error(message: &str) -> CallToolResult {
+/// All local input validation failures share a machine-readable contract,
+/// while retaining the existing human-readable text for older clients.
+fn local_validation_error(message: &str) -> CallToolResult {
     let mut result = CallToolResult::structured_error(json!({
-        "error": {"code": "INVALID_ARGUMENT", "type": "ValidationError"}
+        "error": {
+            "code": "INVALID_ARGUMENT",
+            "type": "ValidationError",
+            "origin": "gateway_validation",
+            "message": message
+        }
     }));
     result.content = vec![ContentBlock::text(message)];
     result
 }
 
+pub fn invalid_input(name: &str, reason: &str) -> CallToolResult {
+    local_validation_error(&format!("Input validation error: Invalid arguments for tool {name}: {reason}"))
+}
+
+pub fn adapter_input_error(message: &str) -> CallToolResult {
+    local_validation_error(message)
+}
+
 #[cfg(test)]
 #[test]
 fn local_input_errors_are_not_upstream_errors() {
-    let result =
-        serde_json::to_value(invalid_input("beacon_get_packet", "hash: Required")).unwrap();
-    assert_eq!(result["isError"], true);
-    assert!(result.get("structuredContent").is_none());
-    assert!(
-        result["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains("Input validation error:")
-    );
+    for result in [
+        invalid_input("beacon_get_packet", "hash: Required"),
+        adapter_input_error("since must be earlier than until"),
+    ] {
+        let wire = serde_json::to_value(result).unwrap();
+        assert_eq!(wire["isError"], true);
+        let error = &wire["structuredContent"]["error"];
+        assert_eq!(error["code"], "INVALID_ARGUMENT");
+        assert_eq!(error["type"], "ValidationError");
+        assert_eq!(error["origin"], "gateway_validation");
+        assert_eq!(error["message"], wire["content"][0]["text"]);
+        assert!(error.get("status").is_none());
+    }
 }
 
 pub fn error(error: GatewayError) -> CallToolResult {
@@ -383,7 +388,12 @@ pub fn error(error: GatewayError) -> CallToolResult {
         (ErrorCode::ResourceExhausted, _) => "BeaconRateLimitError",
         (ErrorCode::Unavailable, _) => "BeaconUpstreamError",
     };
-    let mut details = json!({"code": error.code.as_str(), "type": kind});
+    let mut details = json!({
+        "code": error.code.as_str(),
+        "type": kind,
+        "message": error.message,
+        "origin": if error.status.is_some() { "upstream_http" } else { "gateway" }
+    });
     if let Some(status) = error.status {
         details["status"] = json!(status.as_u16());
     }
@@ -479,4 +489,15 @@ mod semantic_text_tests {
         assert!(text.contains("reported uptime 42 s"));
         assert!(!text.contains("battery"));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn gateway_error_has_structured_message_and_origin() {
+    let result = error(GatewayError::new(ErrorCode::Unavailable, "upstream unavailable"));
+    let wire = serde_json::to_value(result).unwrap();
+    let error = &wire["structuredContent"]["error"];
+    assert_eq!(error["code"], "UNAVAILABLE");
+    assert_eq!(error["origin"], "gateway");
+    assert_eq!(error["message"], wire["content"][0]["text"]);
 }
