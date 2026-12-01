@@ -321,17 +321,25 @@ async fn r16_polling_mixed_errors_never_notfound() {
 async fn route_summary_retains_identity_without_verbose_nested_node_metadata() {
     let (h, _t) = setup_with(|path, _| {
         if path == "/api/v1/routes" {
-            return ok(json!([{"id": 8, "iata": "ARN", "pathKey": "abcdef0123456789",
+            return ok(
+                json!([{"id": 8, "iata": "ARN", "pathKey": "abcdef0123456789",
                 "lastSeen": 1793121731000u64, "hopCount": 1,
                 "hops": [{"nodeId": "123e4567-e89b-42d3-a456-426614174000", "hashBytes": "abcdef",
                 "node": {"id": "123e4567-e89b-42d3-a456-426614174000", "name": "Kalle",
-                "publicKey": "abcdef0123456789", "latitude": 59.0, "longitude": 18.0}}]}]));
+                "publicKey": "abcdef0123456789", "latitude": 59.0, "longitude": 18.0}}]}]),
+            );
         }
         err(StatusCode::NOT_FOUND)
-    }).await;
+    })
+    .await;
     for detail in ["summary", "full"] {
-        let result = tool_call(&h.client, &h.root, "beacon_routes",
-            json!({"mode": "list", "detail": detail})).await;
+        let result = tool_call(
+            &h.client,
+            &h.root,
+            "beacon_routes",
+            json!({"mode": "list", "detail": detail}),
+        )
+        .await;
         let row = &result["result"]["structuredContent"]["data"]["items"][0];
         assert_eq!(row["pathKey"], "abcdef0123456789", "{result}");
         assert_eq!(row["hops"][0]["hashBytes"], "abcdef");

@@ -3164,9 +3164,13 @@ impl UnifiedTools {
                     if args.get("detail").and_then(Value::as_str) == Some("summary") {
                         if let Some(items) = data.get_mut("items").and_then(Value::as_array_mut) {
                             for item in items {
-                                if let Some(hops) = item.get_mut("hops").and_then(Value::as_array_mut) {
+                                if let Some(hops) =
+                                    item.get_mut("hops").and_then(Value::as_array_mut)
+                                {
                                     for hop in hops {
-                                        if let Some(node) = hop.get_mut("node").and_then(Value::as_object_mut) {
+                                        if let Some(node) =
+                                            hop.get_mut("node").and_then(Value::as_object_mut)
+                                        {
                                             for key in ["publicKey", "latitude", "longitude"] {
                                                 node.remove(key);
                                             }
@@ -3179,11 +3183,16 @@ impl UnifiedTools {
                     }
                     Ok(envelope_json(
                         Completion::Complete,
-                        json!({}), json!(args), data,
+                        json!({}),
+                        json!(args),
+                        data,
                         "compound cursor; reuse exact nextCursor".to_owned(),
-                        vec!["route.list".to_owned()], vec![], vec![], vec![],
+                        vec!["route.list".to_owned()],
+                        vec![],
+                        vec![],
+                        vec![],
                     ))
-                },
+                }
                 Err(error) => {
                     if Self::is_validation(&error) {
                         return Err(error);
