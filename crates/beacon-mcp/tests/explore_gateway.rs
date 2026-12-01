@@ -191,10 +191,18 @@ async fn rejections_happen_before_network() {
     assert!(beacon_api::registry::find_by_key("ws.ticket").is_none());
     assert!(explore::describe("ws.ticket").is_err());
     for operation in ["iata.get", "iata.border", "scope.get", "region.get"] {
-        assert!(explore::execute(&client, operation, json!({"id": "ARN"})).await.is_err());
+        assert!(
+            explore::execute(&client, operation, json!({"id": "ARN"}))
+                .await
+                .is_err()
+        );
     }
     for operation in ["channel.get", "channel.messages"] {
-        assert!(explore::execute(&client, operation, json!({"id": 25, "channelID": 26})).await.is_err());
+        assert!(
+            explore::execute(&client, operation, json!({"id": 25, "channelID": 26}))
+                .await
+                .is_err()
+        );
     }
     assert!(explore::list(None, 51, None).is_err());
     assert_eq!(calls.load(Ordering::SeqCst), before);
