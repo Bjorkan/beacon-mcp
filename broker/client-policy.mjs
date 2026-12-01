@@ -115,12 +115,14 @@ export async function pinnedTarget(host, resolve = resolvePublic) {
 // Connect to the checked address without a second DNS lookup. TLS still
 // verifies the original DNS hostname. No redirects, forwarded credentials,
 // custom proxy, compressed response or connection reuse.
-async function publicHttps(raw, {signal}) {
+// The resolver and dialer parameters are solely for deterministic offline tests;
+// the production caller uses the fixed defaults.
+export async function publicHttps(raw, {signal}, resolve = resolvePublic, dial = httpsRequest) {
   const url = new URL(raw);
-  const target = await pinnedTarget(url.hostname);
+  const target = await pinnedTarget(url.hostname, resolve);
   signal.throwIfAborted();
   return new Promise((resolve,reject) => {
-    const req = httpsRequest(url, {
+    const req = dial(url, {
       method:'GET', agent:false, family:target.family, autoSelectFamily:false,
       lookup:(_hostname, options, cb) => options.all ? cb(null,[target]) : cb(null,target.address,target.family),
       servername:url.hostname, rejectUnauthorized:true, signal, maxHeaderSize:8192,

@@ -207,6 +207,12 @@ for (const mode of ['DCR', 'CIMD private_key_jwt', 'DCR personal', 'CIMD persona
     response_type: 'code', scope, resource: cfg.resource, state,
     code_challenge: challenge, code_challenge_method: 'S256' });
   if (open) {
+    // The provider must reject both an unregistered destination and missing PKCE.
+    const noPkce = new URL(authorization);
+    noPkce.searchParams.delete('code_challenge');
+    noPkce.searchParams.delete('code_challenge_method');
+    const missing = await call(path(noPkce));
+    assert.ok(missing.status >= 400 || new URL(missing.headers.location,redirectUri).searchParams.has('error'),missing.text);
     const bad = new URL(authorization);
     bad.searchParams.set('redirect_uri', loopback ? 'http://127.0.0.1:49152/other' : 'https://wrong-agent.example.org/callback');
     const denied = await call(path(bad));

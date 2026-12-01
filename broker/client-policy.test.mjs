@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validRegistration, metadataFetcher, safeRedirect, publicAddress, pinnedTarget, interactionRedirect, normalizeNative, isCimdId } from './client-policy.mjs';
+import { EventEmitter } from 'node:events';
+import { validRegistration, metadataFetcher, safeRedirect, publicAddress, pinnedTarget, publicHttps, interactionRedirect, normalizeNative, isCimdId } from './client-policy.mjs';
 
 test('DCR is callback-bound and blocks remote keys and request destinations', () => {
   const good = { redirect_uris: ['https://client.example.org/cb'], token_endpoint_auth_method: 'none' };
@@ -60,4 +61,84 @@ test('outbound metadata addresses fail closed before any network transport', asy
   assert.equal(calls,0);
   assert.equal((await f('https://arbitrary.example.org/client.json',{method:'GET',headers:{Authorization:'secret'}})).status,200);
   assert.equal(calls,1);
+});
+
+test('metadata transport pins the checked address, verifies TLS and never follows redirects', async () => {
+  const raw = 'https://agent.example.org/client.json';
+  let resolves = 0, dials = 0;
+  let status = 200, encoding, payload = '{}';
+  const dns = async host => {
+    assert.equal(host,'agent.example.org');
+    resolves++;
+    return ['8.8.8.8'];
+  };
+  const dial = (url, opts, callback) => {
+    dials++;
+    assert.equal(url.href,raw);
+    assert.equal(opts.servername,'agent.example.org');
+    assert.equal(opts.rejectUnauthorized,true);
+    assert.equal(opts.agent,false);
+    assert.equal(opts.autoSelectFamily,false);
+    assert.equal(opts.family,4);
+    assert.equal(opts.method,'GET');
+    assert.deepEqual(opts.headers,{Accept:'application/json','Accept-Encoding':'identity'});
+    // The TLS transport's lookup must not resolve the hostname a second time.
+    opts.lookup('agent.example.org',{},(err,address,family)=>{
+      assert.equal(err,null); assert.equal(address,'8.8.8.8'); assert.equal(family,4);
+    });
+    opts.lookup('agent.example.org',{all:true},(err,addresses)=>{
+      assert.equal(err,null); assert.deepEqual(addresses,[{address:'8.8.8.8',family:4}]);
+    });
+    const req = new EventEmitter();
+    req.end = () => {
+      const res = new EventEmitter();
+      res.statusCode=status;
+      res.headers={'content-type':'application/json', location:'https://127.0.0.1/private',
+        ...(encoding?{'content-encoding':encoding}:{})};
+      res.destroy=()=>{};
+      callback(res);
+      if (status===200 && !encoding) {
+        res.emit('data',Buffer.from(payload));
+        res.emit('end');
+      }
+    };
+    return req;
+  };
+  const run = () => publicHttps(raw,{signal:AbortSignal.timeout(1000)},dns,dial);
+  assert.deepEqual(await (await run()).json(),{});
+  assert.equal(resolves,1); assert.equal(dials,1);
+  status=302;
+  await assert.rejects(run(),/unavailable/);
+  assert.equal(resolves,2); assert.equal(dials,2);
+  status=200; encoding='gzip';
+  await assert.rejects(run(),/unavailable/);
+  encoding=undefined; payload='x'.repeat(32769);
+  await assert.rejects(run(),/too large/);
+  assert.equal(dials,4);
+  await assert.rejects(publicHttps(raw,{signal:AbortSignal.timeout(1000)},
+    async()=>['8.8.8.8','127.0.0.1'],dial),/not public/);
+  assert.equal(dials,4);
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(publicHttps(raw,{signal:controller.signal},dns,dial),/abort/i);
+  assert.equal(dials,4);
+});
+
+test('metadata retrieval enforces a global concurrent and per-minute budget', async () => {
+  const releases=[];
+  const fetcher=metadataFetcher({},async()=>new Promise(resolve=>releases.push(resolve)));
+  const request = i => fetcher('https://agent.example.org/client'+i+'.json',{method:'GET'});
+  const running=Array.from({length:8},(_,i)=>request(i));
+  await assert.rejects(request(8),/budget exhausted/);
+  assert.equal(releases.length,8);
+  for (const resolve of releases) resolve(Response.json({}));
+  await Promise.all(running);
+  const next=request(9);
+  releases.at(-1)(Response.json({}));
+  await next;
+  let calls=0;
+  const rate=metadataFetcher({},async()=>{calls++;return Response.json({});});
+  for(let i=0;i<120;i++) await rate('https://agent.example.org/client.json',{method:'GET'});
+  await assert.rejects(rate('https://other.example.org/client.json',{method:'GET'}),/budget exhausted/);
+  assert.equal(calls,120);
 });
