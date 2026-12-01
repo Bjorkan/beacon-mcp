@@ -1,8 +1,9 @@
 import { Resolver } from 'node:dns/promises';
 import { request as httpsRequest } from 'node:https';
+import type { RequestOptions } from 'node:https';
 import { BlockList, isIP } from 'node:net';
 
-import type { ClientMetadata, MetadataPolicy, JsonRecord, MetadataFetch, Resolver, PinnedAddress } from './types.mts';
+import type { ClientMetadata, MetadataPolicy, JsonRecord, MetadataFetch, Resolver as ResolveAddresses, PinnedAddress } from './types.mts';
 const LOOPBACK = new Set(['127.0.0.1','[::1]','localhost']);
 const invalidRaw = /[\x00-\x20\x7f\\]/;
 const reservedQuery = new Set(['code','state','iss','error','error_description','error_uri','response']);
@@ -106,7 +107,7 @@ async function resolvePublic(host: string): Promise<string[]> {
   };
   return (await Promise.all([resolve(4),resolve(6)])).flat();
 }
-export async function pinnedTarget(host: string, resolve: Resolver = resolvePublic): Promise<PinnedAddress> {
+export async function pinnedTarget(host: string, resolve: ResolveAddresses = resolvePublic): Promise<PinnedAddress> {
   const ips = await resolve(host);
   if (!Array.isArray(ips) || !ips.length || ips.length > 32 || !ips.every(publicAddress)) {
     throw new Error('OAuth metadata address is not public');
@@ -118,17 +119,20 @@ export async function pinnedTarget(host: string, resolve: Resolver = resolvePubl
 // custom proxy, compressed response or connection reuse.
 // The resolver and dialer parameters are solely for deterministic offline tests;
 // the production caller uses the fixed defaults.
-export async function publicHttps(raw: string, {signal}: {signal: AbortSignal}, resolve: Resolver = resolvePublic, dial = httpsRequest): Promise<Response> {
+export async function publicHttps(raw: string, {signal}: {signal: AbortSignal}, resolve: ResolveAddresses = resolvePublic, dial = httpsRequest): Promise<Response> {
   const url = new URL(raw);
   const target = await pinnedTarget(url.hostname, resolve);
   signal.throwIfAborted();
   return new Promise((resolve,reject) => {
-    const req = dial(url, {
+    // Node's HTTPS implementation accepts the net connection options even
+    // though RequestOptions does not declare autoSelectFamily.
+    const requestOptions: RequestOptions & { autoSelectFamily: boolean } = {
       method:'GET', agent:false, family:target.family, autoSelectFamily:false,
       lookup:(_hostname, options, cb) => options.all ? cb(null,[target]) : cb(null,target.address,target.family),
       servername:url.hostname, rejectUnauthorized:true, signal, maxHeaderSize:8192,
       headers:{Accept:'application/json','Accept-Encoding':'identity'},
-    }, res => {
+    };
+    const req = dial(url, requestOptions, res => {
       if (res.statusCode !== 200 || (res.headers['content-encoding'] && res.headers['content-encoding'] !== 'identity')) {
         res.destroy(); reject(new Error('OAuth metadata unavailable')); return;
       }

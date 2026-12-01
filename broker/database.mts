@@ -72,7 +72,7 @@ export async function openDatabase({ directory, key, issuer, resource,
     chain = next.catch(() => {});
     return next;
   }
-  const transaction = <T>(task: (tx: Awaited<ReturnType<ReturnType<typeof createClient>['transaction']>>) => Promise<T>): Promise<T> => enqueue(async () => {
+  const transaction = <T,>(task: (tx: Awaited<ReturnType<ReturnType<typeof createClient>['transaction']>>) => Promise<T>): Promise<T> => enqueue(async () => {
     const tx = await db.transaction('write');
     try {
       const result = await task(tx);
