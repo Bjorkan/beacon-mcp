@@ -424,7 +424,7 @@ pub async fn execute(client: &BeaconClient, key: &str, args: Value) -> Result<Va
                 effective.insert("cursorTag".to_owned(), Value::from(cursor_id));
             } else {
                 let cursor_id = cursor_id
-                    .parse::<u32>()
+                    .parse::<u64>()
                     .map_err(|_| invalid("invalid continuation cursorId"))?;
                 effective.insert("cursorId".to_owned(), Value::from(cursor_id));
             }
@@ -628,6 +628,26 @@ pub struct ExploreTools {
 impl ExploreTools {
     pub fn new(client: BeaconClient) -> Self {
         Self { client }
+    }
+
+    /// Reuse the canonical expert execution and token codec for task
+    /// workflows that expose the same paged operation. Preserve the raw
+    /// data projection and move the issued continuation into its envelope.
+    pub(crate) async fn execute_paged_task(
+        &self,
+        key: &str,
+        args: JsonObject,
+    ) -> Result<Value, GatewayError> {
+        let mut result = execute(&self.client, key, Value::Object(args)).await?;
+        let token = result.get("continuation").cloned();
+        let data = result
+            .get_mut("data")
+            .and_then(Value::as_object_mut)
+            .ok_or_else(|| GatewayError::new(ErrorCode::Unavailable, "Invalid paged response"))?;
+        if let Some(token) = token {
+            data.insert("continuation".to_owned(), token);
+        }
+        Ok(Value::Object(std::mem::take(data)))
     }
 
     pub fn list(&self) -> Vec<Tool> {

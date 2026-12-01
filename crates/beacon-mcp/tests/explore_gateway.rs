@@ -274,10 +274,10 @@ async fn explore_continuation_preserves_numeric_and_compound_cursors() {
                 json!({"items": [], "hasMore": false})
             }
             "/api/v1/routes" if !query.contains("cursor=") => {
-                json!([{"id": 7, "lastSeen": 42}])
+                json!([{"id": 7, "lastSeen": 42}, {"id": 6, "lastSeen": 42}])
             }
             "/api/v1/routes" if query.contains("cursor=42") && query.contains("cursorId=7") => {
-                json!([])
+                json!([{"id": 6, "lastSeen": 42}])
             }
             "/api/v1/traces" if !query.contains("cursor=") => {
                 json!([{"traceTag": "abcdef01", "lastHeardAt": 42}])
@@ -331,7 +331,12 @@ async fn explore_continuation_preserves_numeric_and_compound_cursors() {
             )
             .await
             .unwrap();
-        assert_eq!(replay["data"]["items"], json!([]), "{operation}: {replay}");
+        let expected = if operation == "route.list" {
+            json!([{"id": 6, "lastSeen": 42}])
+        } else {
+            json!([])
+        };
+        assert_eq!(replay["data"]["items"], expected, "{operation}: {replay}");
         assert!(replay.get("continuation").is_none());
     }
     backend.abort();
