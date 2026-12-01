@@ -291,7 +291,7 @@ pub async fn setup() -> (
                     .iter()
                     .map(|c| json!({"iata": c}))
                     .collect();
-                    return hit(StatusCode::OK, json!({"iatas": items}));
+                    return hit(StatusCode::OK, json!(items));
                 }
                 // Strict fail-closed: every unmatched path/method/query is an
                 // explicit 404, never a 200 fallback. Scenarios must only
