@@ -247,7 +247,7 @@ fn operation_input_schema(key: &str, mut schema: Value) -> Result<Value, Gateway
     let Some(spec) = identifier_argument(key) else {
         return Ok(schema);
     };
-    let schema_error = || GatewayError::new(ErrorCode::Internal, "Invalid expert operation schema");
+    let schema_error = || GatewayError::new(ErrorCode::Unavailable, "Invalid expert operation schema");
     let properties = schema["properties"]
         .as_object_mut()
         .ok_or_else(schema_error)?;
