@@ -31,10 +31,6 @@ MCP_OAUTH_INTROSPECTION_URL=https://beacon.example.org/mcp-auth/token/introspect
 MCP_OAUTH_CLIENT_ID=beacon-mcp
 MCP_AUTH_ALLOW_ALL_USERS=false
 MCP_AUTH_ALLOWED_USERS=<designated-test-account-uuid>
-BROKER_DCR_MODE=disabled
-BROKER_ALLOWED_CALLBACKS=<exact-client-callback>
-BROKER_CIMD_URLS=<exact-trusted-client-metadata-url>
-BROKER_CIMD_JWKS_URLS=<exact-trusted-client-jwks-url-if-required>
 MCP_OAUTH_PERSONAL_ENABLED=false
 MCP_OAUTH_PERSONAL_WRITE_ENABLED=false
 MCP_OAUTH_SUBSCRIPTIONS_ENABLED=false
@@ -44,9 +40,9 @@ All example hosts and bracketed values must be replaced with actual operator
 configuration. Use the existing issuer/resource identity and existing storage
 key for an existing database; changing either fails closed. Use a designated
 test account and isolated acceptance environment before changing the production
-allowlist. Confirm exact registration URLs with the actual client; CIMD is
-preferred, but client compatibility is not presumed. Do not enable unrestricted
-registration to bypass a failed client connection.
+allowlist. Registration is automatic and client-neutral; CIMD is preferred,
+but client compatibility is not presumed. Remove obsolete manual client
+registration settings from the previous deployment.
 
 Inject the same high-entropy URL-safe MCP OAuth client secret into both
 containers, and the separate 32-byte base64url storage key into the broker.
@@ -144,7 +140,7 @@ If push is unavailable, verify the switch/read-back semantics rather than
 claiming actual notification delivery. Device registration is out of scope.
 
 Only after these tests pass, obtain operator acceptance and apply the intended
-production allowlist/registration policy and feature flags. Monitor 401/403/429/
+production account authorization policy and feature flags. Monitor 401/403/429/
 503 rates, broker readiness, storage capacity and user-reported scope failures
 without logging private data. Preserve the previous immutable image pair.
 
