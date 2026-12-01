@@ -106,7 +106,14 @@ async fn setup() -> (Harness, Vec<tokio::task::JoinHandle<()>>) {
                     return err(StatusCode::NOT_FOUND);
                 }
                 if path == format!("/api/v1/nodes/{NODE_OK}") {
-                    return ok(node_obj(NODE_OK, "Kalle").to_string());
+                    let mut node = node_obj(NODE_OK, "Kalle");
+                    node["knownNeighborCount"] = json!(3);
+                    node["neighbors"] = json!([
+                        {"id": NODE_AB6B, "snr": 1, "publicKey": "ab".repeat(32)},
+                        {"id": OBS, "snr": 2, "publicKey": "cd".repeat(32)},
+                        {"id": E500, "snr": 3, "publicKey": "ef".repeat(32)}
+                    ]);
+                    return ok(node.to_string());
                 }
                 if path == format!("/api/v1/nodes/{NODE_AB6B}") {
                     return ok(node_obj(NODE_AB6B, NAME).to_string());
@@ -396,4 +403,34 @@ async fn exact_public_key_requires_a_real_match() {
         missing["result"]["structuredContent"]["status"], "NotFound",
         "{missing}"
     );
+}
+
+#[tokio::test]
+async fn embedded_neighbor_limit_applies_to_every_projection() {
+    let (h, _t) = setup().await;
+    for detail in ["summary", "standard", "full"] {
+        for compact in [false, true] {
+            for limit in [1, 2, 5] {
+                let body = tool_call(
+                    &h.client,
+                    &h.root,
+                    "beacon_node_status",
+                    json!({"id": NODE_OK, "detail": detail, "compact": compact,
+                           "neighborLimit": limit}),
+                )
+                .await;
+                let data = &body["result"]["structuredContent"]["data"];
+                let items = data["node"]["neighbors"].as_array().unwrap();
+                assert_eq!(items.len(), limit.min(3));
+                assert_eq!(data["node"]["knownNeighborCount"], 3);
+                assert_eq!(data["embeddedNeighborProjection"], json!({
+                    "requestedLimit": limit,
+                    "availableInNodeResponse": 3,
+                    "returnedCount": limit.min(3),
+                    "truncated": limit < 3
+                }));
+                assert_eq!(items[0].get("publicKey").is_none(), compact);
+            }
+        }
+    }
 }
