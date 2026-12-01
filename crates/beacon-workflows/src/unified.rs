@@ -3459,11 +3459,16 @@ impl UnifiedTools {
             args.get("iataA").and_then(Value::as_str),
             args.get("iataB").and_then(Value::as_str),
         ) {
-            let _ = (a, b);
+            // The composite handler accepts only its own domain arguments.
+            // Unified presentation options must not be forwarded to it.
+            let map = Map::from_iter([
+                ("iataA".to_owned(), json!(a)),
+                ("iataB".to_owned(), json!(b)),
+            ]);
             match Self::call_counted(
                 &context,
                 self.composite
-                    .execute("beacon_compare_regions", Some(args.clone())),
+                    .execute("beacon_compare_regions", Some(map)),
             )
             .await
             {
