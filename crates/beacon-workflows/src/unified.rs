@@ -3863,6 +3863,89 @@ impl UnifiedTools {
         };
         match result {
             Ok(mut data) => {
+                let mut sources = vec![op_label.to_owned()];
+                let mut warnings = Vec::new();
+                let mut evidence =
+                    vec![Self::evidence_entry(op_label, "messages".to_owned(), "ok")];
+                if args
+                    .get("includeChannelCandidates")
+                    .and_then(Value::as_bool)
+                    == Some(true)
+                {
+                    // One byte is not a channel identity. Resolve each distinct
+                    // hash at most once per call, globally (current IATA channel
+                    // membership is not historical message membership).
+                    let hashes: std::collections::BTreeSet<String> = data
+                        .get("items")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|row| row.get("channelHash").and_then(Value::as_str))
+                        .map(str::to_ascii_lowercase)
+                        .collect();
+                    let mut candidates = Map::new();
+                    for (index, hash) in hashes.into_iter().enumerate() {
+                        if index >= 3 {
+                            candidates.insert(hash, json!({"status": "notRequested", "reason": "bounded to three distinct hashes per call"}));
+                            continue;
+                        }
+                        let filters = Map::from_iter([
+                            ("hash".to_owned(), json!(hash)),
+                            ("limit".to_owned(), json!(20)),
+                        ]);
+                        match Self::call_mapped(
+                            &context,
+                            self.packet.execute("beacon_list_channels", Some(filters)),
+                        )
+                        .await
+                        {
+                            Ok(page) => {
+                                // Even a single candidate is not proof of the
+                                // channel ID of an unfiltered historical message.
+                                let complete =
+                                    page.pointer("/pagination/hasMore").and_then(Value::as_bool)
+                                        == Some(false);
+                                let rows = page.get("items").cloned().unwrap_or(json!([]));
+                                evidence.push(Self::evidence_entry(
+                                    "channel.list",
+                                    format!("channel hash {hash}"),
+                                    if complete { "ok" } else { "truncated" },
+                                ));
+                                if !complete {
+                                    warnings.push(format!(
+                                        "channel candidates for {hash} are truncated"
+                                    ));
+                                }
+                                candidates.insert(hash, json!({"status": "candidatesOnly", "candidates": rows, "complete": complete, "identityProven": false}));
+                            }
+                            Err((status, message)) => {
+                                evidence.push(Self::evidence_full(
+                                    "channel.list",
+                                    format!("channel hash {hash}"),
+                                    Self::section_outcome(status),
+                                    None,
+                                    None,
+                                    Some(message.clone()),
+                                ));
+                                warnings.push(format!("channel candidates for {hash}: {message}"));
+                                candidates.insert(
+                                    hash,
+                                    json!({"status": "unavailable", "identityProven": false}),
+                                );
+                            }
+                        }
+                    }
+                    if !candidates.is_empty() {
+                        sources.push("channel.list".to_owned());
+                    }
+                    if candidates
+                        .values()
+                        .any(|entry| entry["status"] == "notRequested")
+                    {
+                        warnings.push("channel enrichment limited to three distinct hashes; remaining candidates were not requested".to_owned());
+                    }
+                    data["channelCandidatesByHash"] = Value::Object(candidates);
+                }
                 // Mint opaque token only for message.search (never backfill).
                 if tool == "beacon_search_messages"
                     && let Some(pagination) = data.get("pagination")
@@ -3905,18 +3988,17 @@ impl UnifiedTools {
                     }
                 }
                 let mut env = envelope_json(
-                    Completion::Complete,
+                    if warnings.is_empty() { Completion::Complete } else { Completion::Partial },
                     json!({}),
                     json!(args),
                     data,
-                    "channelHash only; collisions exist; sentAt >= since".to_owned(),
-                    vec![op_label.to_owned()],
+                    "channel hashes may collide; optional catalog candidates do not prove message identity; sentAt >= since".to_owned(),
+                    sources,
                     vec![],
-                    vec![],
+                    warnings,
                     vec![],
                 );
-                env["evidence"] =
-                    json!([Self::evidence_entry(op_label, "messages".to_owned(), "ok")]);
+                env["evidence"] = Value::Array(evidence);
                 Ok(env)
             }
             Err(error) => {
