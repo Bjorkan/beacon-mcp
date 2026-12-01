@@ -321,26 +321,50 @@ async fn r16_polling_mixed_errors_never_notfound() {
 async fn channel_name_resolution_uses_numeric_identity_and_never_guesses() {
     let (h, _t) = setup_with(|path, query| {
         if path == "/api/v1/channels" {
-            return ok(json!({"items": [{"id": 25, "name": "#target", "channelHash": "11"},
-                {"id": 81, "name": "#collision", "channelHash": "11"}], "hasMore": false}));
+            return ok(
+                json!({"items": [{"id": 25, "name": "#target", "channelHash": "11"},
+                {"id": 81, "name": "#collision", "channelHash": "11"}], "hasMore": false}),
+            );
         }
         if path == "/api/v1/messages" && query.contains("channelID=25") {
             return ok(json!({"items": [{"id": 1, "channelHash": "11"}], "hasMore": false}));
         }
         err(StatusCode::NOT_FOUND)
-    }).await;
-    let result = tool_call(&h.client, &h.root, "beacon_messages", json!({"channelName": "#target"})).await;
+    })
+    .await;
+    let result = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_messages",
+        json!({"channelName": "#target"}),
+    )
+    .await;
     let env = &result["result"]["structuredContent"];
     assert_eq!(env["status"], "Complete", "{result}");
     assert_eq!(env["data"]["resolvedChannel"]["id"], 25);
     assert_eq!(env["data"]["items"][0]["id"], 1);
-    let absent = tool_call(&h.client, &h.root, "beacon_messages", json!({"channelName": "#absent"})).await;
+    let absent = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_messages",
+        json!({"channelName": "#absent"}),
+    )
+    .await;
     assert_eq!(absent["result"]["structuredContent"]["status"], "NotFound");
     let (amb, _t2) = setup_with(|path, _| {
         if path == "/api/v1/channels" { return ok(json!({"items": [{"id": 25, "name": "#target"}, {"id": 81, "name": "#target"}], "hasMore": false})); }
         err(StatusCode::NOT_FOUND)
     }).await;
-    let result = tool_call(&amb.client, &amb.root, "beacon_messages", json!({"channelName": "#target"})).await;
-    assert_eq!(result["result"]["structuredContent"]["status"], "AmbiguousEntity", "{result}");
+    let result = tool_call(
+        &amb.client,
+        &amb.root,
+        "beacon_messages",
+        json!({"channelName": "#target"}),
+    )
+    .await;
+    assert_eq!(
+        result["result"]["structuredContent"]["status"], "AmbiguousEntity",
+        "{result}"
+    );
     assert_eq!(amb.hits.load(Ordering::SeqCst), 1);
 }
