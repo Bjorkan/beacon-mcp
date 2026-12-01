@@ -237,25 +237,8 @@ impl PacketTools {
             put("iata", Some(normalized));
         }
         if let Some(iatas) = args.iatas {
-            if iatas.is_empty()
-                || iatas.len() > 20
-                || iatas.iter().any(|iata| {
-                    let iata = iata.trim();
-                    iata.len() != 3 || !iata.bytes().all(|byte| byte.is_ascii_alphanumeric())
-                })
-            {
-                return Err(invalid("invalid IATA codes"));
-            }
-            put(
-                "iatas",
-                Some(
-                    iatas
-                        .iter()
-                        .map(|iata| iata.trim().to_ascii_uppercase())
-                        .collect::<Vec<_>>()
-                        .join(","),
-                ),
-            );
+            let normalized = crate::filters::normalize_iatas(iatas.iter().map(String::as_str), 20)?;
+            put("iatas", Some(normalized.join(",")));
         }
         if args
             .region

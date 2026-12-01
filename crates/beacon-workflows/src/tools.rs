@@ -272,19 +272,7 @@ impl CoreTools {
             put("iata", Some(normalized));
         }
         if let Some(iatas) = args.iatas {
-            if iatas.is_empty() || iatas.len() > 20 {
-                return Err(invalid("iatas must contain 1-20 codes"));
-            }
-            let normalized = iatas
-                .iter()
-                .map(|code| code.trim().to_ascii_uppercase())
-                .collect::<Vec<_>>();
-            if normalized
-                .iter()
-                .any(|code| code.len() != 3 || !code.bytes().all(|c| c.is_ascii_alphanumeric()))
-            {
-                return Err(invalid("invalid IATA code"));
-            }
+            let normalized = crate::filters::normalize_iatas(iatas.iter().map(String::as_str), 20)?;
             put("iatas", Some(normalized.join(",")));
         }
         put("region", args.region);
