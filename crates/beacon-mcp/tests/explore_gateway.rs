@@ -336,3 +336,31 @@ async fn explore_continuation_preserves_numeric_and_compound_cursors() {
     }
     backend.abort();
 }
+
+#[tokio::test]
+async fn discovery_rejects_unknown_categories_without_upstream_reads() {
+    let (client, calls, task) = mock_backend().await;
+    let tools = explore::ExploreTools::new(client);
+    for category in ["messages", "not-a-category"] {
+        let error = tools
+            .execute(
+                "beacon_explore",
+                Some(
+                    json!({"mode": "list", "category": category})
+                        .as_object()
+                        .unwrap()
+                        .clone(),
+                ),
+            )
+            .await
+            .unwrap_err();
+        assert!(error.message.contains("unknown discovery category"));
+        assert!(error.message.contains("message"));
+    }
+    for category in explore::categories() {
+        let result = explore::list(Some(category), 50, None).unwrap();
+        assert!(result["count"].as_u64().unwrap() > 0, "{category}");
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    task.abort();
+}

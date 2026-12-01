@@ -32,6 +32,17 @@ pub fn list(
     if limit == 0 || limit > MAX_LIST {
         return Err(invalid("limit must be from 1 to 50"));
     }
+    // Derive category validation from the same registry used to populate
+    // discovery. An unknown category is not an empty valid result.
+    let valid_categories = categories();
+    if let Some(category) = category
+        && !valid_categories.contains(&category)
+    {
+        return Err(invalid(format!(
+            "unknown discovery category '{category}'; valid categories: {}",
+            valid_categories.join(", ")
+        )));
+    }
     // Collect full filtered catalog (cheap, no upstream) then bound with an
     // opaque offset continuation so all 54 keys stay discoverable despite
     // the max-50 per-call bound. Token binds op + category filter.
@@ -80,7 +91,7 @@ pub fn list(
         "total": total,
         "hasMore": has_more,
         "truncated": false,
-        "categories": categories(),
+        "categories": valid_categories,
     });
     if has_more {
         let token = beacon_api::continuation::encode(
@@ -577,8 +588,9 @@ mod tests {
         assert!(list(None, 51, None).is_err());
         let text = serde_json::to_string(&page).unwrap();
         assert!(!text.contains("ws-ticket"));
-        let empty = list(Some("no-such-category"), 20, None).unwrap();
-        assert_eq!(empty["count"], 0);
+        let error = list(Some("no-such-category"), 20, None).unwrap_err();
+        assert_eq!(error.code, beacon_api::client::ErrorCode::InvalidArgument);
+        assert!(error.message.contains("valid categories"));
         // Full catalog discoverable via bounded pages + continuation.
         let mut seen = 0usize;
         let mut continuation: Option<String> = None;
