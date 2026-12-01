@@ -143,6 +143,25 @@ impl ExtraTools {
         name: &str,
         arguments: Option<JsonObject>,
     ) -> Result<Value, GatewayError> {
+        self.execute_impl(name, arguments, None).await
+    }
+
+    /// Exact scope selection is not a paginated discovery operation. Search
+    /// the complete bounded upstream response, not the first display page.
+    pub(crate) async fn select_scope(
+        &self,
+        arguments: JsonObject,
+        scope: &str,
+    ) -> Result<Value, GatewayError> {
+        self.execute_impl("beacon_get_scope_stats", Some(arguments), Some(scope)).await
+    }
+
+    async fn execute_impl(
+        &self,
+        name: &str,
+        arguments: Option<JsonObject>,
+        exact_scope: Option<&str>,
+    ) -> Result<Value, GatewayError> {
         let (op, shape) = operation(name).ok_or_else(|| invalid("unknown Beacon tool"))?;
         let definition = self
             .definition(name)
@@ -339,6 +358,32 @@ impl ExtraTools {
             )
         {
             query.push(("limit", limit.to_string()));
+        }
+        if let Some(scope) = exact_scope {
+            // The normal client request enforces the body-size limit, attempt
+            // budget and deadline. An incomplete/oversized read is an error,
+            // never proof of absence.
+            let response = self.client.request(op, identifier.as_deref(), &query).await?;
+            let items = response.as_array().ok_or_else(|| GatewayError::new(
+                ErrorCode::Unavailable, "Beacon returned invalid scope statistics"
+            ))?;
+            let mut selected = Vec::new();
+            for item in items {
+                let name = item.get("name").or_else(|| item.get("scope"))
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GatewayError::new(ErrorCode::Unavailable, "scope statistics missing name"))?;
+                if name == scope {
+                    selected.push(item.clone());
+                }
+            }
+            if selected.len() > 1 {
+                return Err(GatewayError::new(ErrorCode::Unavailable, "duplicate exact scope in upstream statistics"));
+            }
+            return Ok(json!({
+                "items": selected,
+                "pagination": {"hasMore": false},
+                "selection": {"scannedCount": items.len(), "complete": true}
+            }));
         }
         // Unpaged public APIs can return large arrays: stop downloading after
         // one extra item rather than buffering and parsing the full response.

@@ -1789,11 +1789,11 @@ impl UnifiedTools {
                     "membershipBasis": "current observer and node memberships"
                 });
                 Some((
-                    scope_name,
+                    scope_name.clone(),
                     window,
                     Self::call_mapped(
                         &context,
-                        self.extra.execute("beacon_get_scope_stats", Some(smap)),
+                        self.extra.select_scope(smap, &scope_name),
                     )
                     .await,
                 ))
@@ -1829,7 +1829,7 @@ impl UnifiedTools {
                             // case-sensitive match. Upstream has no `scope`
                             // query param; the full array is filtered locally.
                             // Missing (absent from complete array) vs zero
-                            // (present with zero counts) vs truncated/empty
+                            // (present with zero counts) vs truncated
                             // (cannot tell) stay distinct.
                             let items = value
                                 .get("items")
@@ -1860,17 +1860,17 @@ impl UnifiedTools {
                                         json!({"scope": scope_name, "stats": item, "isolated": true}),
                                     );
                                 }
-                                None if truncated || items.is_empty() => {
+                                None if truncated => {
                                     evidence.push(Self::evidence_full(
                                         "stats.scope_stats",
                                         format!("stats/scope:{scope_name}"),
                                         "unknown",
                                         None,
                                         None,
-                                        Some("scope not in returned set; array truncated or empty region — cannot establish absence".to_owned()),
+                                        Some("scope not in returned set; array truncated — cannot establish absence".to_owned()),
                                     ));
                                     warnings.push(format!(
-                                        "scope {scope_name} not in returned set; truncated or empty region — absence not established"
+                                        "scope {scope_name} not in returned set; truncated — absence not established"
                                     ));
                                     doc.insert(
                                         "scopeStats".to_owned(),
