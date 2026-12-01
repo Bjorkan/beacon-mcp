@@ -260,10 +260,9 @@ async fn r01_network_status_verifies_and_forwards_requested_iata() {
                 seen.lock().unwrap().push(format!("{p}?{q}"));
                 let (status, text) = match p.as_str() {
                     "/api/v1/iatas" => (StatusCode::OK, r#"[{"iata":"ARN"}]"#),
-                    "/api/v1/stats/overview" if q == "iatas=ARN" => (
-                        StatusCode::OK,
-                        r#"{"activeIatas":1,"totalPackets":10}"#,
-                    ),
+                    "/api/v1/stats/overview" if q == "iatas=ARN" => {
+                        (StatusCode::OK, r#"{"activeIatas":1,"totalPackets":10}"#)
+                    }
                     _ => (StatusCode::BAD_REQUEST, r#"{"error":"unexpected request"}"#),
                 };
                 Response::builder()
