@@ -252,8 +252,15 @@ async fn r16_scope_isolated_honest() {
     assert_eq!(since % 3_600_000, 0);
     assert_eq!(window["until"], Value::Null);
     assert_eq!(window["timestampUnit"], "unix_ms_utc");
-    assert!(window["membershipBasis"].as_str().unwrap().contains("current"));
-    assert!(h.queries.lock().unwrap().iter().any(|q| q.starts_with("GET /api/v1/stats/scopes?") && q.contains(&format!("since={since}"))));
+    assert!(
+        window["membershipBasis"]
+            .as_str()
+            .unwrap()
+            .contains("current")
+    );
+    assert!(h.queries.lock().unwrap().iter().any(
+        |q| q.starts_with("GET /api/v1/stats/scopes?") && q.contains(&format!("since={since}"))
+    ));
     let sc = serde_json::to_string(&data["scopeStats"]).unwrap();
     assert!(sc.contains("#bc"), "{body}");
     assert!(
@@ -350,14 +357,29 @@ async fn scope_selection_searches_beyond_display_limit() {
             return ok(json!(scopes));
         }
         err(StatusCode::NOT_FOUND)
-    }).await;
-    let result = tool_call(&h.client, &h.root, "beacon_network_status",
-        json!({"iata": "ARN", "scope": "#target"})).await;
+    })
+    .await;
+    let result = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_network_status",
+        json!({"iata": "ARN", "scope": "#target"}),
+    )
+    .await;
     let env = &result["result"]["structuredContent"];
     assert_eq!(env["status"], "Complete", "{result}");
     assert_eq!(env["data"]["scopeStats"]["stats"]["packetCount"], 7);
-    let absent = tool_call(&h.client, &h.root, "beacon_network_status",
-        json!({"iata": "ARN", "scope": "#absent"})).await;
+    let absent = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_network_status",
+        json!({"iata": "ARN", "scope": "#absent"}),
+    )
+    .await;
     assert_eq!(absent["result"]["structuredContent"]["status"], "Partial");
-    assert!(absent.to_string().contains("absent from complete scope list"));
+    assert!(
+        absent
+            .to_string()
+            .contains("absent from complete scope list")
+    );
 }

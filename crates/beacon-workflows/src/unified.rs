@@ -1777,10 +1777,15 @@ impl UnifiedTools {
                 // are current memberships, not counts within the area window.
                 let hour_ms = 3_600_000;
                 let since_ms = (chrono::Utc::now().timestamp_millis() - 7 * 24 * hour_ms)
-                    .div_euclid(hour_ms) * hour_ms;
-                let since = chrono::DateTime::from_timestamp_millis(since_ms)
-                    .ok_or_else(|| GatewayError::new(ErrorCode::Unavailable, "invalid scope window"))?;
-                smap.insert("since".to_owned(), json!(since.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)));
+                    .div_euclid(hour_ms)
+                    * hour_ms;
+                let since = chrono::DateTime::from_timestamp_millis(since_ms).ok_or_else(|| {
+                    GatewayError::new(ErrorCode::Unavailable, "invalid scope window")
+                })?;
+                smap.insert(
+                    "since".to_owned(),
+                    json!(since.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+                );
                 let window = json!({
                     "since": since_ms,
                     "until": null,
@@ -1791,11 +1796,7 @@ impl UnifiedTools {
                 Some((
                     scope_name.clone(),
                     window,
-                    Self::call_mapped(
-                        &context,
-                        self.extra.select_scope(smap, &scope_name),
-                    )
-                    .await,
+                    Self::call_mapped(&context, self.extra.select_scope(smap, &scope_name)).await,
                 ))
             } else {
                 None

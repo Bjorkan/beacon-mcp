@@ -153,7 +153,8 @@ impl ExtraTools {
         arguments: JsonObject,
         scope: &str,
     ) -> Result<Value, GatewayError> {
-        self.execute_impl("beacon_get_scope_stats", Some(arguments), Some(scope)).await
+        self.execute_impl("beacon_get_scope_stats", Some(arguments), Some(scope))
+            .await
     }
 
     async fn execute_impl(
@@ -363,21 +364,34 @@ impl ExtraTools {
             // The normal client request enforces the body-size limit, attempt
             // budget and deadline. An incomplete/oversized read is an error,
             // never proof of absence.
-            let response = self.client.request(op, identifier.as_deref(), &query).await?;
-            let items = response.as_array().ok_or_else(|| GatewayError::new(
-                ErrorCode::Unavailable, "Beacon returned invalid scope statistics"
-            ))?;
+            let response = self
+                .client
+                .request(op, identifier.as_deref(), &query)
+                .await?;
+            let items = response.as_array().ok_or_else(|| {
+                GatewayError::new(
+                    ErrorCode::Unavailable,
+                    "Beacon returned invalid scope statistics",
+                )
+            })?;
             let mut selected = Vec::new();
             for item in items {
-                let name = item.get("name").or_else(|| item.get("scope"))
+                let name = item
+                    .get("name")
+                    .or_else(|| item.get("scope"))
                     .and_then(Value::as_str)
-                    .ok_or_else(|| GatewayError::new(ErrorCode::Unavailable, "scope statistics missing name"))?;
+                    .ok_or_else(|| {
+                        GatewayError::new(ErrorCode::Unavailable, "scope statistics missing name")
+                    })?;
                 if name == scope {
                     selected.push(item.clone());
                 }
             }
             if selected.len() > 1 {
-                return Err(GatewayError::new(ErrorCode::Unavailable, "duplicate exact scope in upstream statistics"));
+                return Err(GatewayError::new(
+                    ErrorCode::Unavailable,
+                    "duplicate exact scope in upstream statistics",
+                ));
             }
             return Ok(json!({
                 "items": selected,
