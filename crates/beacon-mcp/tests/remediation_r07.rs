@@ -351,16 +351,27 @@ async fn r07_observer_history_subject_kind_typed() {
 async fn static_resources_are_discovered_on_capabilities_not_repeated_per_task() {
     let (client, root) = setup().await;
     let caps = tool_call(&client, &root, "beacon_capabilities", json!({})).await;
-    let links = caps["result"]["structuredContent"]["data"]["links"].as_array().unwrap();
+    let links = caps["result"]["structuredContent"]["data"]["links"]
+        .as_array()
+        .unwrap();
     assert!(links.contains(&json!("beacon://server/capabilities")));
     assert!(links.contains(&json!("beacon://docs/v2/overview")));
     for _ in 0..2 {
         let task = tool_call(&client, &root, "beacon_node_status", json!({"id": NODE_OK})).await;
         let blocks = task["result"]["content"].as_array().unwrap();
         assert!(blocks.iter().all(|block| {
-            block["type"] != "resource_link" || !matches!(block["uri"].as_str(), Some("beacon://server/capabilities" | "beacon://docs/v2/overview"))
+            block["type"] != "resource_link"
+                || !matches!(
+                    block["uri"].as_str(),
+                    Some("beacon://server/capabilities" | "beacon://docs/v2/overview")
+                )
         }));
-        let links = task["result"]["structuredContent"]["data"]["links"].as_array().unwrap();
-        assert!(links.iter().all(|link| !matches!(link.as_str(), Some("beacon://server/capabilities" | "beacon://docs/v2/overview"))));
+        let links = task["result"]["structuredContent"]["data"]["links"]
+            .as_array()
+            .unwrap();
+        assert!(links.iter().all(|link| !matches!(
+            link.as_str(),
+            Some("beacon://server/capabilities" | "beacon://docs/v2/overview")
+        )));
     }
 }
