@@ -4740,6 +4740,10 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "includeChannelCandidates": {
+          "type": "boolean",
+          "description": "Optional global channel-directory candidates for up to three distinct hashes in this page; never proof of a message's channel identity."
+        },
         "channel": {
           "type": "integer",
           "minimum": 1
