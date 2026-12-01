@@ -239,7 +239,7 @@ impl UnifiedTools {
 
     /// Canonical resource links for tool results. Only validated canonical
     /// URIs are emitted; tool-only clients ignore them safely.
-    fn links_for(args: &Map<String, Value>) -> Vec<String> {
+    fn links_for(name: &str, args: &Map<String, Value>) -> Vec<String> {
         use beacon_domain::resources::parse_uri;
         let mut candidates = Vec::new();
         // R07: id-based links are NOT built from raw args (a node UUID must
@@ -254,8 +254,13 @@ impl UnifiedTools {
         if let Some(tag) = args.get("tag").and_then(Value::as_str) {
             candidates.push(format!("beacon://traces/{tag}"));
         }
-        candidates.push("beacon://server/capabilities".to_owned());
-        candidates.push("beacon://docs/v2/overview".to_owned());
+        // Static/discovery resources belong on capability discovery, not
+        // every task response. Some clients eagerly read every resource_link.
+        // They remain independently discoverable and readable.
+        if name == "beacon_capabilities" {
+            candidates.push("beacon://server/capabilities".to_owned());
+            candidates.push("beacon://docs/v2/overview".to_owned());
+        }
         candidates
             .into_iter()
             .filter(|uri| parse_uri(uri).is_some())
@@ -263,8 +268,8 @@ impl UnifiedTools {
             .collect()
     }
 
-    fn with_links(mut envelope: Value, args: &Map<String, Value>) -> Value {
-        let mut links = Self::links_for(args);
+    fn with_links(name: &str, mut envelope: Value, args: &Map<String, Value>) -> Value {
+        let mut links = Self::links_for(name, args);
         // Verified typed identity links from the envelope subject (never from
         // unverified args): node UUIDs link only node resources, observer
         // UUIDs only observer resources.
@@ -322,7 +327,7 @@ impl UnifiedTools {
             _ => Err(invalid("unknown Beacon tool")),
         };
         result.map(|envelope| {
-            let mut envelope = Self::with_links(envelope, &map);
+            let mut envelope = Self::with_links(name, envelope, &map);
             Self::attach_next_calls(name, &mut envelope);
             envelope
         })
