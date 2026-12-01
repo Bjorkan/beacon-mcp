@@ -3151,6 +3151,12 @@ impl UnifiedTools {
                 "limit".to_owned(),
                 args.get("limit").cloned().unwrap_or(json!(20)),
             );
+            // The upstream route-list endpoint accepts a single IATA.
+            // Preserve it through the typed routing handler (which validates
+            // and uppercases the code); never substitute a global listing.
+            if let Some(iata) = args.get("iata") {
+                map.insert("iata".to_owned(), iata.clone());
+            }
             match Self::call_counted(
                 &context,
                 self.routing.execute("beacon_list_routes", Some(map)),
