@@ -431,6 +431,9 @@ async fn public_wire_parity_54_with_filters_and_negatives() {
                 if path.contains("telemetry/latest") {
                     return ok(r#"{"items":[],"generatedAt":"2026-01-01T00:00:00Z"}"#.to_owned());
                 }
+                if path == "/api/v1/iatas" {
+                    return ok(r#"[{"iata":"ARN"},{"iata":"GOT"},{"iata":"JKG"}]"#.to_owned());
+                }
                 if path.contains("neighbors")
                     || path.contains("observations")
                     || path.contains("directory")
@@ -440,7 +443,6 @@ async fn public_wire_parity_54_with_filters_and_negatives() {
                     || path.contains("routes/search")
                     || path.contains("routes/cross")
                     || path == "/api/v1/traces"
-                    || path == "/api/v1/iatas"
                     || path == "/api/v1/regions"
                     || path == "/api/v1/brokers"
                     || path == "/api/v1/brokers/sources"
