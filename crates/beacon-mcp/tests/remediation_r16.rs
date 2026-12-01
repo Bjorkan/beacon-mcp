@@ -245,6 +245,22 @@ async fn r16_scope_isolated_honest() {
     assert!(data.get("totalPackets").is_none());
     assert_eq!(data["scopeStats"]["stats"]["packetCount"], 5);
     assert_eq!(data["scopeStats"]["isolated"], true);
+    assert_eq!(data["areaStats"]["since"], 1);
+    assert_eq!(data["areaStats"]["until"], 2);
+    let window = &data["scopeStats"]["window"];
+    let since = window["since"].as_i64().unwrap();
+    assert_eq!(since % 3_600_000, 0);
+    assert_eq!(window["until"], Value::Null);
+    assert_eq!(window["timestampUnit"], "unix_ms_utc");
+    assert!(
+        window["membershipBasis"]
+            .as_str()
+            .unwrap()
+            .contains("current")
+    );
+    assert!(h.queries.lock().unwrap().iter().any(
+        |q| q.starts_with("GET /api/v1/stats/scopes?") && q.contains(&format!("since={since}"))
+    ));
     let sc = serde_json::to_string(&data["scopeStats"]).unwrap();
     assert!(sc.contains("#bc"), "{body}");
     assert!(
