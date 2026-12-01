@@ -215,6 +215,26 @@ async fn r16_either_partial_on_one_failure() {
 
 // AC4/AC5: scope isolated, case-sensitive, missing vs zero vs truncated.
 #[tokio::test]
+async fn directory_partial_history_is_not_complete_window_evidence() {
+    let (h, _t) = setup_with(|path, _| {
+        if path == "/api/v1/info" { return ok(json!({"serverVersion": "2.3.4", "features": {"polling": true}})); }
+        if path == "/api/v1/observers/directory" {
+            return ok(json!({"items": [{"id": "test", "observationCount": 0}],
+                "hasMore": false, "windowStart": 1, "windowEnd": 2,
+                "coverage": {"status": "partial", "expectedHours": 3, "completeHours": 1, "partialHours": 1, "missingHours": 1}}));
+        }
+        err(StatusCode::NOT_FOUND)
+    }).await;
+    let result = tool_call(&h.client, &h.root, "beacon_polling", json!({})).await;
+    let env = &result["result"]["structuredContent"];
+    assert_eq!(env["status"], "Partial", "{result}");
+    assert_eq!(env["data"]["coverageStatus"], "partial");
+    assert_eq!(env["data"]["coverage"]["missingHours"], 1);
+    assert_eq!(env["data"]["items"][0]["observationCount"], 0);
+    assert!(!env["warnings"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn r16_scope_isolated_honest() {
     let (h, _t) = setup_with(|path, _| {
         if path == "/api/v1/stats/overview" {
@@ -223,11 +243,11 @@ async fn r16_scope_isolated_honest() {
                 "until": 2u64, "windowHours": 24}));
         }
         if path == "/api/v1/stats/scopes" {
-            return ok(json!({"items": [
-                {"scope": "#bc", "count": 5},
-                {"scope": "#BC", "count": 0},
-                {"scope": "#other", "count": 3}
-            ], "pagination": {"hasMore": false}}));
+            return ok(json!([
+                {"name": "#bc", "packetCount": 5},
+                {"name": "#BC", "packetCount": 0},
+                {"name": "#other", "packetCount": 3}
+            ]));
         }
         err(StatusCode::NOT_FOUND)
     })
@@ -240,8 +260,12 @@ async fn r16_scope_isolated_honest() {
         json!({"iatas": ["ARN"], "scope": "#bc"}),
     )
     .await;
-    let sc =
-        serde_json::to_string(&body["result"]["structuredContent"]["data"]["scopeStats"]).unwrap();
+    let data = &body["result"]["structuredContent"]["data"];
+    assert_eq!(data["areaStats"]["totalPackets"], 5);
+    assert!(data.get("totalPackets").is_none());
+    assert_eq!(data["scopeStats"]["stats"]["packetCount"], 5);
+    assert_eq!(data["scopeStats"]["isolated"], true);
+    let sc = serde_json::to_string(&data["scopeStats"]).unwrap();
     assert!(sc.contains("#bc"), "{body}");
     assert!(
         !sc.contains("#other"),
@@ -255,10 +279,11 @@ async fn r16_scope_isolated_honest() {
         json!({"iatas": ["ARN"], "scope": "#BC"}),
     )
     .await;
-    assert!(
-        serde_json::to_string(&zero).unwrap().contains("#BC"),
-        "{zero}"
-    );
+    let data = &zero["result"]["structuredContent"]["data"];
+    assert_eq!(data["scopeStats"]["stats"]["packetCount"], 0);
+    assert_eq!(data["scopeStats"]["isolated"], true);
+    assert_eq!(data["areaStats"]["totalPackets"], 5);
+    assert!(data.get("totalPackets").is_none());
     // Absent name on complete array → missing (not zero), with warning.
     let missing = tool_call(
         &h.client,
@@ -267,6 +292,11 @@ async fn r16_scope_isolated_honest() {
         json!({"iatas": ["ARN"], "scope": "#missing"}),
     )
     .await;
+    let data = &missing["result"]["structuredContent"]["data"];
+    assert_eq!(data["scopeStats"]["stats"], Value::Null);
+    assert_eq!(data["scopeStats"]["isolated"], false);
+    assert_eq!(data["areaStats"]["totalPackets"], 5);
+    assert!(data.get("totalPackets").is_none());
     let mtext = serde_json::to_string(&missing).unwrap();
     assert!(
         mtext.contains("missing") || mtext.contains("absent"),
@@ -318,21 +348,37 @@ async fn r16_polling_mixed_errors_never_notfound() {
 }
 
 #[tokio::test]
-async fn directory_partial_history_is_not_complete_window_evidence() {
+async fn regional_comparison_detail_does_not_pollute_domain_arguments() {
     let (h, _t) = setup_with(|path, _| {
-        if path == "/api/v1/info" { return ok(json!({"serverVersion": "2.3.4", "features": {"polling": true}})); }
-        if path == "/api/v1/observers/directory" {
-            return ok(json!({"items": [{"id": "test", "observationCount": 0}],
-                "hasMore": false, "windowStart": 1, "windowEnd": 2,
-                "coverage": {"status": "partial", "expectedHours": 3, "completeHours": 1, "partialHours": 1, "missingHours": 1}}));
+        if path == "/api/v1/stats/overview" {
+            return ok(json!({"activeIatas": 1, "totalPackets": 5}));
         }
         err(StatusCode::NOT_FOUND)
-    }).await;
-    let result = tool_call(&h.client, &h.root, "beacon_polling", json!({})).await;
-    let env = &result["result"]["structuredContent"];
-    assert_eq!(env["status"], "Partial", "{result}");
-    assert_eq!(env["data"]["coverageStatus"], "partial");
-    assert_eq!(env["data"]["coverage"]["missingHours"], 1);
-    assert_eq!(env["data"]["items"][0]["observationCount"], 0);
-    assert!(!env["warnings"].as_array().unwrap().is_empty());
+    })
+    .await;
+    let valid = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_compare",
+        json!({"iataA": "ARN", "iataB": "JKG", "detail": "summary"}),
+    )
+    .await;
+    assert_eq!(
+        valid["result"]["structuredContent"]["status"], "Complete",
+        "{valid}"
+    );
+    let before = h.hits.load(Ordering::SeqCst);
+    let same = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_compare",
+        json!({"iataA": "ARN", "iataB": "arn", "detail": "summary"}),
+    )
+    .await;
+    assert!(
+        same.to_string()
+            .contains("iataA and iataB must be different"),
+        "{same}"
+    );
+    assert_eq!(h.hits.load(Ordering::SeqCst), before);
 }

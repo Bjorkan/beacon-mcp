@@ -156,7 +156,7 @@ pub const REGISTRY: &[OperationMeta] = &[
         min_version: ">=2.2 activity, 1h-720h in >=2.3 (pinned v2.3.4)",
         pagination: "object; range 1m-720h, default 24h",
         time_window: "UTC buckets; sparse buckets vs zero; rollups + raw tail may be sparse after migration",
-        example_query: "{\"id\":\"<uuid>\",\"range\":\"24h\"}",
+        example_query: "{\"id\":\"123e4567-e89b-42d3-a456-426614174000\",\"range\":\"24h\"}",
         error_recovery: "400 invalid range; stats timeout applies",
     },
     OperationMeta {
@@ -168,7 +168,7 @@ pub const REGISTRY: &[OperationMeta] = &[
         min_version: ">=2.0 (pinned v2.3.4)",
         pagination: "bounded array; max 51 items read for 50+truncation; hasMore:false + truncated when cut",
         time_window: "none; neighbor evidence, not reachability",
-        example_query: "{\"id\":\"<uuid>\",\"limit\":20}",
+        example_query: "{\"id\":\"123e4567-e89b-42d3-a456-426614174000\",\"limit\":20}",
         error_recovery: "404 unknown node",
     },
     OperationMeta {
@@ -180,7 +180,7 @@ pub const REGISTRY: &[OperationMeta] = &[
         min_version: ">=2.2 (pinned v2.3.4)",
         pagination: "page by observation-ID cursor; ordered by packet first-heard then ID (not globally monotonic); reuse exact nextCursor",
         time_window: "packet server times vs observer heardAt; firstToLastMs is observer-clock span",
-        example_query: "{\"id\":\"<uuid>\",\"limit\":20}",
+        example_query: "{\"id\":\"123e4567-e89b-42d3-a456-426614174000\",\"limit\":20}",
         error_recovery: "400 invalid cursor; 404 unknown node",
     },
     OperationMeta {
@@ -192,7 +192,7 @@ pub const REGISTRY: &[OperationMeta] = &[
         min_version: ">=2.3 (pinned v2.3.4)",
         pagination: "object; null claim + empty targets when unclaimed",
         time_window: "slot usage + last-24h readings; claim vs live TTL distinguished",
-        example_query: "{\"id\":\"<uuid>\"}",
+        example_query: "{\"id\":\"123e4567-e89b-42d3-a456-426614174000\"}",
         error_recovery: "404 unknown node",
     },
     OperationMeta {
@@ -204,7 +204,7 @@ pub const REGISTRY: &[OperationMeta] = &[
         min_version: ">=2.3 (pinned v2.3.4)",
         pagination: "object; polling disabled/unpolled returns empty; polled = stored reading, not active assignment",
         time_window: "latestReadingAt is latest trusted reading, not per-metric sample time",
-        example_query: "{\"id\":\"<uuid>\"}",
+        example_query: "{\"id\":\"123e4567-e89b-42d3-a456-426614174000\"}",
         error_recovery: "404 unknown node",
     },
     OperationMeta {
@@ -216,7 +216,7 @@ pub const REGISTRY: &[OperationMeta] = &[
         min_version: ">=2.3 (pinned v2.3.4)",
         pagination: "object buckets; range 1m-720h; trusted readings only by default",
         time_window: "UTC buckets; counters use counterSpanSecs for rates (not wall-clock); missing != 0; signed device-minus-server drift",
-        example_query: "{\"id\":\"<uuid>\",\"range\":\"24h\"}",
+        example_query: "{\"id\":\"123e4567-e89b-42d3-a456-426614174000\",\"range\":\"24h\"}",
         error_recovery: "400 invalid range; stats timeout applies",
     },
     OperationMeta {
@@ -252,7 +252,7 @@ pub const REGISTRY: &[OperationMeta] = &[
         min_version: ">=2.0 (pinned v2.3.4)",
         pagination: "object by UUID; distinct from node UUID",
         time_window: "none",
-        example_query: "{\"id\":\"<uuid>\"}",
+        example_query: "{\"id\":\"123e4567-e89b-42d3-a456-426614174000\"}",
         error_recovery: "400 invalid UUID; 404 unknown",
     },
     OperationMeta {
@@ -264,7 +264,7 @@ pub const REGISTRY: &[OperationMeta] = &[
         min_version: ">=2.0 (pinned v2.3.4)",
         pagination: "object; points array sparse (no observations => gaps, not zeros)",
         time_window: "heard-activity history; explicit range/interval/until",
-        example_query: "{\"id\":\"<uuid>\",\"range\":\"24h\"}",
+        example_query: "{\"id\":\"123e4567-e89b-42d3-a456-426614174000\",\"range\":\"24h\"}",
         error_recovery: "400 invalid range",
     },
     OperationMeta {
@@ -276,7 +276,7 @@ pub const REGISTRY: &[OperationMeta] = &[
         min_version: ">=2.0 (pinned v2.3.4)",
         pagination: "page by observation-ID cursors",
         time_window: "advert evidence, not node liveness",
-        example_query: "{\"id\":\"<uuid>\",\"limit\":20}",
+        example_query: "{\"id\":\"123e4567-e89b-42d3-a456-426614174000\",\"limit\":20}",
         error_recovery: "404 unknown observer",
     },
     OperationMeta {
@@ -288,7 +288,7 @@ pub const REGISTRY: &[OperationMeta] = &[
         min_version: ">=2.0 (pinned v2.3.4)",
         pagination: "object; optional range/afterId/interval; 1h interval returns stored snapshots",
         time_window: "UTC; sparse vs zero",
-        example_query: "{\"id\":\"<uuid>\"}",
+        example_query: "{\"id\":\"123e4567-e89b-42d3-a456-426614174000\"}",
         error_recovery: "400 invalid range",
     },
     OperationMeta {
@@ -336,7 +336,7 @@ pub const REGISTRY: &[OperationMeta] = &[
         min_version: ">=2.0 (pinned v2.3.4)",
         pagination: "array strictly after observation ID; no continuation cursor",
         time_window: "observation-ID order, not timestamp",
-        example_query: "{\"afterId\":123}",
+        example_query: "{\"afterObservationId\":123}",
         error_recovery: "400 invalid afterId",
     },
     OperationMeta {
@@ -420,7 +420,7 @@ pub const REGISTRY: &[OperationMeta] = &[
         min_version: ">=2.0 (pinned v2.3.4)",
         pagination: "bounded array; returns segments, not entire routes; 1-4 byte hop hashes",
         time_window: "none; short hashes collide",
-        example_query: "{\"hash\":\"ab12\"}",
+        example_query: "{\"from\":\"ab12\",\"to\":\"cd34\"}",
         error_recovery: "400 invalid hash",
     },
     OperationMeta {
@@ -432,7 +432,7 @@ pub const REGISTRY: &[OperationMeta] = &[
         min_version: ">=2.0 (pinned v2.3.4)",
         pagination: "bounded array; directed fromIata/toIata or iatas; 1-4 byte hop hashes; may build multi-MB arrays (analytics timeout, result cap)",
         time_window: "none",
-        example_query: "{\"fromIata\":\"ARN\",\"toIata\":\"OSL\"}",
+        example_query: "{\"fromHash\":\"ab12\",\"toHash\":\"cd34\",\"fromIata\":\"ARN\",\"toIata\":\"OSL\"}",
         error_recovery: "stats timeout applies",
     },
     OperationMeta {
@@ -444,7 +444,7 @@ pub const REGISTRY: &[OperationMeta] = &[
         min_version: ">=2.0 (pinned v2.3.4)",
         pagination: "object; exact IATA + 32-hex pathKey; route segments != full routes",
         time_window: "retained evidence only; no present-reachability claim",
-        example_query: "{\"iata\":\"ARN\",\"pathKey\":\"<32hex>\"}",
+        example_query: "{\"iata\":\"ARN\",\"pathKey\":\"0123456789abcdef0123456789abcdef\"}",
         error_recovery: "404 unknown route",
     },
     OperationMeta {
@@ -516,7 +516,7 @@ pub const REGISTRY: &[OperationMeta] = &[
         min_version: ">=2.0 (pinned v2.3.4)",
         pagination: "object; observerA != observerB; region/regionId exclusive",
         time_window: "half-open [since,until)",
-        example_query: "{\"observerA\":\"<uuid>\",\"observerB\":\"<uuid>\"}",
+        example_query: "{\"observerA\":\"123e4567-e89b-42d3-a456-426614174000\",\"observerB\":\"623e4567-e89b-42d3-a456-426614174005\",\"since\":\"2026-10-01T00:00:00Z\",\"until\":\"2026-10-02T00:00:00Z\"}",
         error_recovery: "400 on same observers",
     },
     OperationMeta {
@@ -588,7 +588,7 @@ pub const REGISTRY: &[OperationMeta] = &[
         min_version: ">=2.0 (pinned v2.3.4)",
         pagination: "object; explicit UTC window",
         time_window: "half-open window",
-        example_query: "{\"since\":\"...\",\"until\":\"...\"}",
+        example_query: "{\"since\":\"2026-10-01T00:00:00Z\",\"until\":\"2026-10-02T00:00:00Z\"}",
         error_recovery: "400 invalid window",
     },
     OperationMeta {
@@ -636,7 +636,7 @@ pub const REGISTRY: &[OperationMeta] = &[
         min_version: ">=2.0 (pinned v2.3.4)",
         pagination: "object; SNR/RSSI distributions; explicit UTC window",
         time_window: "half-open window; repeater RSSI/SNR vs observer-received distinguished",
-        example_query: "{\"since\":\"...\",\"until\":\"...\"}",
+        example_query: "{\"since\":\"2026-10-01T00:00:00Z\",\"until\":\"2026-10-02T00:00:00Z\"}",
         error_recovery: "400 invalid window",
     },
     OperationMeta {
