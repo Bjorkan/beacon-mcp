@@ -40,6 +40,22 @@ fn invalid(message: impl Into<String>) -> GatewayError {
     GatewayError::new(ErrorCode::InvalidArgument, message)
 }
 
+/// Task projection changes the response/budget, not which records are
+/// selected. Keep all data selectors and limits bound, including on replay
+/// of tokens issued before detail was removed from the filter identity.
+fn task_continuation_filters(args: &Map<String, Value>) -> Value {
+    let mut filters = args.clone();
+    filters.remove("continuation");
+    filters.remove("detail");
+    Value::Object(filters)
+}
+
+fn task_continuation_matches(filters: &Value, args: &Map<String, Value>) -> bool {
+    filters
+        .as_object()
+        .is_some_and(|bound| task_continuation_filters(bound) == task_continuation_filters(args))
+}
+
 fn tier_for(args: &Map<String, Value>) -> Tier {
     match args.get("detail").and_then(Value::as_str) {
         Some("full") => Tier::Full,
@@ -3645,14 +3661,8 @@ impl UnifiedTools {
             let mut injected_cursor: Option<String> = None;
             let mut injected_page_cursor: Option<String> = None;
             if let Some(token) = args.get("continuation").and_then(Value::as_str) {
-                let mut expected_filters = Map::new();
-                for (k, v) in args.iter() {
-                    if k != "continuation" {
-                        expected_filters.insert(k.clone(), v.clone());
-                    }
-                }
                 let decoded = beacon_api::continuation::decode(token, "packet.search")?;
-                if decoded.filters != Value::Object(expected_filters) {
+                if !task_continuation_matches(&decoded.filters, args) {
                     return Err(invalid("continuation filter mismatch"));
                 }
                 injected_cursor = decoded.cursor;
@@ -3720,18 +3730,13 @@ impl UnifiedTools {
                             .and_then(Value::as_str)
                             .map(str::to_owned);
                         if cursor.is_some() || page_cursor.is_some() {
-                            let mut filters = Map::new();
-                            for (k, v) in args.iter() {
-                                if k != "continuation" {
-                                    filters.insert(k.clone(), v.clone());
-                                }
-                            }
+                            let filters = task_continuation_filters(args);
                             if let Ok(token) = beacon_api::continuation::encode(
                                 "packet.search",
                                 cursor.as_deref(),
                                 page_cursor.as_deref(),
                                 None,
-                                &Value::Object(filters),
+                                &filters,
                                 None,
                                 None,
                                 args.get("since").and_then(Value::as_str),
@@ -3794,14 +3799,8 @@ impl UnifiedTools {
         let mut injected_cursor: Option<String> = None;
         let mut injected_page_cursor: Option<String> = None;
         if let Some(token) = args.get("continuation").and_then(Value::as_str) {
-            let mut expected_filters = Map::new();
-            for (k, v) in args.iter() {
-                if k != "continuation" {
-                    expected_filters.insert(k.clone(), v.clone());
-                }
-            }
             let decoded = beacon_api::continuation::decode(token, "message.search")?;
-            if decoded.filters != Value::Object(expected_filters) {
+            if !task_continuation_matches(&decoded.filters, args) {
                 return Err(invalid("continuation filter mismatch"));
             }
             injected_cursor = decoded.cursor;
@@ -3882,18 +3881,13 @@ impl UnifiedTools {
                         .and_then(Value::as_str)
                         .map(str::to_owned);
                     if cursor.is_some() || page_cursor.is_some() {
-                        let mut filters = Map::new();
-                        for (k, v) in args.iter() {
-                            if k != "continuation" {
-                                filters.insert(k.clone(), v.clone());
-                            }
-                        }
+                        let filters = task_continuation_filters(args);
                         if let Ok(token) = beacon_api::continuation::encode(
                             "message.search",
                             cursor.as_deref(),
                             page_cursor.as_deref(),
                             None,
-                            &Value::Object(filters),
+                            &filters,
                             None,
                             None,
                             args.get("since").and_then(Value::as_str),
