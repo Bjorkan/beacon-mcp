@@ -567,8 +567,9 @@ mod tests {
         assert!(list(None, 51, None).is_err());
         let text = serde_json::to_string(&page).unwrap();
         assert!(!text.contains("ws-ticket"));
-        let empty = list(Some("no-such-category"), 20, None).unwrap();
-        assert_eq!(empty["count"], 0);
+        let error = list(Some("no-such-category"), 20, None).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidArgument);
+        assert!(error.message.contains("valid categories"));
         // Full catalog discoverable via bounded pages + continuation.
         let mut seen = 0usize;
         let mut continuation: Option<String> = None;
