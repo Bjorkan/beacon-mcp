@@ -320,9 +320,12 @@ async fn r16_polling_mixed_errors_never_notfound() {
 #[tokio::test]
 async fn capabilities_distinguish_gateway_and_upstream_versions() {
     let (h, _t) = setup_with(|path, _| {
-        if path == "/api/v1/info" { return ok(json!({"serverVersion": "2.3.4", "features": {"polling": true}})); }
+        if path == "/api/v1/info" {
+            return ok(json!({"serverVersion": "2.3.4", "features": {"polling": true}}));
+        }
         err(StatusCode::NOT_FOUND)
-    }).await;
+    })
+    .await;
     let result = tool_call(&h.client, &h.root, "beacon_capabilities", json!({})).await;
     let data = &result["result"]["structuredContent"]["data"];
     assert_eq!(data["implementation"]["name"], "beacon-mcp", "{result}");
