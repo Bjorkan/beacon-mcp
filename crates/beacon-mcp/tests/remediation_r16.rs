@@ -252,8 +252,15 @@ async fn r16_scope_isolated_honest() {
     assert_eq!(since % 3_600_000, 0);
     assert_eq!(window["until"], Value::Null);
     assert_eq!(window["timestampUnit"], "unix_ms_utc");
-    assert!(window["membershipBasis"].as_str().unwrap().contains("current"));
-    assert!(h.queries.lock().unwrap().iter().any(|q| q.starts_with("GET /api/v1/stats/scopes?") && q.contains(&format!("since={since}"))));
+    assert!(
+        window["membershipBasis"]
+            .as_str()
+            .unwrap()
+            .contains("current")
+    );
+    assert!(h.queries.lock().unwrap().iter().any(
+        |q| q.starts_with("GET /api/v1/stats/scopes?") && q.contains(&format!("since={since}"))
+    ));
     let sc = serde_json::to_string(&data["scopeStats"]).unwrap();
     assert!(sc.contains("#bc"), "{body}");
     assert!(
