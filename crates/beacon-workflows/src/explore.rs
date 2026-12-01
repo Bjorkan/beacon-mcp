@@ -323,6 +323,27 @@ fn translate_operation_args(
     }
 }
 
+/// Decode an operation-bound token and verify its original filter set.
+/// Exposed to composite tasks that must validate before other upstream reads.
+pub(crate) fn decode_bound_continuation(
+    key: &str,
+    object: &serde_json::Map<String, Value>,
+) -> Result<Option<beacon_api::continuation::Decoded>, GatewayError> {
+    let Some(token) = object.get("continuation") else {
+        return Ok(None);
+    };
+    let token = token
+        .as_str()
+        .ok_or_else(|| invalid("invalid continuation token"))?;
+    let decoded = beacon_api::continuation::decode(token, key)?;
+    let mut expected = object.clone();
+    expected.remove("continuation");
+    if decoded.filters != Value::Object(expected) {
+        return Err(invalid("continuation filter mismatch"));
+    }
+    Ok(Some(decoded))
+}
+
 /// Single canonical execution path (R03): every one of the 54 public reads
 /// is dispatched to the proven legacy typed handler for its tool, never to a
 /// generic raw query builder. Validation, required path params, mutual
@@ -366,17 +387,7 @@ pub async fn execute(client: &BeaconClient, key: &str, args: Value) -> Result<Va
         ));
     }
     let mut effective = object.clone();
-    if let Some(token) = object.get("continuation").and_then(Value::as_str) {
-        let decoded = beacon_api::continuation::decode(token, key)?;
-        let mut expected_filters = serde_json::Map::new();
-        for (k, v) in object {
-            if k != "continuation" {
-                expected_filters.insert(k.clone(), v.clone());
-            }
-        }
-        if decoded.filters != Value::Object(expected_filters) {
-            return Err(invalid("continuation filter mismatch"));
-        }
+    if let Some(decoded) = decode_bound_continuation(key, object)? {
         effective.remove("continuation");
         if let Some(cursor) = decoded.cursor {
             let cursor = cursor

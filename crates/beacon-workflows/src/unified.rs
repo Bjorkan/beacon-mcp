@@ -1915,14 +1915,16 @@ impl UnifiedTools {
 
     async fn polling(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         let context = self.context_for(args);
-        // R15: polling has no opaque continuation (directory uses limit;
-        // id reads are single-entity). Rejected pre-upstream, never ignored.
-        if args.get("continuation").is_some() {
-            return Err(invalid("beacon_polling does not support continuation"));
-        }
         let selector = single_identity(args, "beacon_polling")?;
         if selector.is_some() {
-            for key in ["iatas", "region", "regionId", "scope", "limit"] {
+            for key in [
+                "iatas",
+                "region",
+                "regionId",
+                "scope",
+                "limit",
+                "continuation",
+            ] {
                 if args.contains_key(key) {
                     return Err(invalid(format!(
                         "entity-specific polling does not support {key}; use directory mode"
@@ -1937,6 +1939,29 @@ impl UnifiedTools {
             if selector == Some("id") && args["id"].as_str().and_then(NodeId::parse).is_none() {
                 return Err(invalid("invalid node UUID"));
             }
+        }
+        // Directory arguments bind only the upstream query, not the
+        // presentation tier. Reject a conflicting token before capability
+        // discovery, just like other validation errors.
+        let mut directory_args = Map::new();
+        if selector.is_none() {
+            directory_args.insert(
+                "limit".to_owned(),
+                args.get("limit").cloned().unwrap_or(json!(20)),
+            );
+            for key in [
+                "iata",
+                "iatas",
+                "region",
+                "regionId",
+                "scope",
+                "continuation",
+            ] {
+                if let Some(value) = args.get(key) {
+                    directory_args.insert(key.to_owned(), value.clone());
+                }
+            }
+            crate::explore::decode_bound_continuation("observer.directory", &directory_args)?;
         }
         // R02: honest capability gating. `/info` is read in-budget (counted
         // like every other upstream fetch) and shared only within this request.
@@ -2117,20 +2142,10 @@ impl UnifiedTools {
             // Directory-level polling overview via observer directory.
             // R05: forward advertised area/limit filters (directory membership
             // is still not equated with poller assignment; see coverage).
-            let mut map = Map::new();
-            map.insert(
-                "limit".to_owned(),
-                args.get("limit").cloned().unwrap_or(json!(20)),
-            );
-            for key in ["iata", "iatas", "region", "regionId", "scope"] {
-                if let Some(value) = args.get(key) {
-                    map.insert(key.to_owned(), value.clone());
-                }
-            }
             match Self::call_counted(
                 &context,
-                self.extra
-                    .execute("beacon_list_observer_directory", Some(map)),
+                self.explore
+                    .execute_paged_task("observer.directory", directory_args),
             )
             .await
             {
