@@ -4740,6 +4740,11 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "channelName": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Exact case-sensitive name; resolves only from a complete bounded global directory scan. Exclusive with channel, channelHash and afterId. Prefer numeric channel ID for large catalogs."
+        },
         "channel": {
           "type": "integer",
           "minimum": 1

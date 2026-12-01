@@ -3791,6 +3791,69 @@ impl UnifiedTools {
             return Err(invalid("afterId and continuation are mutually exclusive"));
         }
         let mut effective_args = args.clone();
+        let mut resolved_channel = None;
+        if let Some(name) = args.get("channelName").and_then(Value::as_str) {
+            if name.trim().is_empty() || name.len() > 128 || name.chars().any(char::is_control) {
+                return Err(invalid("invalid channelName"));
+            }
+            if ["channel", "channelHash", "afterId"].iter().any(|key| args.contains_key(*key)) {
+                return Err(invalid("channelName is exclusive with channel, channelHash and afterId"));
+            }
+            // The upstream directory has no name predicate. Resolve exact names
+            // against a bounded complete catalog, never choose from a prefix.
+            // No current-IATA filtering: historical message membership differs.
+            let mut candidates = Vec::new();
+            let mut cursor: Option<String> = None;
+            let mut complete = false;
+            for _ in 0..3 {
+                let mut filters = Map::from_iter([("limit".to_owned(), json!(50))]);
+                if let Some(page_cursor) = &cursor {
+                    filters.insert("pageCursor".to_owned(), json!(page_cursor));
+                }
+                let page = Self::call_counted(&context, self.packet.execute("beacon_list_channels", Some(filters))).await?;
+                let rows = page.get("items").and_then(Value::as_array)
+                    .ok_or_else(|| GatewayError::new(ErrorCode::Unavailable, "invalid channel directory"))?;
+                for row in rows {
+                    if row.get("name").and_then(Value::as_str) == Some(name) {
+                        let id = row.get("id").and_then(Value::as_u64)
+                            .filter(|id| *id > 0 && *id <= i32::MAX as u64)
+                            .ok_or_else(|| GatewayError::new(ErrorCode::Unavailable, "invalid matching channel ID"))?;
+                        if !candidates.iter().any(|candidate: &Value| candidate["id"] == json!(id)) {
+                            candidates.push(json!({"id": id, "name": name, "channelHash": row.get("channelHash")}));
+                        }
+                    }
+                }
+                if page.pointer("/pagination/hasMore").and_then(Value::as_bool) == Some(false) {
+                    complete = true;
+                    break;
+                }
+                let next = page.pointer("/pagination/nextCursor/pageCursor").and_then(Value::as_str);
+                if next.is_none() || next == cursor.as_deref() { break; }
+                cursor = next.map(str::to_owned);
+                if candidates.len() > 1 { break; }
+            }
+            if candidates.len() > 1 {
+                // IDs in the directory are confirmed; name uniqueness is not.
+                return Ok(envelope_json(Completion::AmbiguousEntity, json!({"channelName": name}), json!(args),
+                    json!({"candidates": candidates.into_iter().take(10).collect::<Vec<_>>(), "catalogComplete": complete}),
+                    "channel name matches multiple channel IDs".to_owned(), vec!["channel.list".to_owned()], vec![], vec![],
+                    vec!["retry with numeric channel ID".to_owned()]));
+            }
+            if !complete {
+                return Ok(envelope_json(Completion::Partial, json!({"channelName": name}), json!(args),
+                    json!({"candidates": candidates, "catalogComplete": false}),
+                    "channel-name uniqueness could not be established within bounded directory scan".to_owned(), vec!["channel.list".to_owned()], vec![],
+                    vec!["channel catalog scan incomplete; no messages fetched".to_owned()], vec!["retry with numeric channel ID".to_owned()]));
+            }
+            if let Some(candidate) = candidates.into_iter().next() {
+                effective_args.insert("channel".to_owned(), candidate["id"].clone());
+                resolved_channel = Some(candidate);
+            } else {
+                return Ok(envelope_json(Completion::NotFound, json!({"channelName": name}), json!(args), json!({}),
+                    "no exact name in complete channel directory".to_owned(), vec!["channel.list".to_owned()], vec![], vec![],
+                    vec!["discover channels via beacon_explore channel.list".to_owned()]));
+            }
+        }
         let mut injected_cursor: Option<String> = None;
         let mut injected_page_cursor: Option<String> = None;
         if let Some(token) = args.get("continuation").and_then(Value::as_str) {
@@ -3801,6 +3864,9 @@ impl UnifiedTools {
                 }
             }
             let decoded = beacon_api::continuation::decode(token, "message.search")?;
+            if let Some(channel) = &resolved_channel {
+                expected_filters.insert("resolvedChannelId".to_owned(), channel["id"].clone());
+            }
             if decoded.filters != Value::Object(expected_filters) {
                 return Err(invalid("continuation filter mismatch"));
             }
@@ -3863,6 +3929,9 @@ impl UnifiedTools {
         };
         match result {
             Ok(mut data) => {
+                if let Some(channel) = &resolved_channel {
+                    data["resolvedChannel"] = channel.clone();
+                }
                 // Mint opaque token only for message.search (never backfill).
                 if tool == "beacon_search_messages"
                     && let Some(pagination) = data.get("pagination")
@@ -3888,6 +3957,9 @@ impl UnifiedTools {
                                 filters.insert(k.clone(), v.clone());
                             }
                         }
+                        if let Some(channel) = &resolved_channel {
+                            filters.insert("resolvedChannelId".to_owned(), channel["id"].clone());
+                        }
                         if let Ok(token) = beacon_api::continuation::encode(
                             "message.search",
                             cursor.as_deref(),
@@ -3910,13 +3982,14 @@ impl UnifiedTools {
                     json!(args),
                     data,
                     "channelHash only; collisions exist; sentAt >= since".to_owned(),
-                    vec![op_label.to_owned()],
+                    if resolved_channel.is_some() { vec!["channel.list".to_owned(), op_label.to_owned()] } else { vec![op_label.to_owned()] },
                     vec![],
                     vec![],
                     vec![],
                 );
-                env["evidence"] =
-                    json!([Self::evidence_entry(op_label, "messages".to_owned(), "ok")]);
+                let mut evidence = vec![Self::evidence_entry(op_label, "messages".to_owned(), "ok")];
+                if resolved_channel.is_some() { evidence.insert(0, Self::evidence_entry("channel.list", "exact complete channel-name resolution".to_owned(), "ok")); }
+                env["evidence"] = Value::Array(evidence);
                 Ok(env)
             }
             Err(error) => {
