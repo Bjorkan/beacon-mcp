@@ -193,6 +193,13 @@ UID/GID 1000 with no application writes, and contains no development tools.
 The Compose example drops capabilities, sets a read-only rootfs, no-new-
 privileges, bounded memory/CPU/PIDs, rotates logs and terminates gracefully.
 Terminate TLS at the reverse proxy; the gateway does not trust `X-Forwarded-*`.
+Beacon-backed OAuth brokers support automatic CIMD and DCR; manual client
+allowlists and registration tokens are not supported. Registered redirect
+matching (including native loopback port flexibility), mandatory PKCE S256,
+account authorization, user consent, grant isolation and bounded, DNS-pinned
+public HTTPS metadata retrieval remain required. Do not fetch client-selected
+remote resources except for the provider's metadata and JWKS flow; no
+redirects, private-address targets, forwarded credentials or unbounded fetches.
 OAuth mode requires the configured public Host, restricts Origin, and disables
 long-lived subscriptions by default. Explicit Phase 2 opt-in permits bounded,
 periodically revalidated POST SSE streams; standalone GET stays rejected.
