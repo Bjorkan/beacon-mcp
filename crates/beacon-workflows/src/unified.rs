@@ -1753,6 +1753,56 @@ impl UnifiedTools {
                 "area selector is required: one of iata, iatas, region, regionId",
             ));
         }
+        // An overview with zero activity cannot establish whether a selected
+        // area exists. Resolve explicit IATAs against the complete directory,
+        // under the same request budget. Reject an unknown member of a set
+        // rather than silently computing statistics for a different set.
+        if let Some(codes) = map.get_mut("iatas") {
+            let codes = codes.as_array().ok_or_else(|| invalid("invalid IATA codes"))?;
+            if codes.is_empty() || codes.len() > 20 {
+                return Err(invalid("iatas must contain 1-20 codes"));
+            }
+            let requested = codes.iter().map(|value| {
+                let code = value.as_str().ok_or_else(|| invalid("invalid IATA code"))?.trim();
+                if code.len() != 3 || !code.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                    return Err(invalid("invalid IATA code"));
+                }
+                Ok(code.to_ascii_uppercase())
+            }).collect::<Result<Vec<_>, GatewayError>>()?;
+            let directory = Self::call_counted(
+                &context,
+                self.core.client().request(beacon_api::client::Operation::Iatas, None, &[]),
+            ).await;
+            let resolved = directory.and_then(|data| {
+                let entries = data.as_array().ok_or_else(|| GatewayError::new(ErrorCode::Unavailable, "invalid IATA directory"))?;
+                let known = entries.iter().map(|entry| {
+                    entry.get("iata").and_then(Value::as_str)
+                        .map(str::to_ascii_uppercase)
+                        .ok_or_else(|| GatewayError::new(ErrorCode::Unavailable, "invalid IATA directory entry"))
+                }).collect::<Result<std::collections::BTreeSet<_>, _>>()?;
+                Ok(requested.iter().filter(|code| !known.contains(*code)).cloned().collect::<Vec<_>>())
+            });
+            match resolved {
+                Ok(missing) if !missing.is_empty() => {
+                    let mut env = envelope_json(
+                        Completion::NotFound, json!({}), json!(args),
+                        json!({"unknownIatas": missing, "requestedIatas": requested}),
+                        "at least one requested IATA is absent from the complete directory; no statistics computed".to_owned(),
+                        vec!["iata.list".to_owned()], vec![], vec![], vec!["use beacon_explore iata.list to discover valid codes".to_owned()],
+                    );
+                    env["evidence"] = json!([Self::evidence_entry("iata.list", "iatas".to_owned(), "ok")]);
+                    return Ok(env);
+                }
+                Err(error) => {
+                    return Ok(envelope_json(
+                        Completion::Unavailable, json!({}), json!(args), json!({}),
+                        "IATA membership could not be verified; no statistics computed".to_owned(),
+                        vec!["iata.list".to_owned()], vec![], vec![error.message], vec!["retry later".to_owned()],
+                    ));
+                }
+                Ok(_) => {}
+            }
+        }
         let overview = Self::call_counted(
             &context,
             self.analytics
@@ -1786,6 +1836,9 @@ impl UnifiedTools {
         match overview {
             Ok(data) => {
                 let mut sources = vec!["stats.overview".to_owned()];
+                if args.contains_key("iata") || args.contains_key("iatas") {
+                    sources.insert(0, "iata.list".to_owned());
+                }
                 let mut warnings = Vec::new();
                 let mut doc = match data {
                     Value::Object(m) => m,
@@ -1800,6 +1853,9 @@ impl UnifiedTools {
                     "stats/overview".to_owned(),
                     "ok",
                 )];
+                if args.contains_key("iata") || args.contains_key("iatas") {
+                    evidence.insert(0, Self::evidence_entry("iata.list", "iatas".to_owned(), "ok"));
+                }
                 if let Some((scope_name, result)) = scoped {
                     sources.push("stats.scope_stats".to_owned());
                     match result {

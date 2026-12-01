@@ -63,6 +63,9 @@ async fn setup() -> (
                 let query = req.uri().query().unwrap_or("").to_owned();
                 queries.lock().unwrap().push(format!("GET {path}?{query}"));
                 let ok = |text: String| Response::builder().status(StatusCode::OK).body(Body::from(text)).unwrap();
+                if path == "/api/v1/iatas" {
+                    return ok(r#"[{"iata":"JKG"},{"iata":"ARN"},{"iata":"GOT"}]"#.to_owned());
+                }
                 if path == "/api/v1/stats/overview" {
                     if query.contains("JKG") {
                         return ok(r#"{"packets": 10, "area": "JKG"}"#.to_owned());
