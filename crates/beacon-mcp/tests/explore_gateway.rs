@@ -161,6 +161,19 @@ async fn all_54_reads_reachable_through_execute() {
 }
 
 #[tokio::test]
+async fn published_expert_examples_execute_through_typed_handlers() {
+    let (client, calls, task) = mock_backend().await;
+    for entry in beacon_api::registry::REGISTRY {
+        let description = explore::describe(entry.key).unwrap();
+        let args = serde_json::from_str(description["example"].as_str().unwrap()).unwrap();
+        let result = explore::execute(&client, entry.key, args).await;
+        assert!(result.is_ok(), "{}: {:?}", entry.key, result.err());
+    }
+    assert!(calls.load(Ordering::SeqCst) >= 54);
+    task.abort();
+}
+
+#[tokio::test]
 async fn rejections_happen_before_network() {
     let (client, calls, task) = mock_backend().await;
     let before = calls.load(Ordering::SeqCst);
@@ -177,6 +190,20 @@ async fn rejections_happen_before_network() {
     // Prohibited: WsTicket never listable/describable/executable (not in registry).
     assert!(beacon_api::registry::find_by_key("ws.ticket").is_none());
     assert!(explore::describe("ws.ticket").is_err());
+    for operation in ["iata.get", "iata.border", "scope.get", "region.get"] {
+        assert!(
+            explore::execute(&client, operation, json!({"id": "ARN"}))
+                .await
+                .is_err()
+        );
+    }
+    for operation in ["channel.get", "channel.messages"] {
+        assert!(
+            explore::execute(&client, operation, json!({"id": 25, "channelID": 26}))
+                .await
+                .is_err()
+        );
+    }
     assert!(explore::list(None, 51, None).is_err());
     assert_eq!(calls.load(Ordering::SeqCst), before);
     task.abort();
@@ -308,4 +335,32 @@ async fn explore_continuation_preserves_numeric_and_compound_cursors() {
         assert!(replay.get("continuation").is_none());
     }
     backend.abort();
+}
+
+#[tokio::test]
+async fn discovery_rejects_unknown_categories_without_upstream_reads() {
+    let (client, calls, task) = mock_backend().await;
+    let tools = explore::ExploreTools::new(client);
+    for category in ["messages", "not-a-category"] {
+        let error = tools
+            .execute(
+                "beacon_explore",
+                Some(
+                    json!({"mode": "list", "category": category})
+                        .as_object()
+                        .unwrap()
+                        .clone(),
+                ),
+            )
+            .await
+            .unwrap_err();
+        assert!(error.message.contains("unknown discovery category"));
+        assert!(error.message.contains("message"));
+    }
+    for category in explore::categories() {
+        let result = explore::list(Some(category), 50, None).unwrap();
+        assert!(result["count"].as_u64().unwrap() > 0, "{category}");
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    task.abort();
 }
