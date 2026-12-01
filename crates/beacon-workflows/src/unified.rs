@@ -3467,8 +3467,7 @@ impl UnifiedTools {
             ]);
             match Self::call_counted(
                 &context,
-                self.composite
-                    .execute("beacon_compare_regions", Some(map)),
+                self.composite.execute("beacon_compare_regions", Some(map)),
             )
             .await
             {
