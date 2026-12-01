@@ -192,7 +192,7 @@ pub fn describe(key: &str) -> Result<Value, GatewayError> {
         "key": meta.key,
         "tool": tool_name,
         "path": format!("GET /api/v1/{}", meta.path),
-        "inputSchema": operation_input_schema(key, tool.get("inputSchema").cloned().unwrap_or(Value::Null)),
+        "inputSchema": operation_input_schema(key, tool.get("inputSchema").cloned().unwrap_or(Value::Null))?,
         "outputSchema": tool.get("outputSchema").cloned().unwrap_or(Value::Null),
         "example": meta.example_query,
         "capabilities": {
@@ -243,16 +243,17 @@ fn identifier_argument(key: &str) -> Option<IdentifierArgument> {
     })
 }
 
-fn operation_input_schema(key: &str, mut schema: Value) -> Value {
+fn operation_input_schema(key: &str, mut schema: Value) -> Result<Value, GatewayError> {
     let Some(spec) = identifier_argument(key) else {
-        return schema;
+        return Ok(schema);
     };
+    let schema_error = || GatewayError::new(ErrorCode::Internal, "Invalid expert operation schema");
     let properties = schema["properties"]
         .as_object_mut()
-        .expect("mapped handler has object properties");
+        .ok_or_else(schema_error)?;
     let legacy = properties
         .remove(spec.legacy)
-        .expect("mapped handler has identifier property");
+        .ok_or_else(schema_error)?;
     let number = json!({"type": "integer", "minimum": 1, "maximum": i32::MAX});
     let property = match spec.kind {
         IdentifierKind::Text => legacy,
@@ -271,7 +272,7 @@ fn operation_input_schema(key: &str, mut schema: Value) -> Value {
     }
     let required = schema["required"]
         .as_array_mut()
-        .expect("mapped handler has required identifier");
+        .ok_or_else(schema_error)?;
     required.retain(|field| field.as_str() != Some(spec.legacy));
     if let Some(alias) = spec.alias {
         // Exactly one of the canonical name and the supported legacy alias.
@@ -282,7 +283,7 @@ fn operation_input_schema(key: &str, mut schema: Value) -> Value {
     } else {
         required.push(json!(spec.public));
     }
-    schema
+    Ok(schema)
 }
 
 /// Translate only the identifier mapping; the typed handler owns validation
