@@ -1761,7 +1761,7 @@ impl UnifiedTools {
         .await;
         // Optional scope join: second explicit read, merged with provenance.
         #[allow(clippy::type_complexity)]
-        let scoped: Option<(String, Result<Value, (SectionStatus, String)>)> =
+        let scoped: Option<(String, Value, Result<Value, (SectionStatus, String)>)> =
             if let Some(scope_value) = scope.clone() {
                 let Some(scope_name) = scope_value.as_str().map(str::to_owned) else {
                     return Err(invalid("invalid scope"));
@@ -1772,8 +1772,25 @@ impl UnifiedTools {
                         smap.insert(key.to_owned(), value.clone());
                     }
                 }
+                // The pinned upstream accepts since, but not until. Its counts
+                // cover packets heard from the start hour; observer/node counts
+                // are current memberships, not counts within the area window.
+                let hour_ms = 3_600_000;
+                let since_ms = (chrono::Utc::now().timestamp_millis() - 7 * 24 * hour_ms)
+                    .div_euclid(hour_ms) * hour_ms;
+                let since = chrono::DateTime::from_timestamp_millis(since_ms)
+                    .ok_or_else(|| GatewayError::new(ErrorCode::Unavailable, "invalid scope window"))?;
+                smap.insert("since".to_owned(), json!(since.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)));
+                let window = json!({
+                    "since": since_ms,
+                    "until": null,
+                    "timestampUnit": "unix_ms_utc",
+                    "packetBasis": "packets heard since start hour; upstream supplies no end bound",
+                    "membershipBasis": "current observer and node memberships"
+                });
                 Some((
                     scope_name,
+                    window,
                     Self::call_mapped(
                         &context,
                         self.extra.execute("beacon_get_scope_stats", Some(smap)),
@@ -1800,7 +1817,7 @@ impl UnifiedTools {
                     "stats/overview".to_owned(),
                     "ok",
                 )];
-                if let Some((scope_name, result)) = scoped {
+                if let Some((scope_name, window, result)) = scoped {
                     // In a scoped request, the overview is still an AREA
                     // aggregate, not a scope aggregate. Keep it in its own
                     // named section even if scope isolation fails.
@@ -1892,6 +1909,9 @@ impl UnifiedTools {
                             );
                         }
                     }
+                    if let Some(stats) = doc.get_mut("scopeStats").and_then(Value::as_object_mut) {
+                        stats.insert("window".to_owned(), window);
+                    }
                 }
                 let mut env = envelope_json(
                     if warnings.is_empty() {
@@ -1903,7 +1923,7 @@ impl UnifiedTools {
                     json!(args),
                     Value::Object(doc),
                     if scope.is_some() {
-                        "areaStats is the regional overview (most recent rolled 24h); scopeStats is a separate exact scope selection, never substituted with regional totals".to_owned()
+                        "areaStats is the regional overview (most recent rolled 24h); scopeStats has its own explicit seven-day start and no known end; membership counts are current, not 24h aggregates".to_owned()
                     } else {
                         "most recent rolled 24h; not synchronized across regions; scope names case-sensitive".to_owned()
                     },
