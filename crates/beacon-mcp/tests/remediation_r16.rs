@@ -329,10 +329,16 @@ async fn ranking_lookahead_distinguishes_top_n_from_exhaustive_result() {
             }
         }
         err(StatusCode::NOT_FOUND)
-    }).await;
+    })
+    .await;
     for (limit, exhaustive, returned) in [(2, false, 2), (4, true, 3)] {
-        let result = tool_call(&h.client, &h.root, "beacon_analyze_network",
-            json!({"iata": "ARN", "mode": "topNodes", "limit": limit})).await;
+        let result = tool_call(
+            &h.client,
+            &h.root,
+            "beacon_analyze_network",
+            json!({"iata": "ARN", "mode": "topNodes", "limit": limit}),
+        )
+        .await;
         let data = &result["result"]["structuredContent"]["data"];
         assert_eq!(data["ranking"]["requestedTop"], limit, "{result}");
         assert_eq!(data["ranking"]["returnedCount"], returned);
