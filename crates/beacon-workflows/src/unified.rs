@@ -1801,6 +1801,10 @@ impl UnifiedTools {
                     "ok",
                 )];
                 if let Some((scope_name, result)) = scoped {
+                    // In a scoped request, the overview is still an AREA
+                    // aggregate, not a scope aggregate. Keep it in its own
+                    // named section even if scope isolation fails.
+                    doc = Map::from_iter([("areaStats".to_owned(), Value::Object(doc))]);
                     sources.push("stats.scope_stats".to_owned());
                     match result {
                         Ok(value) => {
@@ -1867,12 +1871,26 @@ impl UnifiedTools {
                                     ));
                                     doc.insert(
                                         "scopeStats".to_owned(),
-                                        json!({"scope": scope_name, "stats": null, "isolated": true}),
+                                        json!({"scope": scope_name, "stats": null, "isolated": false}),
                                     );
                                 }
                             }
                         }
-                        Err((_, message)) => warnings.push(format!("scopeStats: {message}")),
+                        Err((status, message)) => {
+                            evidence.push(Self::evidence_full(
+                                "stats.scope_stats",
+                                format!("stats/scope:{scope_name}"),
+                                Self::section_outcome(status),
+                                None,
+                                None,
+                                Some(message.clone()),
+                            ));
+                            warnings.push(format!("scopeStats: {message}"));
+                            doc.insert(
+                                "scopeStats".to_owned(),
+                                json!({"scope": scope_name, "stats": null, "isolated": false}),
+                            );
+                        }
                     }
                 }
                 let mut env = envelope_json(
@@ -1884,7 +1902,11 @@ impl UnifiedTools {
                     json!({}),
                     json!(args),
                     Value::Object(doc),
-                    "most recent rolled 24h; not synchronized across regions; scope names case-sensitive".to_owned(),
+                    if scope.is_some() {
+                        "areaStats is the regional overview (most recent rolled 24h); scopeStats is a separate exact scope selection, never substituted with regional totals".to_owned()
+                    } else {
+                        "most recent rolled 24h; not synchronized across regions; scope names case-sensitive".to_owned()
+                    },
                     sources,
                     vec![],
                     warnings,

@@ -2005,7 +2005,7 @@
   },
   "beacon_network_status": {
     "name": "beacon_network_status",
-    "description": "Area selectors are required; argless global is rejected. Scope is isolated by exact case-sensitive match against scope stats; missing vs zero vs truncated stay distinct. Regional network snapshot and coverage from the most recent rolled 24h. Not synchronized across regions; sparse buckets are missing, not zero. Supply exactly one of iata, iatas, region or regionId; scope is optional and cannot select an area alone.",
+    "description": "Area selectors are required; argless global is rejected. Scope is isolated by exact case-sensitive match against scope stats; missing vs zero vs truncated stay distinct. Regional network snapshot and coverage from the most recent rolled 24h. Not synchronized across regions; sparse buckets are missing, not zero. Supply exactly one of iata, iatas, region or regionId; scope is optional and cannot select an area alone. Scoped responses put regional totals only under data.areaStats and scope results under data.scopeStats; unavailable scope statistics are null.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -2187,6 +2187,10 @@
                 "number",
                 "null"
               ]
+            },
+            "areaStats": {
+              "type": "object",
+              "description": "Unscoped regional overview, included separately when a scope is requested."
             },
             "scopeStats": {
               "type": "object",
