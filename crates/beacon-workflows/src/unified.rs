@@ -295,11 +295,11 @@ impl UnifiedTools {
                 if let Some(value) = data.get_mut("observer") {
                     observer(value);
                 }
-                if tool == "beacon_search" {
-                    if let Some(items) = data.get_mut("items").and_then(Value::as_array_mut) {
-                        for value in items {
-                            node(value);
-                        }
+                if tool == "beacon_search"
+                    && let Some(items) = data.get_mut("items").and_then(Value::as_array_mut)
+                {
+                    for value in items {
+                        node(value);
                     }
                 }
             }
