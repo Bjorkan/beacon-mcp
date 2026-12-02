@@ -437,3 +437,35 @@ async fn embedded_neighbor_limit_applies_to_every_projection() {
         }
     }
 }
+
+#[tokio::test]
+async fn batch_status_reuses_one_budget_and_preserves_per_target_outcomes() {
+    let (h, _tasks) = setup().await;
+    let result = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_node_status",
+        json!({"ids": [NODE_OK, UNKNOWN], "detail": "standard"}),
+    )
+    .await;
+    let env = &result["result"]["structuredContent"];
+    assert_eq!(env["status"], "Partial", "{result}");
+    assert_eq!(env["data"]["requestedCount"], 2);
+    let items = env["data"]["items"].as_array().unwrap();
+    assert_eq!(items[0]["subject"]["id"], NODE_OK);
+    assert_eq!(items[0]["data"]["node"]["id"], NODE_OK);
+    assert_eq!(items[1]["subject"]["id"], UNKNOWN);
+    assert_eq!(items[1]["status"], "NotFound");
+    assert!(h.hits.load(Ordering::SeqCst) <= 12);
+
+    let before = h.hits.load(Ordering::SeqCst);
+    for args in [
+        json!({"ids": [NODE_OK, "invalid"]}),
+        json!({"ids": [NODE_OK, NODE_OK]}),
+        json!({"ids": [NODE_OK], "id": NODE_OK}),
+    ] {
+        let result = tool_call(&h.client, &h.root, "beacon_node_status", args).await;
+        assert_eq!(result["result"]["isError"], true, "{result}");
+    }
+    assert_eq!(h.hits.load(Ordering::SeqCst), before);
+}
