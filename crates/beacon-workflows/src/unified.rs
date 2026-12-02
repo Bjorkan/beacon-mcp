@@ -41,11 +41,41 @@ fn invalid(message: impl Into<String>) -> GatewayError {
 }
 
 fn tier_for(args: &Map<String, Value>) -> Tier {
-    match args.get("detail").and_then(Value::as_str) {
-        Some("full") => Tier::Full,
-        Some("standard") => Tier::Standard,
-        _ => Tier::Summary,
-    }
+    Tier::from_detail(args.get("detail").and_then(Value::as_str))
+}
+
+// Record defaults at the point where a workflow actually selects them. The
+// request-scoped cell is never held across an await and never shared between
+// MCP requests. Raw arguments remain unchanged for continuation binding.
+tokio::task_local! {
+    static APPLIED_DEFAULTS: std::cell::RefCell<Map<String, Value>>;
+}
+
+fn record_default(key: &str, value: Value) {
+    let _ = APPLIED_DEFAULTS.try_with(|defaults| {
+        defaults.borrow_mut().insert(key.to_owned(), value);
+    });
+}
+
+fn default_value(args: &Map<String, Value>, key: &str, default: Value) -> Value {
+    args.get(key).cloned().unwrap_or_else(|| {
+        record_default(key, default.clone());
+        default
+    })
+}
+
+fn default_str<'a>(args: &'a Map<String, Value>, key: &str, default: &'a str) -> &'a str {
+    args.get(key).and_then(Value::as_str).unwrap_or_else(|| {
+        record_default(key, json!(default));
+        default
+    })
+}
+
+fn default_u64(args: &Map<String, Value>, key: &str, default: u64) -> u64 {
+    args.get(key).and_then(Value::as_u64).unwrap_or_else(|| {
+        record_default(key, json!(default));
+        default
+    })
 }
 
 /// Uniform identity-selector rule for status/history/polling paths:
@@ -310,6 +340,10 @@ impl UnifiedTools {
         // and the combined `match` future otherwise exceeds the default test
         // stack in unoptimized builds. Awaiting only the small boxed handle
         // keeps `tools/call` stack-safe.
+        let result = APPLIED_DEFAULTS.scope(std::cell::RefCell::new(Map::new()), async {
+        if !map.contains_key("detail") {
+            record_default("detail", json!(tier_for(&map).as_str()));
+        }
         let result = match name {
             "beacon_capabilities" => Box::pin(self.capabilities(&map)).await,
             "beacon_search" => Box::pin(self.search(&map)).await,
@@ -329,8 +363,12 @@ impl UnifiedTools {
         result.map(|envelope| {
             let mut envelope = Self::with_links(name, envelope, &map);
             Self::attach_next_calls(name, &mut envelope);
+            let defaults = APPLIED_DEFAULTS.with(|values| values.borrow().clone());
+            envelope["appliedDefaults"] = Value::Object(defaults);
             envelope
         })
+        }).await;
+        result
     }
 
     // Runnable hints are additive: old clients keep the human-readable
@@ -932,7 +970,7 @@ impl UnifiedTools {
                 }
             }
             if !query.contains_key("limit") {
-                query.insert("limit".to_owned(), json!(10));
+                query.insert("limit".to_owned(), default_value(args, "limit", json!(10)));
             }
             return match Self::call_counted(
                 &context,
@@ -1294,24 +1332,12 @@ impl UnifiedTools {
         }
         // R05: default summary gives essential status within the Summary budget;
         // standard/full add companions. Resolution costs are part of the budget.
-        let detail = args
-            .get("detail")
-            .and_then(Value::as_str)
-            .unwrap_or("summary");
-        let activity_range = args
-            .get("activityRange")
-            .and_then(Value::as_str)
-            .unwrap_or("24h")
+        let detail = default_str(args, "detail", "summary");
+        let activity_range = default_str(args, "activityRange", "24h")
             .to_owned();
-        let telemetry_range = args
-            .get("telemetryRange")
-            .and_then(Value::as_str)
-            .unwrap_or("24h")
+        let telemetry_range = default_str(args, "telemetryRange", "24h")
             .to_owned();
-        let neighbor_limit: usize = args
-            .get("neighborLimit")
-            .and_then(Value::as_u64)
-            .unwrap_or(5) as usize;
+        let neighbor_limit: usize = default_u64(args, "neighborLimit", 5) as usize;
         // Verify node exists; on 404 probe observer to distinguish
         // cross-type misuse (observer UUID) from genuine absence.
         let node = match self.verify_node(&context, &id).await {
@@ -1665,10 +1691,7 @@ impl UnifiedTools {
         if ObserverId::parse(&id).is_none() {
             return Err(invalid("invalid observer UUID"));
         }
-        let telemetry_range = args
-            .get("telemetryRange")
-            .and_then(Value::as_str)
-            .unwrap_or("24h")
+        let telemetry_range = default_str(args, "telemetryRange", "24h")
             .to_owned();
         let observer = match self.verify_observer(&context, &id).await {
             Ok(data) => data,
@@ -2185,7 +2208,7 @@ impl UnifiedTools {
             let mut map = Map::new();
             map.insert(
                 "limit".to_owned(),
-                args.get("limit").cloned().unwrap_or(json!(20)),
+                default_value(args, "limit", json!(20)),
             );
             for key in ["iata", "iatas", "region", "regionId", "scope"] {
                 if let Some(value) = args.get(key) {
@@ -2240,10 +2263,7 @@ impl UnifiedTools {
         // docs/ai-first/param-matrix.md). `detail` is consumed as budget tier
         // via context_for; area filters on id-based reads, and id/metric/limit/
         // scope on series, are rejected pre-upstream (never silently dropped).
-        let source = args
-            .get("source")
-            .and_then(Value::as_str)
-            .unwrap_or("nodeTelemetry");
+        let source = default_str(args, "source", "nodeTelemetry");
         // Series needs an area + explicit window, not a node id.
         if source == "series" {
             Self::check_time_window(args)?;
@@ -2466,7 +2486,7 @@ impl UnifiedTools {
         } else {
             map.insert(
                 "range".to_owned(),
-                args.get("range").cloned().unwrap_or(json!("24h")),
+                default_value(args, "range", json!("24h")),
             );
             if let Some(interval) = args.get("interval") {
                 map.insert("interval".to_owned(), interval.clone());
@@ -2485,7 +2505,12 @@ impl UnifiedTools {
             "node"
         };
         // Effective window recorded on the evidence (range or explicit since/until).
-        let mut window = json!({"range": args.get("range").cloned().unwrap_or(json!("24h"))});
+        let mut window = json!({});
+        if let Some(range) = args.get("range") {
+            window["range"] = range.clone();
+        } else if source != "observerActivity" {
+            window["range"] = default_value(args, "range", json!("24h"));
+        }
         if let Some(until) = args.get("until") {
             window["until"] = until.clone();
         }
@@ -2494,6 +2519,12 @@ impl UnifiedTools {
         }
         match result {
             Ok(mut data) => {
+                // For upstream-selected range/interval, use the actual echo.
+                for field in ["range", "interval"] {
+                    if let Some(value) = data.get(field) {
+                        window[field] = value.clone();
+                    }
+                }
                 let mut coverage = "bucket_start labels; sparse missing not zero".to_owned();
                 // R15: apply metric selection + limit locally (upstream has no
                 // such args). Never silently ignore advertised params.
@@ -2618,10 +2649,7 @@ impl UnifiedTools {
         // R06: every advertised mode is wired to its legacy adapter; area and
         // windows are forwarded, never silently widened. Series uses explicit
         // whole-hour windows with ~90d retention (surfaced in coverage).
-        let mode = args
-            .get("mode")
-            .and_then(Value::as_str)
-            .unwrap_or("topNodes");
+        let mode = default_str(args, "mode", "topNodes");
         let (tool, op_label, coverage) = match mode {
             "topNodes" => (
                 "beacon_get_top_nodes",
@@ -2705,7 +2733,7 @@ impl UnifiedTools {
         if bounded_array {
             map.insert(
                 "limit".to_owned(),
-                args.get("limit").cloned().unwrap_or(json!(20)),
+                default_value(args, "limit", json!(20)),
             );
         }
         for key in ["iatas", "region", "regionId", "since", "until"] {
@@ -2782,10 +2810,7 @@ impl UnifiedTools {
                 "hop hash must be 1-3 bytes of hex (2, 4 or 6 chars)",
             ));
         }
-        let direction = args
-            .get("direction")
-            .and_then(Value::as_str)
-            .unwrap_or("either");
+        let direction = default_str(args, "direction", "either");
         if !["out", "in", "either"].contains(&direction) {
             return Err(invalid("invalid direction"));
         }
@@ -2800,7 +2825,7 @@ impl UnifiedTools {
                 m.insert("to".to_owned(), json!(t.to_ascii_lowercase()));
                 m.insert(
                     "limit".to_owned(),
-                    args.get("limit").cloned().unwrap_or(json!(20)),
+                    default_value(args, "limit", json!(20)),
                 );
                 for key in ["iata", "iatas"] {
                     if let Some(value) = args.get(key) {
@@ -2935,7 +2960,7 @@ impl UnifiedTools {
         map.insert("to".to_owned(), json!(eff_to.to_ascii_lowercase()));
         map.insert(
             "limit".to_owned(),
-            args.get("limit").cloned().unwrap_or(json!(20)),
+            default_value(args, "limit", json!(20)),
         );
         for key in ["iata", "iatas"] {
             if let Some(value) = args.get(key) {
@@ -3030,7 +3055,7 @@ impl UnifiedTools {
                 }
             }
             if !map.contains_key("limit") {
-                map.insert("limit".to_owned(), json!(20));
+                map.insert("limit".to_owned(), default_value(args, "limit", json!(20)));
             }
             return match Self::call_counted(
                 &context,
@@ -3214,7 +3239,7 @@ impl UnifiedTools {
             let mut map = Map::new();
             map.insert(
                 "limit".to_owned(),
-                args.get("limit").cloned().unwrap_or(json!(20)),
+                default_value(args, "limit", json!(20)),
             );
             // The upstream route-list endpoint accepts a single IATA.
             // Preserve it through the typed routing handler (which validates
@@ -3329,7 +3354,7 @@ impl UnifiedTools {
             if NodeId::parse(node_a).is_none() || NodeId::parse(node_b).is_none() {
                 return Err(invalid("invalid node UUID"));
             }
-            let range = args.get("range").cloned().unwrap_or(json!("24h"));
+            let range = default_value(args, "range", json!("24h"));
             let build = |id: &str| {
                 let mut map = Map::new();
                 map.insert("id".to_owned(), json!(id));
@@ -3459,7 +3484,7 @@ impl UnifiedTools {
                     }
                 };
             }
-            let range = args.get("range").cloned().unwrap_or(json!("24h"));
+            let range = default_value(args, "range", json!("24h"));
             let build = |id: &str| {
                 let mut map = Map::new();
                 map.insert("id".to_owned(), json!(id));
@@ -3737,7 +3762,7 @@ impl UnifiedTools {
             let mut map = Map::new();
             map.insert(
                 "limit".to_owned(),
-                effective_args.get("limit").cloned().unwrap_or(json!(20)),
+                default_value(&effective_args, "limit", json!(20)),
             );
             // R04: forward search filters instead of silently dropping them.
             for key in [
@@ -3886,7 +3911,7 @@ impl UnifiedTools {
         let mut map = Map::new();
         map.insert(
             "limit".to_owned(),
-            effective_args.get("limit").cloned().unwrap_or(json!(20)),
+            default_value(&effective_args, "limit", json!(20)),
         );
         if let Some(channel) = effective_args.get("channel").and_then(Value::as_u64) {
             map.insert("channelId".to_owned(), json!(channel));
@@ -4013,4 +4038,21 @@ impl UnifiedTools {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn applied_defaults_are_request_local_and_not_explicit_arguments() {
+    let explicit = Map::from_iter([("limit".to_owned(), json!(3))]);
+    APPLIED_DEFAULTS.scope(std::cell::RefCell::new(Map::new()), async {
+        assert_eq!(default_value(&explicit, "limit", json!(20)), 3);
+        assert_eq!(default_str(&explicit, "direction", "either"), "either");
+        assert_eq!(default_u64(&explicit, "neighborLimit", 5), 5);
+        let defaults = APPLIED_DEFAULTS.with(|values| values.borrow().clone());
+        assert_eq!(Value::Object(defaults), json!({"direction": "either", "neighborLimit": 5}));
+        assert_eq!(explicit, Map::from_iter([("limit".to_owned(), json!(3))]));
+    }).await;
+    APPLIED_DEFAULTS.scope(std::cell::RefCell::new(Map::new()), async {
+        assert!(APPLIED_DEFAULTS.with(|values| values.borrow().is_empty()));
+    }).await;
 }

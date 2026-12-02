@@ -214,6 +214,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "appliedDefaults": {
+          "type": "object",
+          "description": "Gateway-selected defaults actually resolved by the workflow. Raw query remains unchanged; upstream-only defaults are reported through response windows and HTTP evidence."
         }
       },
       "required": [
@@ -801,6 +805,10 @@
               "arguments"
             ]
           }
+        },
+        "appliedDefaults": {
+          "type": "object",
+          "description": "Gateway-selected defaults actually resolved by the workflow. Raw query remains unchanged; upstream-only defaults are reported through response windows and HTTP evidence."
         }
       },
       "required": [
@@ -1470,6 +1478,10 @@
               "arguments"
             ]
           }
+        },
+        "appliedDefaults": {
+          "type": "object",
+          "description": "Gateway-selected defaults actually resolved by the workflow. Raw query remains unchanged; upstream-only defaults are reported through response windows and HTTP evidence."
         }
       },
       "required": [
@@ -1940,6 +1952,10 @@
               "arguments"
             ]
           }
+        },
+        "appliedDefaults": {
+          "type": "object",
+          "description": "Gateway-selected defaults actually resolved by the workflow. Raw query remains unchanged; upstream-only defaults are reported through response windows and HTTP evidence."
         }
       },
       "required": [
@@ -2276,6 +2292,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "appliedDefaults": {
+          "type": "object",
+          "description": "Gateway-selected defaults actually resolved by the workflow. Raw query remains unchanged; upstream-only defaults are reported through response windows and HTTP evidence."
         }
       },
       "required": [
@@ -2668,6 +2688,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "appliedDefaults": {
+          "type": "object",
+          "description": "Gateway-selected defaults actually resolved by the workflow. Raw query remains unchanged; upstream-only defaults are reported through response windows and HTTP evidence."
         }
       },
       "required": [
@@ -3090,6 +3114,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "appliedDefaults": {
+          "type": "object",
+          "description": "Gateway-selected defaults actually resolved by the workflow. Raw query remains unchanged; upstream-only defaults are reported through response windows and HTTP evidence."
         }
       },
       "required": [
@@ -3429,6 +3457,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "appliedDefaults": {
+          "type": "object",
+          "description": "Gateway-selected defaults actually resolved by the workflow. Raw query remains unchanged; upstream-only defaults are reported through response windows and HTTP evidence."
         }
       },
       "required": [
@@ -3716,6 +3748,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "appliedDefaults": {
+          "type": "object",
+          "description": "Gateway-selected defaults actually resolved by the workflow. Raw query remains unchanged; upstream-only defaults are reported through response windows and HTTP evidence."
         }
       },
       "required": [
@@ -4031,6 +4067,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "appliedDefaults": {
+          "type": "object",
+          "description": "Gateway-selected defaults actually resolved by the workflow. Raw query remains unchanged; upstream-only defaults are reported through response windows and HTTP evidence."
         }
       },
       "required": [
@@ -4327,6 +4367,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "appliedDefaults": {
+          "type": "object",
+          "description": "Gateway-selected defaults actually resolved by the workflow. Raw query remains unchanged; upstream-only defaults are reported through response windows and HTTP evidence."
         }
       },
       "required": [
@@ -4667,6 +4711,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "appliedDefaults": {
+          "type": "object",
+          "description": "Gateway-selected defaults actually resolved by the workflow. Raw query remains unchanged; upstream-only defaults are reported through response windows and HTTP evidence."
         }
       },
       "required": [
@@ -5001,6 +5049,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "appliedDefaults": {
+          "type": "object",
+          "description": "Gateway-selected defaults actually resolved by the workflow. Raw query remains unchanged; upstream-only defaults are reported through response windows and HTTP evidence."
         }
       },
       "required": [

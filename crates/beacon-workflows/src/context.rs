@@ -17,6 +17,22 @@ pub enum Tier {
 }
 
 impl Tier {
+    pub fn from_detail(detail: Option<&str>) -> Self {
+        match detail {
+            Some("full") => Self::Full,
+            Some("standard") => Self::Standard,
+            _ => Self::Summary,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Summary => "summary",
+            Self::Standard => "standard",
+            Self::Full => "full",
+        }
+    }
+
     pub fn max_attempts(self) -> usize {
         match self {
             Self::Summary => 6,

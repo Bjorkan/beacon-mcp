@@ -906,16 +906,11 @@ impl ServerHandler for BeaconServer {
         // full: all companions + search/verify (name paths) +1 retry ≤ 20.
         // `tier_summary_ispoller_within_budget` pins summary; eval corpus
         // pins per-scenario `maxUpstreamCalls` for standard/full.
-        let (max_attempts, deadline, max_concurrent) = match request
-            .arguments
-            .as_ref()
-            .and_then(|a| a.get("detail"))
-            .and_then(Value::as_str)
-        {
-            Some("full") => (20usize, std::time::Duration::from_secs(30), 4usize),
-            Some("standard") => (12usize, std::time::Duration::from_secs(20), 4usize),
-            _ => (6usize, std::time::Duration::from_secs(12), 3usize),
-        };
+        let tier = beacon_workflows::context::Tier::from_detail(
+            request.arguments.as_ref().and_then(|a| a.get("detail")).and_then(Value::as_str)
+        );
+        let (max_attempts, deadline, max_concurrent) =
+            (tier.max_attempts(), tier.deadline(), tier.max_concurrent());
         // Real transport cancellation: rmcp cancels `ct` on CancelledNotification.
         let cancel = context.ct.clone();
         // Real progress token when the client supplied one (no fake progress
