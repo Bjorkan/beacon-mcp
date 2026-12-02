@@ -907,7 +907,11 @@ impl ServerHandler for BeaconServer {
         // `tier_summary_ispoller_within_budget` pins summary; eval corpus
         // pins per-scenario `maxUpstreamCalls` for standard/full.
         let tier = beacon_workflows::context::Tier::from_detail(
-            request.arguments.as_ref().and_then(|a| a.get("detail")).and_then(Value::as_str)
+            request
+                .arguments
+                .as_ref()
+                .and_then(|a| a.get("detail"))
+                .and_then(Value::as_str),
         );
         let (max_attempts, deadline, max_concurrent) =
             (tier.max_attempts(), tier.deadline(), tier.max_concurrent());

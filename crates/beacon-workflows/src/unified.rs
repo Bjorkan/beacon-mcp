@@ -340,34 +340,36 @@ impl UnifiedTools {
         // and the combined `match` future otherwise exceeds the default test
         // stack in unoptimized builds. Awaiting only the small boxed handle
         // keeps `tools/call` stack-safe.
-        let result = APPLIED_DEFAULTS.scope(std::cell::RefCell::new(Map::new()), async {
-        if !map.contains_key("detail") {
-            record_default("detail", json!(tier_for(&map).as_str()));
-        }
-        let result = match name {
-            "beacon_capabilities" => Box::pin(self.capabilities(&map)).await,
-            "beacon_search" => Box::pin(self.search(&map)).await,
-            "beacon_node_status" => Box::pin(self.node_status(&map)).await,
-            "beacon_observer_status" => Box::pin(self.observer_status(&map)).await,
-            "beacon_network_status" => Box::pin(self.network_status(&map)).await,
-            "beacon_polling" => Box::pin(self.polling(&map)).await,
-            "beacon_history" => Box::pin(self.history(&map)).await,
-            "beacon_analyze_network" => Box::pin(self.analyze_network(&map)).await,
-            "beacon_analyze_link" => Box::pin(self.analyze_link(&map)).await,
-            "beacon_routes" => Box::pin(self.routes(&map)).await,
-            "beacon_compare" => Box::pin(self.compare(&map)).await,
-            "beacon_packets" => Box::pin(self.packets(&map)).await,
-            "beacon_messages" => Box::pin(self.messages(&map)).await,
-            _ => Err(invalid("unknown Beacon tool")),
-        };
-        result.map(|envelope| {
-            let mut envelope = Self::with_links(name, envelope, &map);
-            Self::attach_next_calls(name, &mut envelope);
-            let defaults = APPLIED_DEFAULTS.with(|values| values.borrow().clone());
-            envelope["appliedDefaults"] = Value::Object(defaults);
-            envelope
-        })
-        }).await;
+        let result = APPLIED_DEFAULTS
+            .scope(std::cell::RefCell::new(Map::new()), async {
+                if !map.contains_key("detail") {
+                    record_default("detail", json!(tier_for(&map).as_str()));
+                }
+                let result = match name {
+                    "beacon_capabilities" => Box::pin(self.capabilities(&map)).await,
+                    "beacon_search" => Box::pin(self.search(&map)).await,
+                    "beacon_node_status" => Box::pin(self.node_status(&map)).await,
+                    "beacon_observer_status" => Box::pin(self.observer_status(&map)).await,
+                    "beacon_network_status" => Box::pin(self.network_status(&map)).await,
+                    "beacon_polling" => Box::pin(self.polling(&map)).await,
+                    "beacon_history" => Box::pin(self.history(&map)).await,
+                    "beacon_analyze_network" => Box::pin(self.analyze_network(&map)).await,
+                    "beacon_analyze_link" => Box::pin(self.analyze_link(&map)).await,
+                    "beacon_routes" => Box::pin(self.routes(&map)).await,
+                    "beacon_compare" => Box::pin(self.compare(&map)).await,
+                    "beacon_packets" => Box::pin(self.packets(&map)).await,
+                    "beacon_messages" => Box::pin(self.messages(&map)).await,
+                    _ => Err(invalid("unknown Beacon tool")),
+                };
+                result.map(|envelope| {
+                    let mut envelope = Self::with_links(name, envelope, &map);
+                    Self::attach_next_calls(name, &mut envelope);
+                    let defaults = APPLIED_DEFAULTS.with(|values| values.borrow().clone());
+                    envelope["appliedDefaults"] = Value::Object(defaults);
+                    envelope
+                })
+            })
+            .await;
         result
     }
 
@@ -1333,10 +1335,8 @@ impl UnifiedTools {
         // R05: default summary gives essential status within the Summary budget;
         // standard/full add companions. Resolution costs are part of the budget.
         let detail = default_str(args, "detail", "summary");
-        let activity_range = default_str(args, "activityRange", "24h")
-            .to_owned();
-        let telemetry_range = default_str(args, "telemetryRange", "24h")
-            .to_owned();
+        let activity_range = default_str(args, "activityRange", "24h").to_owned();
+        let telemetry_range = default_str(args, "telemetryRange", "24h").to_owned();
         let neighbor_limit: usize = default_u64(args, "neighborLimit", 5) as usize;
         // Verify node exists; on 404 probe observer to distinguish
         // cross-type misuse (observer UUID) from genuine absence.
@@ -1691,8 +1691,7 @@ impl UnifiedTools {
         if ObserverId::parse(&id).is_none() {
             return Err(invalid("invalid observer UUID"));
         }
-        let telemetry_range = default_str(args, "telemetryRange", "24h")
-            .to_owned();
+        let telemetry_range = default_str(args, "telemetryRange", "24h").to_owned();
         let observer = match self.verify_observer(&context, &id).await {
             Ok(data) => data,
             Err(error) => {
@@ -2206,10 +2205,7 @@ impl UnifiedTools {
             // R05: forward advertised area/limit filters (directory membership
             // is still not equated with poller assignment; see coverage).
             let mut map = Map::new();
-            map.insert(
-                "limit".to_owned(),
-                default_value(args, "limit", json!(20)),
-            );
+            map.insert("limit".to_owned(), default_value(args, "limit", json!(20)));
             for key in ["iata", "iatas", "region", "regionId", "scope"] {
                 if let Some(value) = args.get(key) {
                     map.insert(key.to_owned(), value.clone());
@@ -2731,10 +2727,7 @@ impl UnifiedTools {
         }
         let mut map = Map::new();
         if bounded_array {
-            map.insert(
-                "limit".to_owned(),
-                default_value(args, "limit", json!(20)),
-            );
+            map.insert("limit".to_owned(), default_value(args, "limit", json!(20)));
         }
         for key in ["iatas", "region", "regionId", "since", "until"] {
             if let Some(value) = args.get(key) {
@@ -2823,10 +2816,7 @@ impl UnifiedTools {
                 let mut m = Map::new();
                 m.insert("from".to_owned(), json!(f.to_ascii_lowercase()));
                 m.insert("to".to_owned(), json!(t.to_ascii_lowercase()));
-                m.insert(
-                    "limit".to_owned(),
-                    default_value(args, "limit", json!(20)),
-                );
+                m.insert("limit".to_owned(), default_value(args, "limit", json!(20)));
                 for key in ["iata", "iatas"] {
                     if let Some(value) = args.get(key) {
                         m.insert(key.to_owned(), value.clone());
@@ -2958,10 +2948,7 @@ impl UnifiedTools {
         let mut map = Map::new();
         map.insert("from".to_owned(), json!(eff_from.to_ascii_lowercase()));
         map.insert("to".to_owned(), json!(eff_to.to_ascii_lowercase()));
-        map.insert(
-            "limit".to_owned(),
-            default_value(args, "limit", json!(20)),
-        );
+        map.insert("limit".to_owned(), default_value(args, "limit", json!(20)));
         for key in ["iata", "iatas"] {
             if let Some(value) = args.get(key) {
                 map.insert(key.to_owned(), value.clone());
@@ -3237,10 +3224,7 @@ impl UnifiedTools {
             }
         } else {
             let mut map = Map::new();
-            map.insert(
-                "limit".to_owned(),
-                default_value(args, "limit", json!(20)),
-            );
+            map.insert("limit".to_owned(), default_value(args, "limit", json!(20)));
             // The upstream route-list endpoint accepts a single IATA.
             // Preserve it through the typed routing handler (which validates
             // and uppercases the code); never substitute a global listing.
@@ -4044,15 +4028,22 @@ impl UnifiedTools {
 #[tokio::test]
 async fn applied_defaults_are_request_local_and_not_explicit_arguments() {
     let explicit = Map::from_iter([("limit".to_owned(), json!(3))]);
-    APPLIED_DEFAULTS.scope(std::cell::RefCell::new(Map::new()), async {
-        assert_eq!(default_value(&explicit, "limit", json!(20)), 3);
-        assert_eq!(default_str(&explicit, "direction", "either"), "either");
-        assert_eq!(default_u64(&explicit, "neighborLimit", 5), 5);
-        let defaults = APPLIED_DEFAULTS.with(|values| values.borrow().clone());
-        assert_eq!(Value::Object(defaults), json!({"direction": "either", "neighborLimit": 5}));
-        assert_eq!(explicit, Map::from_iter([("limit".to_owned(), json!(3))]));
-    }).await;
-    APPLIED_DEFAULTS.scope(std::cell::RefCell::new(Map::new()), async {
-        assert!(APPLIED_DEFAULTS.with(|values| values.borrow().is_empty()));
-    }).await;
+    APPLIED_DEFAULTS
+        .scope(std::cell::RefCell::new(Map::new()), async {
+            assert_eq!(default_value(&explicit, "limit", json!(20)), 3);
+            assert_eq!(default_str(&explicit, "direction", "either"), "either");
+            assert_eq!(default_u64(&explicit, "neighborLimit", 5), 5);
+            let defaults = APPLIED_DEFAULTS.with(|values| values.borrow().clone());
+            assert_eq!(
+                Value::Object(defaults),
+                json!({"direction": "either", "neighborLimit": 5})
+            );
+            assert_eq!(explicit, Map::from_iter([("limit".to_owned(), json!(3))]));
+        })
+        .await;
+    APPLIED_DEFAULTS
+        .scope(std::cell::RefCell::new(Map::new()), async {
+            assert!(APPLIED_DEFAULTS.with(|values| values.borrow().is_empty()));
+        })
+        .await;
 }
