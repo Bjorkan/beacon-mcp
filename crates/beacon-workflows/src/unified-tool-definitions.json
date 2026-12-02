@@ -2840,6 +2840,10 @@
           "minimum": 1,
           "maximum": 4294967295,
           "description": "Select sensor channel in nodeTelemetry only; use alone or with a sensor metric. Channel 1 is board; 2+ added sensors. Names are not reported."
+        },
+        "aggregateWindow": {
+          "type": "boolean",
+          "description": "Series only. Require exact whole UTC hours and return a full-window aggregate only when every requested hour is complete."
         }
       },
       "required": []
@@ -3026,6 +3030,38 @@
                 "integer",
                 "null"
               ]
+            },
+            "windowAggregate": {
+              "type": "object",
+              "properties": {
+                "complete": {
+                  "type": "boolean"
+                },
+                "requestedSince": {
+                  "type": "integer"
+                },
+                "requestedUntil": {
+                  "type": "integer"
+                },
+                "expectedHours": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "completeHours": {
+                  "type": "integer"
+                },
+                "summary": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "packetCountSemantics": {
+                  "type": "string"
+                }
+              }
             }
           }
         },
@@ -3224,6 +3260,10 @@
             "standard",
             "full"
           ]
+        },
+        "aggregateWindow": {
+          "type": "boolean",
+          "description": "Series only. Require exact whole UTC hours and return a full-window aggregate only when every requested hour is complete."
         }
       }
     },
@@ -3365,6 +3405,38 @@
                 "object",
                 "null"
               ]
+            },
+            "windowAggregate": {
+              "type": "object",
+              "properties": {
+                "complete": {
+                  "type": "boolean"
+                },
+                "requestedSince": {
+                  "type": "integer"
+                },
+                "requestedUntil": {
+                  "type": "integer"
+                },
+                "expectedHours": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "completeHours": {
+                  "type": "integer"
+                },
+                "summary": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "packetCountSemantics": {
+                  "type": "string"
+                }
+              }
             }
           }
         },
