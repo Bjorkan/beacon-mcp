@@ -1595,6 +1595,54 @@ mod agent_output_contract_tests {
     }
 
     #[test]
+    fn public_output_contract_checks_list_record_fields() {
+        let tools = unified();
+        for (name, good, bad) in [
+            (
+                "beacon_messages",
+                json!({"items":[{"id":42,"sentAt":1730000000000_i64,"observationCount":0,"scope":null}]}),
+                json!({"items":[{"sentAt":"yesterday"}]}),
+            ),
+            (
+                "beacon_packets",
+                json!({"items":[{"packetHash":"aabb","payloadType":1,"observationCount":0}]}),
+                json!({"items":[{"observationCount":"many"}]}),
+            ),
+            (
+                "beacon_routes",
+                json!({"items":[{"id":7,"hopCount":1,"hops":[{"nodeId":"a","hashBytes":"ab"}]}]}),
+                json!({"items":[{"hopCount":"one"}]}),
+            ),
+            (
+                "beacon_polling",
+                json!({"items":[{"id":"a","observationCount":null}]}),
+                json!({"items":[{"observationCount":true}]}),
+            ),
+            (
+                "beacon_history",
+                json!({"hours":[{"hour":0,"status":"partial","values":null}]}),
+                json!({"hours":[{"hour":0,"values":{"observations":"unknown"}}]}),
+            ),
+        ] {
+            let envelope = |data| {
+                json!({
+                    "schemaVersion":"1.0", "status":"Complete", "subject":{}, "query":{},
+                    "data":data, "evidence":[], "coverage":"test", "sources":[],
+                    "limitations":[], "warnings":[], "nextActions":[]
+                })
+            };
+            assert!(
+                validate_field(&envelope(good), &tools[name]["outputSchema"], name).is_ok(),
+                "{name}"
+            );
+            assert!(
+                validate_field(&envelope(bad), &tools[name]["outputSchema"], name).is_err(),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
     fn expert_schema_accepts_actual_list_and_describe_shapes() {
         let schema = &expert()["beacon_explore"]["outputSchema"];
         let list = beacon_workflows::explore::list(None, 1, None).unwrap();
