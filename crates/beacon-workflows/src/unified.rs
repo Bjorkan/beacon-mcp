@@ -45,7 +45,8 @@ fn invalid(message: impl Into<String>) -> GatewayError {
 /// partial summary a complete-window total.
 fn complete_window_summary(data: &Value, since: i64, until: i64) -> Value {
     const HOUR: i64 = 3_600_000;
-    let expected = until.checked_sub(since)
+    let expected = until
+        .checked_sub(since)
         .filter(|span| *span > 0 && *span % HOUR == 0)
         .map(|span| span / HOUR);
     let aligned = since.rem_euclid(HOUR) == 0 && until.rem_euclid(HOUR) == 0;
@@ -59,7 +60,8 @@ fn complete_window_summary(data: &Value, since: i64, until: i64) -> Value {
                 valid = false;
                 continue;
             };
-            if start < since || start >= until || start.rem_euclid(HOUR) != 0 || !seen.insert(start) {
+            if start < since || start >= until || start.rem_euclid(HOUR) != 0 || !seen.insert(start)
+            {
                 valid = false;
                 continue;
             }
@@ -73,7 +75,9 @@ fn complete_window_summary(data: &Value, since: i64, until: i64) -> Value {
         valid = false;
     }
     let complete_hours = i64::try_from(complete.len()).unwrap_or(i64::MAX);
-    let exact = aligned && valid && expected == Some(complete_hours)
+    let exact = aligned
+        && valid
+        && expected == Some(complete_hours)
         && data.get("completeHours").and_then(Value::as_i64) == Some(complete_hours)
         && data.get("summary").is_some_and(Value::is_object);
     json!({
@@ -349,18 +353,27 @@ impl UnifiedTools {
     ) -> Result<Value, GatewayError> {
         let args = arguments.unwrap_or_default();
         if args.contains_key("aggregateWindow") {
-            let series = (name == "beacon_history" && args.get("source").and_then(Value::as_str) == Some("series"))
-                || (name == "beacon_analyze_network" && args.get("mode").and_then(Value::as_str) == Some("series"));
+            let series = (name == "beacon_history"
+                && args.get("source").and_then(Value::as_str) == Some("series"))
+                || (name == "beacon_analyze_network"
+                    && args.get("mode").and_then(Value::as_str) == Some("series"));
             if !series {
                 return Err(invalid("aggregateWindow is supported only in series mode"));
             }
             if args.get("aggregateWindow").and_then(Value::as_bool) == Some(true) {
                 for key in ["since", "until"] {
-                    let aligned = args.get(key).and_then(Value::as_str)
+                    let aligned = args
+                        .get(key)
+                        .and_then(Value::as_str)
                         .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
-                        .is_some_and(|value| value.timestamp_millis().rem_euclid(3_600_000) == 0 && value.timestamp_subsec_nanos() == 0);
+                        .is_some_and(|value| {
+                            value.timestamp_millis().rem_euclid(3_600_000) == 0
+                                && value.timestamp_subsec_nanos() == 0
+                        });
                     if !aligned {
-                        return Err(invalid("aggregateWindow requires whole UTC hour boundaries"));
+                        return Err(invalid(
+                            "aggregateWindow requires whole UTC hour boundaries",
+                        ));
                     }
                 }
             }
@@ -392,15 +405,20 @@ impl UnifiedTools {
             if map.get("aggregateWindow").and_then(Value::as_bool) == Some(true)
                 && envelope.get("status").and_then(Value::as_str) == Some("Complete")
             {
-                let timestamp = |key| map.get(key).and_then(Value::as_str)
-                    .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
-                    .map(|value| value.timestamp_millis());
+                let timestamp = |key| {
+                    map.get(key)
+                        .and_then(Value::as_str)
+                        .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
+                        .map(|value| value.timestamp_millis())
+                };
                 if let (Some(since), Some(until)) = (timestamp("since"), timestamp("until")) {
                     let aggregate = complete_window_summary(&envelope["data"], since, until);
                     if aggregate["complete"] != true {
                         envelope["status"] = json!("Partial");
                         if let Some(warnings) = envelope["warnings"].as_array_mut() {
-                            warnings.push(json!("requested window is not fully covered by complete upstream hours"));
+                            warnings.push(json!(
+                                "requested window is not fully covered by complete upstream hours"
+                            ));
                         }
                     }
                     envelope["data"]["windowAggregate"] = aggregate;
@@ -4109,10 +4127,19 @@ mod complete_window_tests {
         assert_eq!(result["summary"]["activeObservers"], 1);
         assert_eq!(result["summary"]["observations"], 0);
         data["hours"][1]["status"] = json!("partial");
-        assert_eq!(complete_window_summary(&data, 0, hour * 2)["summary"], Value::Null);
+        assert_eq!(
+            complete_window_summary(&data, 0, hour * 2)["summary"],
+            Value::Null
+        );
         data["hours"][1]["status"] = json!("complete");
         data["hours"][1]["hour"] = json!(0);
-        assert_eq!(complete_window_summary(&data, 0, hour * 2)["complete"], false);
-        assert_eq!(complete_window_summary(&data, 0, hour * 3)["complete"], false);
+        assert_eq!(
+            complete_window_summary(&data, 0, hour * 2)["complete"],
+            false
+        );
+        assert_eq!(
+            complete_window_summary(&data, 0, hour * 3)["complete"],
+            false
+        );
     }
 }
