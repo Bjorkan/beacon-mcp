@@ -867,7 +867,7 @@
   },
   "beacon_node_status": {
     "name": "beacon_node_status",
-    "description": "Role-aware node health in one MCP call: identity, advert, originated activity, neighbor evidence, polling assignment vs live claim, trusted telemetry (missing is null), and poller targets where applicable. Battery and uptime without unrelated packet bodies. Sparse means missing; no live-reachability inference. Distinguish managed assignment, foreign claims, claimless local polling and independent trusted readings. Optional sensor channels and packet broker names are upstream evidence. Set compact=true to omit verbose node metadata and neighbor public keys without changing read budget, telemetry, or evidence.",
+    "description": "Role-aware node health in one MCP call: identity, advert, originated activity, neighbor evidence, polling assignment vs live claim, trusted telemetry (missing is null), and poller targets where applicable. Battery and uptime without unrelated packet bodies. Sparse means missing; no live-reachability inference. Distinguish managed assignment, foreign claims, claimless local polling and independent trusted readings. Optional sensor channels and packet broker names are upstream evidence. Set compact=true to omit verbose node metadata and neighbor public keys without changing read budget, telemetry, or evidence. Use ids for up to three distinct canonical UUIDs under one shared budget; per-target results and individual retry calls are returned. Exclusive with id, name and iata.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -879,6 +879,13 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {"type": "string", "maxLength": 36},
+          "description": "Distinct canonical node UUIDs, exclusive with id, name and iata."
+        },
         "id": {
           "type": "string",
           "maxLength": 128
@@ -1014,6 +1021,22 @@
                 "type": "string"
               }
             },
+            "items": {
+              "type": "array",
+              "maxItems": 3,
+              "items": {
+                "type": "object",
+                "required": ["status", "subject", "data", "evidence", "warnings"],
+                "properties": {
+                  "status": {"type": "string", "enum": ["Complete", "Partial", "AmbiguousEntity", "NotFound", "Unsupported", "Unavailable"]},
+                  "subject": {"type": "object"},
+                  "data": {"type": "object"},
+                  "evidence": {"type": "array"},
+                  "warnings": {"type": "array", "items": {"type": "string"}}
+                }
+              }
+            },
+            "requestedCount": {"type": "integer", "minimum": 1, "maximum": 3},
             "node": {
               "type": "object",
               "properties": {
