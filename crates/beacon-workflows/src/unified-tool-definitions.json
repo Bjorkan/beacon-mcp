@@ -280,7 +280,7 @@
   },
   "beacon_search": {
     "name": "beacon_search",
-    "description": "Search and resolve MeshCore entities. Accepts name, UUID, full public key, or supported prefix plus optional IATA area. Exact matches resolve deterministically; ambiguous or colliding inputs return bounded candidates, never a guess. Missing means not found, never zero. IATA filters describe where nodes have been observed, not necessarily their physical location.",
+    "description": "Search and resolve MeshCore entities. Accepts name, UUID, full public key, or supported prefix plus optional IATA area. Exact matches resolve deterministically; ambiguous or colliding inputs return bounded candidates, never a guess. Missing means not found, never zero. IATA filters describe where nodes have been observed, not necessarily their physical location. Typed node/observer and resolved route-hop positions include a normalized position projection with explicit missing/invalid status and provenance; original fields remain.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -867,7 +867,7 @@
   },
   "beacon_node_status": {
     "name": "beacon_node_status",
-    "description": "Role-aware node health in one MCP call: identity, advert, originated activity, neighbor evidence, polling assignment vs live claim, trusted telemetry (missing is null), and poller targets where applicable. Battery and uptime without unrelated packet bodies. Sparse means missing; no live-reachability inference. Distinguish managed assignment, foreign claims, claimless local polling and independent trusted readings. Optional sensor channels and packet broker names are upstream evidence. Set compact=true to omit verbose node metadata and neighbor public keys without changing read budget, telemetry, or evidence.",
+    "description": "Role-aware node health in one MCP call: identity, advert, originated activity, neighbor evidence, polling assignment vs live claim, trusted telemetry (missing is null), and poller targets where applicable. Battery and uptime without unrelated packet bodies. Sparse means missing; no live-reachability inference. Distinguish managed assignment, foreign claims, claimless local polling and independent trusted readings. Optional sensor channels and packet broker names are upstream evidence. Set compact=true to omit verbose node metadata and neighbor public keys without changing read budget, telemetry, or evidence. Typed node/observer and resolved route-hop positions include a normalized position projection with explicit missing/invalid status and provenance; original fields remain.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -1536,7 +1536,7 @@
   },
   "beacon_observer_status": {
     "name": "beacon_observer_status",
-    "description": "Observer, gateway, and poller diagnostics: identity, activity, trusted telemetry, claim/targets, and directory context. Online status is as-reported, not a liveness proof.",
+    "description": "Observer, gateway, and poller diagnostics: identity, activity, trusted telemetry, claim/targets, and directory context. Online status is as-reported, not a liveness proof. Typed node/observer and resolved route-hop positions include a normalized position projection with explicit missing/invalid status and provenance; original fields remain.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -3782,7 +3782,7 @@
   },
   "beacon_routes": {
     "name": "beacon_routes",
-    "description": "Saved routes, traces, and retained evidence. Route keys are IATA-scoped; TRACE widths excluded; no present-reachability claims from retained data.",
+    "description": "Saved routes, traces, and retained evidence. Route keys are IATA-scoped; TRACE widths excluded; no present-reachability claims from retained data. Typed node/observer and resolved route-hop positions include a normalized position projection with explicit missing/invalid status and provenance; original fields remain.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
