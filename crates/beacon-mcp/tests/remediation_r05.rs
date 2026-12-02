@@ -441,8 +441,13 @@ async fn embedded_neighbor_limit_applies_to_every_projection() {
 #[tokio::test]
 async fn batch_status_reuses_one_budget_and_preserves_per_target_outcomes() {
     let (h, _tasks) = setup().await;
-    let result = tool_call(&h.client, &h.root, "beacon_node_status",
-        json!({"ids": [NODE_OK, UNKNOWN], "detail": "standard"})).await;
+    let result = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_node_status",
+        json!({"ids": [NODE_OK, UNKNOWN], "detail": "standard"}),
+    )
+    .await;
     let env = &result["result"]["structuredContent"];
     assert_eq!(env["status"], "Partial", "{result}");
     assert_eq!(env["data"]["requestedCount"], 2);

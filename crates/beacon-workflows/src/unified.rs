@@ -1235,19 +1235,27 @@ impl UnifiedTools {
     /// One physical request budget and deadline for every target. Reuse
     /// the singular workflow without allocating a fresh budget per target.
     async fn node_status_batch(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
-        if ["id", "name", "iata"].iter().any(|key| args.contains_key(*key)) {
+        if ["id", "name", "iata"]
+            .iter()
+            .any(|key| args.contains_key(*key))
+        {
             return Err(invalid("ids is exclusive with id, name and iata"));
         }
-        let ids = args.get("ids").and_then(Value::as_array)
+        let ids = args
+            .get("ids")
+            .and_then(Value::as_array)
             .ok_or_else(|| invalid("ids must be an array"))?;
         if ids.is_empty() || ids.len() > 3 {
             return Err(invalid("ids must contain 1-3 canonical node UUIDs"));
         }
         let mut canonical = Vec::new();
         for value in ids {
-            let id = value.as_str().and_then(NodeId::parse)
+            let id = value
+                .as_str()
+                .and_then(NodeId::parse)
                 .ok_or_else(|| invalid("every ids entry must be a node UUID"))?
-                .as_uuid().to_string();
+                .as_uuid()
+                .to_string();
             if canonical.contains(&id) {
                 return Err(invalid("ids must contain distinct node UUIDs"));
             }
@@ -1264,19 +1272,33 @@ impl UnifiedTools {
             let exhausted = beacon_api::budget::active()
                 && beacon_api::budget::attempts_used() >= tier_for(args).max_attempts();
             let result = if exhausted {
-                Err(GatewayError::new(ErrorCode::ResourceExhausted, "shared batch attempt budget exhausted"))
+                Err(GatewayError::new(
+                    ErrorCode::ResourceExhausted,
+                    "shared batch attempt budget exhausted",
+                ))
             } else {
                 Box::pin(self.node_status(&query)).await
             };
             let mut item = match result {
                 Ok(value) => value,
                 Err(error) => {
-                    let status = if error.code == ErrorCode::NotFound { Completion::NotFound }
-                        else { Completion::Unavailable };
+                    let status = if error.code == ErrorCode::NotFound {
+                        Completion::NotFound
+                    } else {
+                        Completion::Unavailable
+                    };
                     let code = error.code.as_str();
-                    let mut value = envelope_json(status, json!({"kind": "node", "id": id}), json!(query),
-                        json!({}), "node status could not be completed".to_owned(), vec![], vec![],
-                        vec![error.message], vec![]);
+                    let mut value = envelope_json(
+                        status,
+                        json!({"kind": "node", "id": id}),
+                        json!(query),
+                        json!({}),
+                        "node status could not be completed".to_owned(),
+                        vec![],
+                        vec![],
+                        vec![error.message],
+                        vec![],
+                    );
                     value["error"] = json!({"code": code});
                     value
                 }
@@ -1286,20 +1308,35 @@ impl UnifiedTools {
                 sources.extend(ops.iter().filter_map(Value::as_str).map(str::to_owned));
             }
             if item["status"] != "Complete" {
-                warnings.push(format!("node {id}: {}", item["status"].as_str().unwrap_or("Unavailable")));
+                warnings.push(format!(
+                    "node {id}: {}",
+                    item["status"].as_str().unwrap_or("Unavailable")
+                ));
                 if matches!(item["status"].as_str(), Some("Partial" | "Unavailable")) {
                     next.push(json!({"tool": "beacon_node_status", "reason": "Retry this target individually", "arguments": query}));
                 }
             }
             items.push(item);
         }
-        let completion = if warnings.is_empty() { Completion::Complete } else { Completion::Partial };
-        let mut envelope = envelope_json(completion, json!({"kind": "nodeBatch"}), json!(args),
+        let completion = if warnings.is_empty() {
+            Completion::Complete
+        } else {
+            Completion::Partial
+        };
+        let mut envelope = envelope_json(
+            completion,
+            json!({"kind": "nodeBatch"}),
+            json!(args),
             json!({"items": items, "requestedCount": ids.len()}),
             "per-target node status; all targets share one request budget".to_owned(),
-            sources.into_iter().collect(), vec!["individual target status is authoritative".to_owned()],
-            warnings, vec![]);
-        if !next.is_empty() { envelope["nextCalls"] = json!(next); }
+            sources.into_iter().collect(),
+            vec!["individual target status is authoritative".to_owned()],
+            warnings,
+            vec![],
+        );
+        if !next.is_empty() {
+            envelope["nextCalls"] = json!(next);
+        }
         Ok(envelope)
     }
 
