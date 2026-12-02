@@ -73,16 +73,19 @@ pub fn position_projection(
     let lat = entity.get(latitude_field).and_then(Value::as_f64);
     let lng = entity.get(longitude_field).and_then(Value::as_f64);
     let coordinates = match (lat, lng) {
-        (Some(lat), Some(lng)) if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lng) => {
+        (Some(lat), Some(lng))
+            if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lng) =>
+        {
             json!({"latitude": lat, "longitude": lng})
         }
         _ => Value::Null,
     };
     let status = if !coordinates.is_null() {
         "reported"
-    } else if [latitude_field, longitude_field].iter().all(|field| {
-        entity.get(*field).is_none_or(Value::is_null)
-    }) {
+    } else if [latitude_field, longitude_field]
+        .iter()
+        .all(|field| entity.get(*field).is_none_or(Value::is_null))
+    {
         "missing"
     } else {
         "invalid_or_incomplete"
@@ -138,16 +141,37 @@ mod tests {
 #[test]
 fn coordinate_projection_preserves_missing_provenance_and_zero() {
     use serde_json::json;
-    let node = position_projection(&json!({"lat": 0.0, "lng": 0.0, "locationSource": "manual"}), "lat", "lng");
-    assert_eq!(node["coordinates"], json!({"latitude": 0.0, "longitude": 0.0}));
+    let node = position_projection(
+        &json!({"lat": 0.0, "lng": 0.0, "locationSource": "manual"}),
+        "lat",
+        "lng",
+    );
+    assert_eq!(
+        node["coordinates"],
+        json!({"latitude": 0.0, "longitude": 0.0})
+    );
     assert_eq!(node["source"], "manual");
     assert!(node["possiblyForeign"].is_null());
-    let resolved = position_projection(&json!({"latitude": 0.0, "longitude": 0.0}), "latitude", "longitude");
+    let resolved = position_projection(
+        &json!({"latitude": 0.0, "longitude": 0.0}),
+        "latitude",
+        "longitude",
+    );
     assert_eq!(node["coordinates"], resolved["coordinates"]);
     assert!(resolved["source"].is_null());
-    for input in [json!({"lat": 91, "lng": 0}), json!({"lat": 1}), json!({"lat": "1", "lng": 2})] {
-        assert_eq!(position_projection(&input, "lat", "lng")["status"], "invalid_or_incomplete");
+    for input in [
+        json!({"lat": 91, "lng": 0}),
+        json!({"lat": 1}),
+        json!({"lat": "1", "lng": 2}),
+    ] {
+        assert_eq!(
+            position_projection(&input, "lat", "lng")["status"],
+            "invalid_or_incomplete"
+        );
         assert!(position_projection(&input, "lat", "lng")["coordinates"].is_null());
     }
-    assert_eq!(position_projection(&json!({}), "lat", "lng")["status"], "missing");
+    assert_eq!(
+        position_projection(&json!({}), "lat", "lng")["status"],
+        "missing"
+    );
 }

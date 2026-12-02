@@ -284,14 +284,22 @@ impl UnifiedTools {
                     "unit": "decimal_degrees", "source": null, "possiblyForeign": null});
             }
         }
-        let Some(data) = envelope.get_mut("data") else { return; };
+        let Some(data) = envelope.get_mut("data") else {
+            return;
+        };
         match tool {
             "beacon_search" | "beacon_node_status" | "beacon_observer_status" => {
-                if let Some(value) = data.get_mut("node") { node(value); }
-                if let Some(value) = data.get_mut("observer") { observer(value); }
+                if let Some(value) = data.get_mut("node") {
+                    node(value);
+                }
+                if let Some(value) = data.get_mut("observer") {
+                    observer(value);
+                }
                 if tool == "beacon_search" {
                     if let Some(items) = data.get_mut("items").and_then(Value::as_array_mut) {
-                        for value in items { node(value); }
+                        for value in items {
+                            node(value);
+                        }
                     }
                 }
             }
@@ -301,7 +309,8 @@ impl UnifiedTools {
                         if let Some(hops) = route.get_mut("hops").and_then(Value::as_array_mut) {
                             for hop in hops {
                                 if let Some(value) = hop.get_mut("node").filter(|v| v.is_object()) {
-                                    value["position"] = position_projection(value, "latitude", "longitude");
+                                    value["position"] =
+                                        position_projection(value, "latitude", "longitude");
                                 }
                             }
                         }
