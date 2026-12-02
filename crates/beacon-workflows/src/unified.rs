@@ -340,7 +340,7 @@ impl UnifiedTools {
         // and the combined `match` future otherwise exceeds the default test
         // stack in unoptimized builds. Awaiting only the small boxed handle
         // keeps `tools/call` stack-safe.
-        let result = APPLIED_DEFAULTS
+        APPLIED_DEFAULTS
             .scope(std::cell::RefCell::new(Map::new()), async {
                 if !map.contains_key("detail") {
                     record_default("detail", json!(tier_for(&map).as_str()));
@@ -369,8 +369,7 @@ impl UnifiedTools {
                     envelope
                 })
             })
-            .await;
-        result
+            .await
     }
 
     // Runnable hints are additive: old clients keep the human-readable
