@@ -7,6 +7,12 @@ Contract: `docs/ai-first/contracts/r07-expectation-contract.md`
 
 Upstream pin unchanged: `v2.3.0`; no delta adopted.
 
+> Follow-up compatibility correction: tool responses no longer append wire
+> `resource_link` blocks because some clients materialize them as attachments
+> requiring separate approval. The historical R07 behavior below is superseded
+> for tool-result attachments only; canonical `data.links` strings, typed URI
+> semantics and explicit resource discovery/reads remain supported.
+
 ## What changed
 
 - `evidence_entry`: typed entries (`section/status/sourceOp/effectiveQuery/

@@ -255,8 +255,8 @@ impl UnifiedTools {
             candidates.push(format!("beacon://traces/{tag}"));
         }
         // Static/discovery resources belong on capability discovery, not
-        // every task response. Some clients eagerly read every resource_link.
-        // They remain independently discoverable and readable.
+        // every task response. Links are URI strings in structured data only;
+        // clients can discover and read resources explicitly.
         if name == "beacon_capabilities" {
             candidates.push("beacon://server/capabilities".to_owned());
             candidates.push("beacon://docs/v2/overview".to_owned());

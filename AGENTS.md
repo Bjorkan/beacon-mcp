@@ -113,7 +113,11 @@ The 14 tools return a common envelope (`schemaVersion`, `status`:
 Complete/Partial/AmbiguousEntity/NotFound/Unsupported/Unavailable,
 `subject`, `query`, `data`, `evidence`, `coverage`, `sources`,
 `limitations`, `warnings`, `nextActions`); text carries only status,
-coverage, limitations and next actions. Domain absence is a successful
+coverage, limitations and next actions. Tool results never append automatic
+`resource_link` content blocks: canonical URIs remain in structured
+`data.links` and resources are discoverable and readable explicitly. This
+avoids client-side attachment materialization prompts without a configuration
+switch. Domain absence is a successful
 call, not a transport error. Ten embedded Agent Skills
 (`crates/beacon-mcp/skills/*`, `skills/list`+`skills/get`, no directory
 read) name only the 14 tools. Every task must work without Skills support.
