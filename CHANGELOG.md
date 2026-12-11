@@ -4,6 +4,13 @@ All notable changes to the Beacon MCP Server gateway. Upstream Beacon Server
 pins are recorded separately (`vendor/UPSTREAM.md`); gateway releases below
 track the gateway's own MCP contract.
 
+## [Unreleased]
+
+- Return structured JSON and text without automatic MCP `resource_link`
+  attachments, avoiding separate file-materialization prompts in ChatGPT.
+  Preserve canonical `data.links`, explicit resource discovery and reads,
+  subscriptions and all 14 tool definitions. No configuration change required.
+
 ## [3.1.0] — Beacon Server 2.3.4 synchronization
 
 - Pin the latest published server release `v2.3.4` at `d67ab0c7a9d9b8e7c41375a41cc0a4fd0cbc23af`; vendor exact Swagger.

@@ -175,74 +175,65 @@ async fn r07_text_only_client_completes_task() {
     assert!(!is_error(&exp), "{exp}");
     let etext = exp["result"]["content"][0]["text"].as_str().unwrap_or("");
     assert!(etext.contains("server.info"), "{etext}");
+    let blocks = exp["result"]["content"].as_array().unwrap();
+    assert_eq!(blocks.len(), 1, "{exp}");
+    assert_eq!(blocks[0]["type"], "text", "{exp}");
     assert!(
         !etext.contains("succeeded") || etext.contains("server.info"),
         "{etext}"
     );
 }
 
+fn structured_links_without_attachments(body: &Value) -> &[Value] {
+    assert!(!is_error(body), "{body}");
+    let result = &body["result"];
+    let blocks = result["content"].as_array().unwrap();
+    assert_eq!(blocks.len(), 1, "{body}");
+    assert_eq!(blocks[0]["type"], "text", "{body}");
+    assert!(!blocks[0]["text"].as_str().unwrap().is_empty());
+    assert_eq!(result["structuredContent"]["status"], "Complete", "{body}");
+    result["structuredContent"]["data"]["links"]
+        .as_array()
+        .unwrap()
+}
+
 #[tokio::test]
-async fn r07_resource_links_typed_and_readable() {
+async fn r07_resource_links_typed_and_readable_without_attachments() {
     let (client, root) = setup().await;
-    let body = tool_call(&client, &root, "beacon_node_status", json!({"id": NODE_OK})).await;
-    // Wire resource_link blocks present for verified node identity.
-    let blocks = body["result"]["content"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let links: Vec<&Value> = blocks
-        .iter()
-        .filter(|b| b["type"] == "resource_link")
-        .collect();
-    assert!(
-        !links.is_empty(),
-        "wire resource_link blocks required: {body}"
-    );
-    for link in &links {
-        let uri = link["uri"].as_str().unwrap_or("");
-        assert_ne!(uri, "beacon://server/capabilities");
-        assert_ne!(uri, "beacon://docs/v2/overview");
-        // Identity links are typed: node UUIDs never propose observer URLs.
-        assert!(!uri.contains("observers/"), "no cross-type link: {uri}");
-        if uri.contains(NODE_OK) {
-            assert!(uri.starts_with("beacon://nodes/"), "{uri}");
+    for (tool, args, expected_uri, forbidden_prefix) in [
+        (
+            "beacon_node_status",
+            json!({"id": NODE_OK}),
+            format!("beacon://nodes/{NODE_OK}/status"),
+            "beacon://observers/",
+        ),
+        (
+            "beacon_observer_status",
+            json!({"id": OBS}),
+            format!("beacon://observers/{OBS}/status"),
+            "beacon://nodes/",
+        ),
+        (
+            "beacon_capabilities",
+            json!({}),
+            "beacon://server/capabilities".to_owned(),
+            "beacon://nodes/",
+        ),
+    ] {
+        let body = tool_call(&client, &root, tool, args).await;
+        let links = structured_links_without_attachments(&body);
+        assert!(links.contains(&json!(expected_uri)), "{body}");
+        for link in links {
+            let uri = link.as_str().unwrap();
+            assert!(!uri.starts_with(forbidden_prefix), "cross-type link: {uri}");
+            let read = read_resource(&client, &root, uri).await;
+            assert!(read.get("error").is_none(), "{uri}: {read}");
+            assert!(
+                !read["result"]["contents"].as_array().unwrap().is_empty(),
+                "{uri}: {read}"
+            );
         }
-        let read = read_resource(&client, &root, uri).await;
-        assert!(
-            read.get("error").is_none(),
-            "{uri} must be readable: {read}"
-        );
     }
-    assert!(
-        links
-            .iter()
-            .any(|l| l["uri"].as_str().unwrap_or("").contains(NODE_OK)),
-        "{body}"
-    );
-    // Observer status links only observer URIs.
-    let ob = tool_call(&client, &root, "beacon_observer_status", json!({"id": OBS})).await;
-    let oblocks = ob["result"]["content"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let olinks: Vec<&Value> = oblocks
-        .iter()
-        .filter(|b| b["type"] == "resource_link")
-        .collect();
-    assert!(!olinks.is_empty(), "{ob}");
-    for link in &olinks {
-        let uri = link["uri"].as_str().unwrap_or("");
-        assert!(
-            !uri.contains(NODE_OK),
-            "no node link in observer result: {link}"
-        );
-    }
-    assert!(
-        olinks
-            .iter()
-            .any(|l| l["uri"].as_str().unwrap_or("").contains(OBS)),
-        "{ob}"
-    );
 }
 
 #[tokio::test]
@@ -258,15 +249,9 @@ async fn r07_hostile_strings_render_safe() {
             .any(|c| c.is_control() && c != '\n' && c != '\t'),
         "control chars must be stripped"
     );
-    for block in body["result"]["content"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
-    {
-        if block["type"] == "resource_link" {
-            let uri = block["uri"].as_str().unwrap_or("");
-            assert!(!uri.contains('<') && !uri.contains('>'), "{block}");
-        }
+    for link in structured_links_without_attachments(&body) {
+        let uri = link.as_str().unwrap();
+        assert!(!uri.contains('<') && !uri.contains('>'), "{link}");
     }
     // Hostile search input is handled safely (rejected or empty, never crash).
     let evil = tool_call(
@@ -333,17 +318,13 @@ async fn r07_observer_history_subject_kind_typed() {
     assert_eq!(sc["status"], json!("Complete"), "{body}");
     assert_eq!(sc["subject"]["kind"], json!("observer"), "{body}");
     // No node links for an observer identity.
-    for block in body["result"]["content"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
-    {
-        if block["type"] == "resource_link" {
-            assert!(
-                !block["uri"].as_str().unwrap_or("").contains("/nodes/"),
-                "cross-type link: {block}"
-            );
-        }
+    let links = structured_links_without_attachments(&body);
+    assert!(links.contains(&json!(format!("beacon://observers/{OBS}/status"))));
+    for link in links {
+        assert!(
+            !link.as_str().unwrap().contains("/nodes/"),
+            "cross-type link: {link}"
+        );
     }
 }
 
@@ -351,24 +332,12 @@ async fn r07_observer_history_subject_kind_typed() {
 async fn static_resources_are_discovered_on_capabilities_not_repeated_per_task() {
     let (client, root) = setup().await;
     let caps = tool_call(&client, &root, "beacon_capabilities", json!({})).await;
-    let links = caps["result"]["structuredContent"]["data"]["links"]
-        .as_array()
-        .unwrap();
+    let links = structured_links_without_attachments(&caps);
     assert!(links.contains(&json!("beacon://server/capabilities")));
     assert!(links.contains(&json!("beacon://docs/v2/overview")));
     for _ in 0..2 {
         let task = tool_call(&client, &root, "beacon_node_status", json!({"id": NODE_OK})).await;
-        let blocks = task["result"]["content"].as_array().unwrap();
-        assert!(blocks.iter().all(|block| {
-            block["type"] != "resource_link"
-                || !matches!(
-                    block["uri"].as_str(),
-                    Some("beacon://server/capabilities" | "beacon://docs/v2/overview")
-                )
-        }));
-        let links = task["result"]["structuredContent"]["data"]["links"]
-            .as_array()
-            .unwrap();
+        let links = structured_links_without_attachments(&task);
         assert!(links.iter().all(|link| !matches!(
             link.as_str(),
             Some("beacon://server/capabilities" | "beacon://docs/v2/overview")

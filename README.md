@@ -103,6 +103,15 @@ body is logged. Legacy clients without MCP method headers are labelled
 `unspecified`, and a 200 HTTP status can still contain an MCP tool error.
 Set `LOG_LEVEL=debug` or `trace` for verbose troubleshooting.
 
+## Tool results and resources
+
+Tool calls return structured JSON and a text summary, without automatic MCP
+resource attachments. This avoids separate file-materialization approval
+prompts in clients such as ChatGPT. Canonical resource URIs remain in
+`structuredContent.data.links`; clients can discover resources and fetch them
+explicitly via `resources/list`, `resources/templates/list` and
+`resources/read`. No configuration change or client-specific mode is required.
+
 ## Live resource subscriptions (on by default)
 
 The gateway enables MCP `subscriptions/listen` (revision `2026-07-28`) by
