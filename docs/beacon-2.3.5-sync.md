@@ -6,8 +6,10 @@ Target: [v2.3.5](https://github.com/MeshCore-Beacon/beacon-server/releases/tag/v
 - node.reach: UUID id, hours 1–72, optional maxHops 1–63. Only uniquely attributable first-hop flood packets; straight-line observer distances, not present reachability.
 - route.carriers: fromIata/toIata arrays of 1–10 IATA codes per side, hours 1–72, limit 1–30 (default 15); ranks relays on observed flood adverts. No failover inference.
 - route.crossings: sideA/sideB arrays of 1–20 IATA codes, hours 1–72; sampled traffic and partially resolved paths, not all radio paths. Both area operations require disjoint sides, normalize uppercase and serialize comma-separated codes. No continuation for these unpaged objects.
-- Upstream polling additions: pollKey, pollKeyVerified, signalMissing, strippingBrokers, access, keyMode, latestReadingRequested; observer brokers add stripsSignal, MeshMapper repeater adds range. Preserve sparse fields, distinguish verified key from trust and requested readings from assignment. Follow-up review of typed workflow projections and fixtures is required before release.
+- Upstream polling additions: pollKey, pollKeyVerified, signalMissing, strippingBrokers, access, keyMode, latestReadingRequested; observer brokers add stripsSignal, MeshMapper repeater adds range. Preserve sparse fields, distinguish verified key from trust and requested readings from assignment. The polling workflow preserves upstream objects; regression tests cover true, false and unknown requested/verified states. Output schemas document the new fields. Review live behavior before release.
 
 ## Verification
 
-Draft only. CI must pass formatting, Clippy, workspace tests and container checks. No release, deploy, or real-model claim. Existing versioned documentation resources remain immutable; a new revision should be added before release.
+Draft only. CI must pass formatting, Clippy, workspace tests and container checks. No release, deploy, or real-model claim. Versioned documentation v3 is advertised; v1 and v2 remain immutable. The gateway release number remains unchanged until a separate release decision.
+
+Expensive expert analysis has a 25-second MCP deadline, at most two upstream attempts and one concurrent attempt; the configurable upstream stats timeout still applies. Wire tests exercise exact GET paths and normalized query parameters, pre-network validation and HTTP 422 preservation.

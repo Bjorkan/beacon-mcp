@@ -3410,8 +3410,66 @@
                   "null"
                 ],
                 "description": "Unix epoch milliseconds (UTC)"
+              },
+              "access": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "guest",
+                  "read_only",
+                  "read_write",
+                  null
+                ]
+              },
+              "keyMode": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "own",
+                  "password",
+                  null
+                ]
+              },
+              "latestReadingRequested": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "True requested, false own, null unknown; distinct from server assignment."
               }
             }
+          }
+        },
+        "pollKey": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pollKeyVerified": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "signalMissing": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "All reporting brokers stripped RSSI/SNR; missing signal is not zero."
+        },
+        "strippingBrokers": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
           }
         }
       }
@@ -3470,6 +3528,41 @@
                 },
                 "rank": {
                   "type": "integer"
+                },
+                "pollKey": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pollKeyVerified": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "access": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "guest",
+                    "read_only",
+                    "read_write",
+                    null
+                  ]
+                },
+                "keyMode": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "own",
+                    "password",
+                    null
+                  ]
                 }
               }
             },

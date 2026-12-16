@@ -726,11 +726,11 @@ impl ServerHandler for BeaconServer {
         let (kind, id) = resources::parse_uri(&request.uri)
             .ok_or_else(|| McpError::invalid_params("Invalid Beacon resource URI", None))?;
         // Static versioned docs served locally and deterministically.
-        if matches!(kind, "docs" | "docs/v2") {
-            let content = if kind == "docs" {
-                crate::docs::legacy_doc_content(&id)
-            } else {
-                crate::docs::doc_content(&id)
+        if matches!(kind, "docs" | "docs/v2" | "docs/v3") {
+            let content = match kind {
+                "docs" => crate::docs::legacy_doc_content(&id),
+                "docs/v2" => crate::docs::v2_doc_content(&id),
+                _ => crate::docs::doc_content(&id),
             }
             .ok_or_else(|| McpError::invalid_params("Unknown Beacon resource", None))?;
             return Ok(ReadResourceResult::new(vec![
@@ -906,12 +906,21 @@ impl ServerHandler for BeaconServer {
         // full: all companions + search/verify (name paths) +1 retry ≤ 20.
         // `tier_summary_ispoller_within_budget` pins summary; eval corpus
         // pins per-scenario `maxUpstreamCalls` for standard/full.
+        let analysis_read = request.name.as_ref() == "beacon_explore"
+            && request.arguments.as_ref().is_some_and(|args| {
+                args.get("mode").and_then(Value::as_str) == Some("execute")
+                    && matches!(
+                        args.get("operation").and_then(Value::as_str),
+                        Some("node.reach" | "route.carriers" | "route.crossings")
+                    )
+            });
         let (max_attempts, deadline, max_concurrent) = match request
             .arguments
             .as_ref()
             .and_then(|a| a.get("detail"))
             .and_then(Value::as_str)
         {
+            _ if analysis_read => (2usize, std::time::Duration::from_secs(25), 1usize),
             Some("full") => (20usize, std::time::Duration::from_secs(30), 4usize),
             Some("standard") => (12usize, std::time::Duration::from_secs(20), 4usize),
             _ => (6usize, std::time::Duration::from_secs(12), 3usize),

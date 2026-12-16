@@ -1123,6 +1123,20 @@
                       }
                     }
                   }
+                },
+                "meshmapper": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "range": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  }
                 }
               }
             },
@@ -1227,7 +1241,44 @@
                   "type": [
                     "object",
                     "null"
-                  ]
+                  ],
+                  "properties": {
+                    "pollKey": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pollKeyVerified": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "access": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "guest",
+                        "read_only",
+                        "read_write",
+                        null
+                      ]
+                    },
+                    "keyMode": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "own",
+                        "password",
+                        null
+                      ]
+                    }
+                  }
                 },
                 "standbys": {
                   "type": [
@@ -1285,7 +1336,42 @@
                   "type": [
                     "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "access": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "guest",
+                          "read_only",
+                          "read_write",
+                          null
+                        ]
+                      },
+                      "keyMode": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "own",
+                          "password",
+                          null
+                        ]
+                      },
+                      "latestReadingRequested": {
+                        "type": [
+                          "boolean",
+                          "null"
+                        ],
+                        "description": "True requested, false own, null unknown; distinct from server assignment."
+                      }
+                    }
+                  }
                 },
                 "readings24h": {
                   "type": [
@@ -1298,6 +1384,34 @@
                     "integer",
                     "null"
                   ]
+                },
+                "pollKey": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pollKeyVerified": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "signalMissing": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "All reporting brokers stripped RSSI/SNR; missing signal is not zero."
+                },
+                "strippingBrokers": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
                 }
               }
             },
@@ -1701,6 +1815,29 @@
                     "integer",
                     "null"
                   ]
+                },
+                "brokers": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "stripsSignal": {
+                        "type": [
+                          "boolean",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
                 }
               }
             },
@@ -2342,7 +2479,7 @@
   },
   "beacon_polling": {
     "name": "beacon_polling",
-    "description": "Polling assignments and live claims/targets/slots by node UUID or exact name (optional IATA for name resolution). With neither selector, list observer directory. Entity-specific reads reject directory filters and limit. Assigned poller differs from live claim; polled means a stored reading exists; latestReadingAt is the newest trusted reading. Beacon 2.3.4 separates server assignments from foreign observers and claimless local polling; null poller/claim does not mean no readings. Foreign status is not a trust verdict.",
+    "description": "Polling assignments and live claims/targets/slots by node UUID or exact name (optional IATA for name resolution). With neither selector, list observer directory. Entity-specific reads reject directory filters and limit. Assigned poller differs from live claim; polled means a stored reading exists; latestReadingAt is the newest trusted reading. Beacon 2.3.4 separates server assignments from foreign observers and claimless local polling; null poller/claim does not mean no readings. Foreign status is not a trust verdict. Beacon 2.3.5 adds verified public poll keys, login access/key mode, latestReadingRequested (true/false/null), and broker signal-stripping metadata.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -2531,7 +2668,44 @@
                   "type": [
                     "object",
                     "null"
-                  ]
+                  ],
+                  "properties": {
+                    "pollKey": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pollKeyVerified": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "access": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "guest",
+                        "read_only",
+                        "read_write",
+                        null
+                      ]
+                    },
+                    "keyMode": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "own",
+                        "password",
+                        null
+                      ]
+                    }
+                  }
                 },
                 "standbys": {
                   "type": [
@@ -2589,7 +2763,42 @@
                   "type": [
                     "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "access": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "guest",
+                          "read_only",
+                          "read_write",
+                          null
+                        ]
+                      },
+                      "keyMode": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "own",
+                          "password",
+                          null
+                        ]
+                      },
+                      "latestReadingRequested": {
+                        "type": [
+                          "boolean",
+                          "null"
+                        ],
+                        "description": "True requested, false own, null unknown; distinct from server assignment."
+                      }
+                    }
+                  }
                 },
                 "readings24h": {
                   "type": [
@@ -2602,6 +2811,34 @@
                     "integer",
                     "null"
                   ]
+                },
+                "pollKey": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pollKeyVerified": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "signalMissing": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "All reporting brokers stripped RSSI/SNR; missing signal is not zero."
+                },
+                "strippingBrokers": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
                 }
               }
             }

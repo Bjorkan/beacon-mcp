@@ -259,7 +259,7 @@ impl UnifiedTools {
         // clients can discover and read resources explicitly.
         if name == "beacon_capabilities" {
             candidates.push("beacon://server/capabilities".to_owned());
-            candidates.push("beacon://docs/v2/overview".to_owned());
+            candidates.push("beacon://docs/v3/overview".to_owned());
         }
         candidates
             .into_iter()

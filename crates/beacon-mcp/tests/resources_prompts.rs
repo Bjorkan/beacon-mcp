@@ -138,7 +138,7 @@ async fn static_and_template_discovery() {
             item["uri"]
                 .as_str()
                 .unwrap()
-                .starts_with("beacon://docs/v2/")
+                .starts_with("beacon://docs/v3/")
         })
         .count();
     let views = resources
@@ -179,6 +179,7 @@ async fn new_and_old_resources_read_fresh() {
         "beacon://nodes/123e4567-e89b-42d3-a456-426614174000".to_owned(),
         "beacon://docs/v1/overview".to_owned(),
         "beacon://docs/v2/overview".to_owned(),
+        "beacon://docs/v3/overview".to_owned(),
     ] {
         let before = calls.load(Ordering::SeqCst);
         let body: Value = rpc(

@@ -41,6 +41,7 @@ pub fn parse_uri(uri: &str) -> Option<(&'static str, String)> {
         ("server", "capabilities", None) => Some(("server/capabilities", "server".to_owned())),
         ("docs", "v1", Some(name)) => Some(("docs", validate_doc_name(name)?.to_owned())),
         ("docs", "v2", Some(name)) => Some(("docs/v2", validate_doc_name(name)?.to_owned())),
+        ("docs", "v3", Some(name)) => Some(("docs/v3", validate_doc_name(name)?.to_owned())),
         _ => None,
     })
 }
@@ -166,6 +167,7 @@ mod tests {
             ("beacon://docs/v1/overview", "docs", "overview"),
             ("beacon://docs/v1/tools", "docs", "tools"),
             ("beacon://docs/v2/overview", "docs/v2", "overview"),
+            ("beacon://docs/v3/overview", "docs/v3", "overview"),
         ] {
             assert_eq!(parse_uri(uri), Some((kind, id.to_owned())), "{uri}");
         }
