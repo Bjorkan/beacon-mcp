@@ -428,7 +428,10 @@ async fn public_wire_parity_57_with_filters_and_negatives() {
                             .to_owned(),
                     );
                 }
-                if path == "/api/v1/routes/crossings" || path == "/api/v1/routes/carriers" || path.ends_with("/reach") {
+                if path == "/api/v1/routes/crossings"
+                    || path == "/api/v1/routes/carriers"
+                    || path.ends_with("/reach")
+                {
                     return ok(json!({"hours": 6, "path": path}).to_string());
                 }
                 if path.contains("telemetry/latest") {
@@ -528,7 +531,9 @@ async fn public_wire_parity_57_with_filters_and_negatives() {
             "node.activity" => json!({"id": OK, "range": "72h"}),
             "node.neighbors" => json!({"id": OK, "limit": 7}),
             "node.reach" => json!({"id": OK, "hours": 6, "maxHops": 7}),
-            "route.carriers" => json!({"fromIata": ["ARN"], "toIata": ["GOT"], "limit": 7, "hours": 6}),
+            "route.carriers" => {
+                json!({"fromIata": ["ARN"], "toIata": ["GOT"], "limit": 7, "hours": 6})
+            }
             "route.crossings" => json!({"sideA": ["ARN"], "sideB": ["GOT"], "hours": 6}),
             "node.observations" => json!({"id": OK, "limit": 7}),
             "node.poller" => json!({"id": OK}),
