@@ -198,9 +198,9 @@ fn polling_facts(data: &Value) -> Vec<String> {
         }
         if let Some(targets) = poller.get("targets").and_then(Value::as_array)
             && targets
-            .iter()
-            .any(|target| target.get("latestReadingRequested").is_some())
-            {
+                .iter()
+                .any(|target| target.get("latestReadingRequested").is_some())
+        {
             let requested = targets
                 .iter()
                 .filter(|target| {
