@@ -93,11 +93,21 @@ pub fn v2_doc_content(name: &str) -> Option<&'static str> {
 /// v3 adds the released v2.3.5 API; v1 and v2 remain immutable.
 pub fn doc_content(name: &str) -> Option<&'static str> {
     Some(match name {
-        "overview" => "Beacon MCP: 14 task tools, 57 public GET operations for Beacon 2.3.5. No writes, auth, persistence or Apps. Discover live features with beacon_capabilities.",
-        "operations" => "57 public GET reads plus internal ws-ticket. New expert operations node.reach, route.carriers, route.crossings use bounded historical windows and unpaged results. Authenticated advanced statistics are excluded. List and describe through beacon_explore.",
-        "routing" => "Route search returns segments, not full routes. Use beacon_explore node.reach for uniquely attributable first-hop flood packets, route.carriers for ranked observed relay paths, route.crossings for sampled cross-area traffic. Partial hash resolution and straight-line map links are not proof of radio reachability.",
-        "polling" => "Assignment, claims and reading trust differ. Beacon 2.3.5 pollKeyVerified reports proof of holding the public polling key, not reading freshness or trust. Access and keyMode describe the last answered login; latestReadingRequested is true, false or null (unknown). signalMissing and strippingBrokers explain absent RSSI/SNR; never substitute zero. Foreign is provenance, not trust.",
-        "examples" => "Node status: beacon_node_status by exact name or UUID. Sensor humidity: beacon_history source=nodeTelemetry, metric=sensor.humidityPct, sensorChannel=2, range=24h. Historical reach: beacon_explore mode=execute, operation=node.reach, args with id and hours. Describe route.carriers and route.crossings for exact area-list schemas.",
+        "overview" => {
+            "Beacon MCP: 14 task tools, 57 public GET operations for Beacon 2.3.5. No writes, auth, persistence or Apps. Discover live features with beacon_capabilities."
+        }
+        "operations" => {
+            "57 public GET reads plus internal ws-ticket. New expert operations node.reach, route.carriers, route.crossings use bounded historical windows and unpaged results. Authenticated advanced statistics are excluded. List and describe through beacon_explore."
+        }
+        "routing" => {
+            "Route search returns segments, not full routes. Use beacon_explore node.reach for uniquely attributable first-hop flood packets, route.carriers for ranked observed relay paths, route.crossings for sampled cross-area traffic. Partial hash resolution and straight-line map links are not proof of radio reachability."
+        }
+        "polling" => {
+            "Assignment, claims and reading trust differ. Beacon 2.3.5 pollKeyVerified reports proof of holding the public polling key, not reading freshness or trust. Access and keyMode describe the last answered login; latestReadingRequested is true, false or null (unknown). signalMissing and strippingBrokers explain absent RSSI/SNR; never substitute zero. Foreign is provenance, not trust."
+        }
+        "examples" => {
+            "Node status: beacon_node_status by exact name or UUID. Sensor humidity: beacon_history source=nodeTelemetry, metric=sensor.humidityPct, sensorChannel=2, range=24h. Historical reach: beacon_explore mode=execute, operation=node.reach, args with id and hours. Describe route.carriers and route.crossings for exact area-list schemas."
+        }
         _ => return v2_doc_content(name),
     })
 }

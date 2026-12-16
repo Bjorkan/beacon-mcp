@@ -443,11 +443,23 @@ async fn v235_analysis_rejects_bad_filters_before_network_and_preserves_422() {
         ("node.reach", json!({"id": UUID, "hours": 0})),
         ("node.reach", json!({"id": UUID, "maxHops": 64})),
         ("node.reach", json!({"id": "../admin"})),
-        ("route.carriers", json!({"fromIata": ["arn"], "toIata": ["ARN"]})),
-        ("route.carriers", json!({"fromIata": ["ARN"], "toIata": ["GOT"], "limit": 31})),
+        (
+            "route.carriers",
+            json!({"fromIata": ["arn"], "toIata": ["ARN"]}),
+        ),
+        (
+            "route.carriers",
+            json!({"fromIata": ["ARN"], "toIata": ["GOT"], "limit": 31}),
+        ),
         ("route.crossings", json!({"sideA": [], "sideB": ["GOT"]})),
-        ("route.crossings", json!({"sideA": ["ARN"], "sideB": ["GOT"], "hours": 73})),
-        ("route.crossings", json!({"sideA": ["ARN"], "sideB": ["GOT"], "continuation": "invalid"})),
+        (
+            "route.crossings",
+            json!({"sideA": ["ARN"], "sideB": ["GOT"], "hours": 73}),
+        ),
+        (
+            "route.crossings",
+            json!({"sideA": ["ARN"], "sideB": ["GOT"], "continuation": "invalid"}),
+        ),
         ("advanced.changes", json!({})),
     ] {
         let before = h.hits.load(Ordering::SeqCst);

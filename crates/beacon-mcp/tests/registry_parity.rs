@@ -33,7 +33,14 @@ fn registry_has_57_keys_and_matches_allowlist() {
 #[test]
 fn no_prohibited_routes_are_reachable() {
     let source = fs::read_to_string(repo_root().join("crates/beacon-api/src/client.rs")).unwrap();
-    for banned in ["/admin/", "/auth/", "/me/", "/advanced/", "Atlas", "telemetry-requests"] {
+    for banned in [
+        "/admin/",
+        "/auth/",
+        "/me/",
+        "/advanced/",
+        "Atlas",
+        "telemetry-requests",
+    ] {
         // Only allowed mentions are in comments/docs, not endpoint strings.
         if let Some(path) = banned.strip_prefix('/') {
             assert!(

@@ -409,7 +409,8 @@ async fn v235_polling_evidence_preserves_requested_and_key_verification() {
         } else {
             err(StatusCode::NOT_FOUND)
         }
-    }).await;
+    })
+    .await;
     let body = tool_call(&h.client, &h.root, "beacon_polling", json!({"id":NODE})).await;
     assert_eq!(body["result"]["isError"], false, "{body}");
     let data = &body["result"]["structuredContent"]["data"];
@@ -417,7 +418,10 @@ async fn v235_polling_evidence_preserves_requested_and_key_verification() {
     assert_eq!(data["node.polling"]["poller"]["access"], "read_only");
     assert_eq!(data["node.poller"]["signalMissing"], true);
     assert_eq!(data["node.poller"]["strippingBrokers"], json!(["broker-a"]));
-    assert_eq!(data["node.poller"]["targets"][0]["latestReadingRequested"], false);
+    assert_eq!(
+        data["node.poller"]["targets"][0]["latestReadingRequested"],
+        false
+    );
     assert!(data["node.poller"]["targets"][1]["latestReadingRequested"].is_null());
     assert_eq!(h.hits.load(Ordering::SeqCst), 3);
 }
