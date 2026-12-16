@@ -5,7 +5,12 @@
 >
 > Beacon now includes its own official, native MCP server. This independent
 > community gateway has been superseded and is no longer developed or
-> maintained. No further releases, bug fixes, or security patches are planned.
+> maintained.
+>
+> This final gateway version will continue to work with Beacon Server 2.3.5.
+> No further releases, bug fixes, security patches, or compatibility updates
+> for newer Beacon versions are planned. Compatibility beyond 2.3.5 is not
+> guaranteed.
 >
 > All new and existing users should use the official implementation instead.
 > See the [official Beacon MCP documentation](https://github.com/MeshCore-Beacon/beacon-docs/blob/dev/docs/mcp.md).
