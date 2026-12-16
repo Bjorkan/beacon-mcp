@@ -914,14 +914,28 @@ impl ServerHandler for BeaconServer {
                         Some("node.reach" | "route.carriers" | "route.crossings")
                     )
             });
-        let task_analysis = request.arguments.as_ref().is_some_and(|args| match request.name.as_ref() {
-            "beacon_routes" => matches!(args.get("mode").and_then(Value::as_str), Some("carriers" | "crossings")),
-            "beacon_analyze_network" => args.get("mode").and_then(Value::as_str) == Some("interArea"),
-            "beacon_compare" => args.get("metric").and_then(Value::as_str) == Some("reach"),
-            _ => false,
-        });
+        let task_analysis =
+            request
+                .arguments
+                .as_ref()
+                .is_some_and(|args| match request.name.as_ref() {
+                    "beacon_routes" => matches!(
+                        args.get("mode").and_then(Value::as_str),
+                        Some("carriers" | "crossings")
+                    ),
+                    "beacon_analyze_network" => {
+                        args.get("mode").and_then(Value::as_str) == Some("interArea")
+                    }
+                    "beacon_compare" => args.get("metric").and_then(Value::as_str) == Some("reach"),
+                    _ => false,
+                });
         let reach_companion = request.name.as_ref() == "beacon_node_status"
-            && request.arguments.as_ref().and_then(|args| args.get("includeReach")).and_then(Value::as_bool) == Some(true);
+            && request
+                .arguments
+                .as_ref()
+                .and_then(|args| args.get("includeReach"))
+                .and_then(Value::as_bool)
+                == Some(true);
         let (max_attempts, deadline, max_concurrent) = match request
             .arguments
             .as_ref()
@@ -930,8 +944,12 @@ impl ServerHandler for BeaconServer {
         {
             _ if analysis_read => (2usize, std::time::Duration::from_secs(25), 1usize),
             _ if task_analysis => (8usize, std::time::Duration::from_secs(30), 3usize),
-            Some("full") if reach_companion => (20usize, std::time::Duration::from_secs(30), 4usize),
-            Some("standard") if reach_companion => (14usize, std::time::Duration::from_secs(30), 4usize),
+            Some("full") if reach_companion => {
+                (20usize, std::time::Duration::from_secs(30), 4usize)
+            }
+            Some("standard") if reach_companion => {
+                (14usize, std::time::Duration::from_secs(30), 4usize)
+            }
             _ if reach_companion => (8usize, std::time::Duration::from_secs(30), 4usize),
             Some("full") => (20usize, std::time::Duration::from_secs(30), 4usize),
             Some("standard") => (12usize, std::time::Duration::from_secs(20), 4usize),

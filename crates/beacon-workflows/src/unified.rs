@@ -121,20 +121,26 @@ struct AnalysisRead {
 
 fn reject_other_fields(args: &Map<String, Value>, allowed: &[&str]) -> Result<(), GatewayError> {
     if let Some(key) = args.keys().find(|key| !allowed.contains(&key.as_str())) {
-        return Err(invalid(format!("unsupported filter for analysis mode: {key}")));
+        return Err(invalid(format!(
+            "unsupported filter for analysis mode: {key}"
+        )));
     }
     Ok(())
 }
 
 fn reject_fields(args: &Map<String, Value>, fields: &[&str]) -> Result<(), GatewayError> {
     if let Some(key) = fields.iter().find(|key| args.contains_key(**key)) {
-        return Err(invalid(format!("{key} requires the corresponding analysis mode")));
+        return Err(invalid(format!(
+            "{key} requires the corresponding analysis mode"
+        )));
     }
     Ok(())
 }
 
 fn reach_filters(args: &Map<String, Value>) -> Result<Map<String, Value>, GatewayError> {
-    let hours = args.get("reachHours").map_or(Ok(24), |v| analysis_number(v, 72))?;
+    let hours = args
+        .get("reachHours")
+        .map_or(Ok(24), |v| analysis_number(v, 72))?;
     let mut filters = Map::from_iter([("hours".to_owned(), json!(hours))]);
     if let Some(value) = args.get("maxHops") {
         filters.insert("maxHops".to_owned(), json!(analysis_number(value, 63)?));
@@ -145,14 +151,33 @@ fn reach_filters(args: &Map<String, Value>) -> Result<Map<String, Value>, Gatewa
 fn reach_read(label: &'static str, id: &str, filters: &Map<String, Value>) -> AnalysisRead {
     let mut args = filters.clone();
     args.insert("id".to_owned(), json!(id));
-    AnalysisRead { label, operation: "node.reach", args }
+    AnalysisRead {
+        label,
+        operation: "node.reach",
+        args,
+    }
 }
 
 fn area_reads(mode: &str, args: &Map<String, Value>) -> Result<Vec<AnalysisRead>, GatewayError> {
     let (a, b, max, allowed): (&str, &str, usize, &[&str]) = match mode {
-        "carriers" => ("fromIata", "toIata", 10, &["mode", "detail", "fromIata", "toIata", "hours", "limit"]),
-        "crossings" => ("sideA", "sideB", 20, &["mode", "detail", "sideA", "sideB", "hours"]),
-        "interArea" => ("sideA", "sideB", 10, &["mode", "detail", "sideA", "sideB", "hours", "limit"]),
+        "carriers" => (
+            "fromIata",
+            "toIata",
+            10,
+            &["mode", "detail", "fromIata", "toIata", "hours", "limit"],
+        ),
+        "crossings" => (
+            "sideA",
+            "sideB",
+            20,
+            &["mode", "detail", "sideA", "sideB", "hours"],
+        ),
+        "interArea" => (
+            "sideA",
+            "sideB",
+            10,
+            &["mode", "detail", "sideA", "sideB", "hours", "limit"],
+        ),
         _ => return Err(invalid("unknown area analysis mode")),
     };
     reject_other_fields(args, allowed)?;
@@ -161,8 +186,12 @@ fn area_reads(mode: &str, args: &Map<String, Value>) -> Result<Vec<AnalysisRead>
         args.get(b).ok_or_else(|| invalid(format!("missing {b}")))?,
         max,
     )?;
-    let hours = args.get("hours").map_or(Ok(24), |v| analysis_number(v, 72))?;
-    let limit = args.get("limit").map_or(Ok(15), |v| analysis_number(v, 30))?;
+    let hours = args
+        .get("hours")
+        .map_or(Ok(24), |v| analysis_number(v, 72))?;
+    let limit = args
+        .get("limit")
+        .map_or(Ok(15), |v| analysis_number(v, 30))?;
     let carriers = |label, from: &[String], to: &[String]| AnalysisRead {
         label,
         operation: "route.carriers",
@@ -185,7 +214,11 @@ fn area_reads(mode: &str, args: &Map<String, Value>) -> Result<Vec<AnalysisRead>
     Ok(match mode {
         "carriers" => vec![carriers("route.carriers", &left, &right)],
         "crossings" => vec![crossings()],
-        _ => vec![crossings(), carriers("carriersAToB", &left, &right), carriers("carriersBToA", &right, &left)],
+        _ => vec![
+            crossings(),
+            carriers("carriersAToB", &left, &right),
+            carriers("carriersBToA", &right, &left),
+        ],
     })
 }
 
@@ -345,15 +378,22 @@ impl UnifiedTools {
         context: &RequestContext,
         read: AnalysisRead,
     ) -> Result<Value, (SectionStatus, String)> {
-        let tool = crate::explore::tool_for_key(read.operation)
-            .ok_or_else(|| (SectionStatus::Unavailable, "missing analysis adapter".to_owned()))?;
+        let tool = crate::explore::tool_for_key(read.operation).ok_or_else(|| {
+            (
+                SectionStatus::Unavailable,
+                "missing analysis adapter".to_owned(),
+            )
+        })?;
         let data = Self::call_mapped(context, self.extra.execute(tool, Some(read.args))).await?;
         let count = match read.operation {
             "node.reach" | "route.carriers" => "packets",
             _ => "crossingPackets",
         };
         if data.get(count).and_then(Value::as_u64).is_none() {
-            return Err((SectionStatus::Unavailable, "invalid upstream analysis shape".to_owned()));
+            return Err((
+                SectionStatus::Unavailable,
+                "invalid upstream analysis shape".to_owned(),
+            ));
         }
         Ok(data)
     }
@@ -369,13 +409,26 @@ impl UnifiedTools {
         let support = info.as_ref().ok().and_then(historical_analysis_support);
         if support == Some(false) {
             let mut env = envelope_json(
-                Completion::Unsupported, json!({}), json!(args), json!({}),
+                Completion::Unsupported,
+                json!({}),
+                json!(args),
+                json!({}),
                 "historical analysis requires Beacon v2.3.5 or later".to_owned(),
-                vec!["server.info".to_owned()], limitations, vec![], vec![],
+                vec!["server.info".to_owned()],
+                limitations,
+                vec![],
+                vec![],
             );
-            env["evidence"] = json!(reads.iter().map(|read| Self::evidence_entry(
-                read.operation, "upstream version is older than 2.3.5".to_owned(), "unsupported"
-            )).collect::<Vec<_>>());
+            env["evidence"] = json!(
+                reads
+                    .iter()
+                    .map(|read| Self::evidence_entry(
+                        read.operation,
+                        "upstream version is older than 2.3.5".to_owned(),
+                        "unsupported"
+                    ))
+                    .collect::<Vec<_>>()
+            );
             return Ok(env);
         }
         let total = reads.len();
@@ -386,7 +439,8 @@ impl UnifiedTools {
             let operation = read.operation;
             let outcome = self.analysis_read(&context, read).await;
             (label, operation, outcome)
-        })).await;
+        }))
+        .await;
         let mut data = Map::new();
         let mut sources = vec!["server.info".to_owned()];
         let mut warnings = Vec::new();
@@ -398,13 +452,25 @@ impl UnifiedTools {
             }
             match outcome {
                 Ok(value) => {
-                    let is_truncated = value.get("truncated").and_then(Value::as_bool) == Some(true);
+                    let is_truncated =
+                        value.get("truncated").and_then(Value::as_bool) == Some(true);
                     truncated |= is_truncated;
-                    evidence.push(Self::evidence_entry(operation, label.to_owned(), if is_truncated { "truncated" } else { "ok" }));
+                    evidence.push(Self::evidence_entry(
+                        operation,
+                        label.to_owned(),
+                        if is_truncated { "truncated" } else { "ok" },
+                    ));
                     data.insert(label.to_owned(), value);
                 }
                 Err((status, message)) => {
-                    evidence.push(Self::evidence_full(operation, label.to_owned(), Self::section_outcome(status), None, None, Some(message.clone())));
+                    evidence.push(Self::evidence_full(
+                        operation,
+                        label.to_owned(),
+                        Self::section_outcome(status),
+                        None,
+                        None,
+                        Some(message.clone()),
+                    ));
                     warnings.push(format!("{label}: {message}"));
                 }
             }
@@ -414,14 +480,27 @@ impl UnifiedTools {
             n if n == total => Completion::Complete,
             _ => Completion::Partial,
         };
-        let mut coverage = format!("{} of {total} historical analyses returned; independent trailing windows; observed traffic only", data.len());
+        let mut coverage = format!(
+            "{} of {total} historical analyses returned; independent trailing windows; observed traffic only",
+            data.len()
+        );
         if truncated {
             coverage.push_str("; upstream reports truncated coverage");
         }
         if support.is_none() {
             coverage.push_str("; upstream version unverified");
         }
-        let mut env = envelope_json(status, json!({}), json!(args), Value::Object(data), coverage, sources, limitations, warnings, vec![]);
+        let mut env = envelope_json(
+            status,
+            json!({}),
+            json!(args),
+            Value::Object(data),
+            coverage,
+            sources,
+            limitations,
+            warnings,
+            vec![],
+        );
         env["evidence"] = Value::Array(evidence);
         Ok(env)
     }
@@ -1573,8 +1652,8 @@ impl UnifiedTools {
         let id_c = id.clone();
         let activity_range_c = activity_range.clone();
         let telemetry_range_c = telemetry_range.clone();
-        let reach_unsupported = want_reach
-            && info.as_ref().ok().and_then(historical_analysis_support) == Some(false);
+        let reach_unsupported =
+            want_reach && info.as_ref().ok().and_then(historical_analysis_support) == Some(false);
         let (activity, neighbors, polling, poller, telemetry, reach) = tokio::join!(
             async {
                 if want_activity {
@@ -1651,13 +1730,18 @@ impl UnifiedTools {
                     )
                     .await,
                 )
-            }
-            ,async {
+            },
+            async {
                 if reach_unsupported {
                     return None;
                 }
                 if let Some(filters) = &reach_args {
-                    Some(Box::pin(self.analysis_read(&context, reach_read("node.reach", &id, filters))).await)
+                    Some(
+                        Box::pin(
+                            self.analysis_read(&context, reach_read("node.reach", &id, filters)),
+                        )
+                        .await,
+                    )
                 } else {
                     None
                 }
@@ -1750,7 +1834,11 @@ impl UnifiedTools {
             ));
         }
         if reach_unsupported {
-            evidence.push(Self::evidence_entry("node.reach", "upstream version is older than 2.3.5".to_owned(), "unsupported"));
+            evidence.push(Self::evidence_entry(
+                "node.reach",
+                "upstream version is older than 2.3.5".to_owned(),
+                "unsupported",
+            ));
             warnings.push("node.reach requires Beacon v2.3.5 or later".to_owned());
         }
         // C6: failed /info alone never flips Complete→Partial. Completion
@@ -3242,8 +3330,17 @@ impl UnifiedTools {
         let context = self.context_for(args);
         let mode = args.get("mode").and_then(Value::as_str);
         if let Some(mode @ ("carriers" | "crossings")) = mode {
-            let limitation = if mode == "carriers" { CARRIER_LIMITATION } else { CROSSING_LIMITATION };
-            return Box::pin(self.analysis_workflow(args, area_reads(mode, args)?, vec![limitation.to_owned()])).await;
+            let limitation = if mode == "carriers" {
+                CARRIER_LIMITATION
+            } else {
+                CROSSING_LIMITATION
+            };
+            return Box::pin(self.analysis_workflow(
+                args,
+                area_reads(mode, args)?,
+                vec![limitation.to_owned()],
+            ))
+            .await;
         }
         reject_fields(args, &["fromIata", "toIata", "sideA", "sideB", "hours"])?;
         // R15: routes has no opaque continuation in this catalog (use limit +
@@ -3499,9 +3596,27 @@ impl UnifiedTools {
     async fn compare(&self, args: &Map<String, Value>) -> Result<Value, GatewayError> {
         let context = self.context_for(args);
         if args.get("metric").and_then(Value::as_str) == Some("reach") {
-            reject_other_fields(args, &["metric", "nodeA", "nodeB", "reachHours", "maxHops", "detail"])?;
-            let a = args.get("nodeA").and_then(Value::as_str).filter(|id| NodeId::parse(id).is_some()).ok_or_else(|| invalid("nodeA must be a node UUID"))?;
-            let b = args.get("nodeB").and_then(Value::as_str).filter(|id| NodeId::parse(id).is_some()).ok_or_else(|| invalid("nodeB must be a node UUID"))?;
+            reject_other_fields(
+                args,
+                &[
+                    "metric",
+                    "nodeA",
+                    "nodeB",
+                    "reachHours",
+                    "maxHops",
+                    "detail",
+                ],
+            )?;
+            let a = args
+                .get("nodeA")
+                .and_then(Value::as_str)
+                .filter(|id| NodeId::parse(id).is_some())
+                .ok_or_else(|| invalid("nodeA must be a node UUID"))?;
+            let b = args
+                .get("nodeB")
+                .and_then(Value::as_str)
+                .filter(|id| NodeId::parse(id).is_some())
+                .ok_or_else(|| invalid("nodeB must be a node UUID"))?;
             let filters = reach_filters(args)?;
             return Box::pin(self.analysis_workflow(args, vec![reach_read("reachA", a, &filters), reach_read("reachB", b, &filters)], vec![
                 REACH_LIMITATION.to_owned(),
