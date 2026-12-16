@@ -1,7 +1,7 @@
 {
   "beacon_capabilities": {
     "name": "beacon_capabilities",
-    "description": "Server features, compatibility, and limits. Reports the fixed 14-tool catalog, protocol revisions, default/max limits, retention windows, and read-only allowlist. No upstream writes; stateless. Check live server.features.sensors; absent is unknown on older versions. Analysis support is inferred from serverVersion (2.3.5+; null if unknown), not an endpoint probe.",
+    "description": "Server features, compatibility, and limits. Reports the fixed 14-tool catalog, protocol revisions, default/max limits, retention windows, and read-only allowlist. No upstream writes; stateless. Check live server.features.sensors; absent is unknown on older versions. Historical analysis support inferred from version (2.3.5+); null if unknown.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -900,7 +900,7 @@
   },
   "beacon_node_status": {
     "name": "beacon_node_status",
-    "description": "Role-aware node health in one MCP call: identity, advert, originated activity, neighbor evidence, polling assignment vs live claim, trusted telemetry (missing is null), and poller targets where applicable. Battery and uptime without unrelated packet bodies. Sparse means missing; no live-reachability inference. Distinguish managed assignment, foreign claims, claimless local polling and independent trusted readings. Optional sensor channels and packet broker names are upstream evidence. Set compact=true to omit verbose node metadata and neighbor public keys without changing read budget, telemetry, or evidence. For historical repeater reach set includeReach=true; reachHours/maxHops only then. Not direct RF range.",
+    "description": "Role-aware node health in one MCP call: identity, advert, originated activity, neighbor evidence, polling assignment vs live claim, trusted telemetry (missing is null), and poller targets where applicable. Battery and uptime without unrelated packet bodies. Sparse means missing; no live-reachability inference. Distinguish managed assignment, foreign claims, claimless local polling and independent trusted readings. Optional sensor channels and packet broker names are upstream evidence. Set compact=true to omit verbose node metadata and neighbor public keys without changing read budget, telemetry, or evidence. Opt-in includeReach: historical first-hop flood evidence, reachHours/maxHops (2.3.5+).",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -1515,8 +1515,7 @@
               }
             },
             "node.reach": {
-              "type": "object",
-              "description": "Historical uniquely attributed first-hop flood packet hearings, hop counts and straight-line observer distances."
+              "type": "object"
             }
           }
         },
@@ -1703,7 +1702,7 @@
   },
   "beacon_observer_status": {
     "name": "beacon_observer_status",
-    "description": "Observer, gateway, and poller diagnostics: identity, activity, trusted telemetry, claim/targets, and directory context. Online status is as-reported, not a liveness proof. v2.3.5 broker stripsSignal flags: reported stripping/non-stripping/unknown counts, never infer RF quality from missing signal.",
+    "description": "Observer, gateway, and poller diagnostics: identity, activity, trusted telemetry, claim/targets, and directory context. Online status is as-reported, not a liveness proof. Broker signal-stripping counts distinguish missing RSSI/SNR from weak signal.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -3467,7 +3466,7 @@
   },
   "beacon_analyze_network": {
     "name": "beacon_analyze_network",
-    "description": "Trends, rankings, signal distributions and coverage. Uses since (and until for series, signal and path); relative range and custom interval unsupported. Limit only for ranked/array modes. Packet counts and observation counts differ. Mode interArea combines sampled crossings and separate directional carriers (Beacon 2.3.5+, disjoint sideA/sideB, hours, carrier limit 1–30 only). Different populations; do not sum counts.",
+    "description": "Trends, rankings, signal distributions and coverage. Uses since (and until for series, signal and path); relative range and custom interval unsupported. Limit only for ranked/array modes. Packet counts and observation counts differ. interArea: disjoint sideA/sideB, hours, carrier limit 1–30. Separate crossings and directional carriers (2.3.5+).",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -3703,16 +3702,13 @@
               ]
             },
             "route.crossings": {
-              "type": "object",
-              "description": "Sampled cross-area traffic."
+              "type": "object"
             },
             "carriersAToB": {
-              "type": "object",
-              "description": "Directional flood-advert relay ranking A to B."
+              "type": "object"
             },
             "carriersBToA": {
-              "type": "object",
-              "description": "Directional flood-advert relay ranking B to A."
+              "type": "object"
             }
           }
         },
@@ -3843,7 +3839,7 @@
   },
   "beacon_analyze_link": {
     "name": "beacon_analyze_link",
-    "description": "Directional route evidence between from/to hop hashes. out queries from→to, in reverses, either queries both. Hash collisions and incomplete route segments do not establish direct or current reachability. For uniquely attributed historical first-hop reach use beacon_node_status includeReach=true; reach is not a two-hop link test.",
+    "description": "Directional route evidence between from/to hop hashes. out queries from→to, in reverses, either queries both. Hash collisions and incomplete route segments do not establish direct or current reachability. For first-hop geographic reach use beacon_node_status includeReach=true.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -4130,7 +4126,7 @@
   },
   "beacon_routes": {
     "name": "beacon_routes",
-    "description": "Saved routes, traces, and retained evidence. Route keys are IATA-scoped; TRACE widths excluded; no present-reachability claims from retained data. Modes carriers (fromIata/toIata, limit 1–30) and crossings (sideA/sideB, no limit) require disjoint area lists, Beacon 2.3.5+ and optional hours. No other filters or continuation.",
+    "description": "Saved routes, traces, and retained evidence. Route keys are IATA-scoped; TRACE widths excluded; no present-reachability claims from retained data. Carriers: fromIata/toIata, limit 1–30. Crossings: sideA/sideB, no limit. Disjoint groups, optional hours (2.3.5+).",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -4361,12 +4357,10 @@
               ]
             },
             "route.carriers": {
-              "type": "object",
-              "description": "Directional flood-advert relay ranking; match exact/likely/ambiguous, truncation."
+              "type": "object"
             },
             "route.crossings": {
-              "type": "object",
-              "description": "Sampled both-side flood packets; uncertain direction, partial hop matching, distinct share denominators."
+              "type": "object"
             }
           }
         },
@@ -4497,7 +4491,7 @@
   },
   "beacon_compare": {
     "name": "beacon_compare",
-    "description": "Side-by-side comparison of nodes, observers, or IATA regions over comparable windows. Independent snapshots, not synchronized; coverage separated from performance. For metric=reach compare two node UUIDs using equal reachHours/maxHops; no other time or identity selectors. Compare actual windows and hashSizesUsed; no automatic ranking.",
+    "description": "Side-by-side comparison of nodes, observers, or IATA regions over comparable windows. Independent snapshots, not synchronized; coverage separated from performance. metric=reach: two node UUIDs, reachHours/maxHops only. Compare observed coverage, not RF range.",
     "annotations": {
       "readOnlyHint": true,
       "idempotentHint": true,
@@ -4684,12 +4678,10 @@
               ]
             },
             "reachA": {
-              "type": "object",
-              "description": "Historical reach of nodeA."
+              "type": "object"
             },
             "reachB": {
-              "type": "object",
-              "description": "Historical reach of nodeB."
+              "type": "object"
             }
           }
         },

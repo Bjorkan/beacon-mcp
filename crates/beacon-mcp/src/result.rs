@@ -196,34 +196,33 @@ fn polling_facts(data: &Value) -> Vec<String> {
                 "public polling key verified: {verified} (not reading trust)"
             ));
         }
-        if let Some(targets) = poller.get("targets").and_then(Value::as_array) {
-            if targets
-                .iter()
-                .any(|target| target.get("latestReadingRequested").is_some())
+        if let Some(targets) = poller.get("targets").and_then(Value::as_array)
+            && targets
+            .iter()
+            .any(|target| target.get("latestReadingRequested").is_some())
             {
-                let requested = targets
-                    .iter()
-                    .filter(|target| {
-                        target
-                            .get("latestReadingRequested")
-                            .and_then(Value::as_bool)
-                            == Some(true)
-                    })
-                    .count();
-                let own = targets
-                    .iter()
-                    .filter(|target| {
-                        target
-                            .get("latestReadingRequested")
-                            .and_then(Value::as_bool)
-                            == Some(false)
-                    })
-                    .count();
-                facts.push(format!(
-                    "target latest readings: {requested} requested, {own} own, {} unknown",
-                    targets.len() - requested - own
-                ));
-            }
+            let requested = targets
+                .iter()
+                .filter(|target| {
+                    target
+                        .get("latestReadingRequested")
+                        .and_then(Value::as_bool)
+                        == Some(true)
+                })
+                .count();
+            let own = targets
+                .iter()
+                .filter(|target| {
+                    target
+                        .get("latestReadingRequested")
+                        .and_then(Value::as_bool)
+                        == Some(false)
+                })
+                .count();
+            facts.push(format!(
+                "target latest readings: {requested} requested, {own} own, {} unknown",
+                targets.len() - requested - own
+            ));
         }
         if let Some(count) = poller.get("foreignReadings24h").and_then(Value::as_u64) {
             facts.push(format!("foreign readings in 24h: {count}"));
