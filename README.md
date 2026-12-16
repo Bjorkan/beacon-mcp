@@ -34,6 +34,19 @@ gateway is no longer needed.
 See the [official documentation](https://github.com/MeshCore-Beacon/beacon-docs/blob/dev/docs/mcp.md)
 for configuration, access controls, and troubleshooting.
 
+### Automatic migration notice
+
+The gateway checks the configured Beacon origin's `/mcp` endpoint at startup
+and every five minutes with an unauthenticated, read-only MCP `tools/list`
+request. If the native Beacon tool catalog is verified, both modern discovery
+and legacy initialization recommend the exact endpoint to MCP clients.
+The probe has a two-second timeout, does not follow redirects, and never
+blocks normal gateway requests. A failed check (including a private endpoint
+requiring authentication) leaves only the general deprecation notice.
+An endpoint reachable by the gateway may not be reachable by every client;
+ask your Beacon administrator for the public address or private credentials.
+Clients may cache discovery for five minutes.
+
 ## Legacy gateway (historical documentation)
 
 Explore the public MeshCore network from your AI assistant.
