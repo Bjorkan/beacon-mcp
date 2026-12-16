@@ -135,7 +135,9 @@ fn structured(body: &Value) -> &Value {
 
 fn query_pairs(wire: &str) -> std::collections::BTreeMap<String, String> {
     let (_, query) = wire.split_once('?').unwrap();
-    url::form_urlencoded::parse(query.as_bytes()).into_owned().collect()
+    url::form_urlencoded::parse(query.as_bytes())
+        .into_owned()
+        .collect()
 }
 
 #[tokio::test]
@@ -150,21 +152,36 @@ async fn node_reach_is_opt_in_and_uses_verified_identity_and_exact_filters() {
         } else {
             err(StatusCode::NOT_FOUND)
         }
-    }).await;
+    })
+    .await;
     let ordinary = tool_call(&h.client, &h.root, "beacon_node_status", json!({"id":NODE})).await;
     assert_eq!(structured(&ordinary)["status"], "Complete");
     assert_eq!(h.hits.load(Ordering::SeqCst), 2);
     assert!(structured(&ordinary)["data"].get("node.reach").is_none());
-    let body = tool_call(&h.client, &h.root, "beacon_node_status",
-        json!({"id":NODE,"includeReach":true,"reachHours":6,"maxHops":3})).await;
+    let body = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_node_status",
+        json!({"id":NODE,"includeReach":true,"reachHours":6,"maxHops":3}),
+    )
+    .await;
     let data = structured(&body);
     assert_eq!(data["status"], "Complete");
     assert_eq!(data["data"]["node.reach"]["packets"], 4);
-    assert_eq!(data["data"]["node.reach"]["hashSizesUsed"], json!([2,3]));
+    assert_eq!(data["data"]["node.reach"]["hashSizesUsed"], json!([2, 3]));
     assert_eq!(h.hits.load(Ordering::SeqCst), 5);
     let queries = h.queries.lock().unwrap();
-    let wire = queries.iter().find(|q| q.starts_with(&format!("GET /api/v1/nodes/{NODE}/reach?"))).unwrap();
-    assert_eq!(query_pairs(wire), std::collections::BTreeMap::from([("hours".to_owned(),"6".to_owned()),("maxHops".to_owned(),"3".to_owned())]));
+    let wire = queries
+        .iter()
+        .find(|q| q.starts_with(&format!("GET /api/v1/nodes/{NODE}/reach?")))
+        .unwrap();
+    assert_eq!(
+        query_pairs(wire),
+        std::collections::BTreeMap::from([
+            ("hours".to_owned(), "6".to_owned()),
+            ("maxHops".to_owned(), "3".to_owned())
+        ])
+    );
 }
 
 #[tokio::test]
@@ -177,19 +194,36 @@ async fn known_old_server_skips_analysis_and_preserves_ordinary_status() {
         } else {
             err(StatusCode::NOT_FOUND)
         }
-    }).await;
-    let body = tool_call(&h.client, &h.root, "beacon_node_status",
-        json!({"id":NODE,"includeReach":true})).await;
+    })
+    .await;
+    let body = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_node_status",
+        json!({"id":NODE,"includeReach":true}),
+    )
+    .await;
     let data = structured(&body);
     assert_eq!(data["status"], "Partial");
     assert_eq!(data["data"]["node"]["id"], NODE);
     assert!(data["data"].get("node.reach").is_none());
     assert_eq!(h.hits.load(Ordering::SeqCst), 2);
-    let routes = tool_call(&h.client, &h.root, "beacon_routes",
-        json!({"mode":"crossings","sideA":["JKG"],"sideB":["GOT"]})).await;
+    let routes = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_routes",
+        json!({"mode":"crossings","sideA":["JKG"],"sideB":["GOT"]}),
+    )
+    .await;
     assert_eq!(structured(&routes)["status"], "Unsupported");
     assert_eq!(h.hits.load(Ordering::SeqCst), 3);
-    assert!(h.queries.lock().unwrap().iter().all(|q| !q.contains("/reach") && !q.contains("/crossings")));
+    assert!(
+        h.queries
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|q| !q.contains("/reach") && !q.contains("/crossings"))
+    );
 }
 
 #[tokio::test]
@@ -210,22 +244,40 @@ async fn carriers_and_crossings_preserve_distinct_population_and_limits() {
     let c = structured(&carrier);
     assert_eq!(c["status"], "Complete");
     assert_eq!(c["data"]["route.carriers"]["truncated"], true);
-    assert_eq!(c["data"]["route.carriers"]["carriers"][0]["match"], "ambiguous");
+    assert_eq!(
+        c["data"]["route.carriers"]["carriers"][0]["match"],
+        "ambiguous"
+    );
     assert!(c["coverage"].as_str().unwrap().contains("truncated"));
-    let cross = tool_call(&h.client, &h.root, "beacon_routes",
-        json!({"mode":"crossings","sideA":["jkg"],"sideB":["got"],"hours":8})).await;
+    let cross = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_routes",
+        json!({"mode":"crossings","sideA":["jkg"],"sideB":["got"],"hours":8}),
+    )
+    .await;
     let c = structured(&cross);
     assert_eq!(c["data"]["route.crossings"]["unclearDirection"], 6);
     assert_eq!(c["data"]["route.crossings"]["hopsMatchedShare"], 0.25);
     assert_eq!(h.hits.load(Ordering::SeqCst), 4);
     let queries = h.queries.lock().unwrap();
-    let carrier = query_pairs(queries.iter().find(|q| q.contains("/routes/carriers?")).unwrap());
+    let carrier = query_pairs(
+        queries
+            .iter()
+            .find(|q| q.contains("/routes/carriers?"))
+            .unwrap(),
+    );
     assert_eq!(carrier.get("fromIata").map(String::as_str), Some("JKG,ARN"));
     assert_eq!(carrier.get("toIata").map(String::as_str), Some("GOT"));
     assert_eq!(carrier.get("limit").map(String::as_str), Some("5"));
     assert_eq!(carrier.get("hours").map(String::as_str), Some("8"));
     assert_eq!(carrier.len(), 4);
-    let crossing = query_pairs(queries.iter().find(|q| q.contains("/routes/crossings?")).unwrap());
+    let crossing = query_pairs(
+        queries
+            .iter()
+            .find(|q| q.contains("/routes/crossings?"))
+            .unwrap(),
+    );
     assert_eq!(crossing.get("sideA").map(String::as_str), Some("JKG"));
     assert_eq!(crossing.get("sideB").map(String::as_str), Some("GOT"));
     assert_eq!(crossing.get("hours").map(String::as_str), Some("8"));
@@ -234,29 +286,48 @@ async fn carriers_and_crossings_preserve_distinct_population_and_limits() {
 
 #[tokio::test]
 async fn inter_area_returns_partial_when_reverse_direction_unavailable() {
-    let (h, _tasks) = setup_with(|path, query, _, _| {
-        match path.as_str() {
-            "/api/v1/info" => ok(json!({"serverVersion":"2.3.5"})),
-            "/api/v1/routes/crossings" => ok(json!({"crossingPackets":19,"aToB":10,"bToA":5,
+    let (h, _tasks) = setup_with(|path, query, _, _| match path.as_str() {
+        "/api/v1/info" => ok(json!({"serverVersion":"2.3.5"})),
+        "/api/v1/routes/crossings" => ok(json!({"crossingPackets":19,"aToB":10,"bToA":5,
                 "unclearDirection":4,"hopsRead":12,"hopsMatched":4,"since":1000,"until":2000})),
-            "/api/v1/routes/carriers" if query.contains("fromIata=JKG") =>
-                ok(json!({"packets":7,"senders":3,"hours":24,"truncated":false,"carriers":[]})),
-            "/api/v1/routes/carriers" => err(StatusCode::UNPROCESSABLE_ENTITY),
-            _ => err(StatusCode::NOT_FOUND),
+        "/api/v1/routes/carriers" if query.contains("fromIata=JKG") => {
+            ok(json!({"packets":7,"senders":3,"hours":24,"truncated":false,"carriers":[]}))
         }
-    }).await;
-    let body = tool_call(&h.client, &h.root, "beacon_analyze_network",
-        json!({"mode":"interArea","sideA":["JKG"],"sideB":["GOT"],"hours":24})).await;
+        "/api/v1/routes/carriers" => err(StatusCode::UNPROCESSABLE_ENTITY),
+        _ => err(StatusCode::NOT_FOUND),
+    })
+    .await;
+    let body = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_analyze_network",
+        json!({"mode":"interArea","sideA":["JKG"],"sideB":["GOT"],"hours":24}),
+    )
+    .await;
     let d = structured(&body);
     assert_eq!(d["status"], "Partial", "{body}");
     assert_eq!(d["data"]["route.crossings"]["crossingPackets"], 19);
     assert_eq!(d["data"]["carriersAToB"]["packets"], 7);
     assert!(d["data"].get("carriersBToA").is_none());
-    assert!(d["evidence"].as_array().unwrap().iter().any(|entry| entry["httpStatus"] == 422));
+    assert!(
+        d["evidence"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["httpStatus"] == 422)
+    );
     assert_eq!(h.hits.load(Ordering::SeqCst), 4);
     let queries = h.queries.lock().unwrap();
-    assert!(queries.iter().any(|q| q.contains("fromIata=GOT") && q.contains("toIata=JKG")));
-    assert!(queries.iter().any(|q| q.contains("fromIata=JKG") && q.contains("toIata=GOT")));
+    assert!(
+        queries
+            .iter()
+            .any(|q| q.contains("fromIata=GOT") && q.contains("toIata=JKG"))
+    );
+    assert!(
+        queries
+            .iter()
+            .any(|q| q.contains("fromIata=JKG") && q.contains("toIata=GOT"))
+    );
 }
 
 #[tokio::test]
@@ -267,14 +338,22 @@ async fn reach_comparison_is_two_reads_not_a_telemetry_comparison() {
         } else if path == format!("/api/v1/nodes/{NODE}/reach") {
             ok(reach_data(NODE))
         } else if path == format!("/api/v1/nodes/{OTHER}/reach") {
-            ok(json!({"node":{"id":OTHER},"packets":0,"hearings":0,"since":1001,"until":2001,
-                "hashSizesUsed":[1],"areas":[],"observers":[]}))
+            ok(
+                json!({"node":{"id":OTHER},"packets":0,"hearings":0,"since":1001,"until":2001,
+                "hashSizesUsed":[1],"areas":[],"observers":[]}),
+            )
         } else {
             err(StatusCode::NOT_FOUND)
         }
-    }).await;
-    let body = tool_call(&h.client, &h.root, "beacon_compare",
-        json!({"metric":"reach","nodeA":NODE,"nodeB":OTHER,"reachHours":12,"maxHops":2})).await;
+    })
+    .await;
+    let body = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_compare",
+        json!({"metric":"reach","nodeA":NODE,"nodeB":OTHER,"reachHours":12,"maxHops":2}),
+    )
+    .await;
     let d = structured(&body);
     assert_eq!(d["status"], "Complete");
     assert_eq!(d["data"]["reachA"]["node"]["id"], NODE);
@@ -282,21 +361,46 @@ async fn reach_comparison_is_two_reads_not_a_telemetry_comparison() {
     assert_eq!(d["data"]["reachB"]["packets"], 0);
     assert!(d["data"]["reachB"].get("farthestKm").is_none());
     assert_eq!(h.hits.load(Ordering::SeqCst), 3);
-    assert!(h.queries.lock().unwrap().iter().filter(|q|q.contains("/reach?")).all(|q| q.contains("hours=12") && q.contains("maxHops=2")));
+    assert!(
+        h.queries
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|q| q.contains("/reach?"))
+            .all(|q| q.contains("hours=12") && q.contains("maxHops=2"))
+    );
 }
 
 #[tokio::test]
 async fn analysis_input_errors_do_not_contact_upstream() {
     let (h, _tasks) = setup_with(|_, _, _, _| err(StatusCode::NOT_FOUND)).await;
     for (tool, args) in [
-        ("beacon_node_status",json!({"id":NODE,"reachHours":12})),
-        ("beacon_node_status",json!({"id":NODE,"includeReach":true,"maxHops":64})),
-        ("beacon_routes",json!({"mode":"carriers","fromIata":["arn"],"toIata":["ARN"]})),
-        ("beacon_routes",json!({"mode":"carriers","fromIata":["ARN"],"toIata":["GOT"],"limit":31})),
-        ("beacon_routes",json!({"mode":"crossings","sideA":["ARN"],"sideB":["GOT"],"limit":2})),
-        ("beacon_routes",json!({"mode":"list","hours":8})),
-        ("beacon_analyze_network",json!({"mode":"interArea","sideA":["ARN"],"sideB":["GOT"],"since":"2026-10-01T00:00:00Z"})),
-        ("beacon_compare",json!({"metric":"reach","nodeA":NODE,"nodeB":OTHER,"range":"24h"})),
+        ("beacon_node_status", json!({"id":NODE,"reachHours":12})),
+        (
+            "beacon_node_status",
+            json!({"id":NODE,"includeReach":true,"maxHops":64}),
+        ),
+        (
+            "beacon_routes",
+            json!({"mode":"carriers","fromIata":["arn"],"toIata":["ARN"]}),
+        ),
+        (
+            "beacon_routes",
+            json!({"mode":"carriers","fromIata":["ARN"],"toIata":["GOT"],"limit":31}),
+        ),
+        (
+            "beacon_routes",
+            json!({"mode":"crossings","sideA":["ARN"],"sideB":["GOT"],"limit":2}),
+        ),
+        ("beacon_routes", json!({"mode":"list","hours":8})),
+        (
+            "beacon_analyze_network",
+            json!({"mode":"interArea","sideA":["ARN"],"sideB":["GOT"],"since":"2026-10-01T00:00:00Z"}),
+        ),
+        (
+            "beacon_compare",
+            json!({"metric":"reach","nodeA":NODE,"nodeB":OTHER,"range":"24h"}),
+        ),
     ] {
         let body = tool_call(&h.client, &h.root, tool, args).await;
         assert_eq!(body["result"]["isError"], true, "{tool}: {body}");
@@ -306,14 +410,22 @@ async fn analysis_input_errors_do_not_contact_upstream() {
 
 #[tokio::test]
 async fn capability_tri_state_and_observer_signal_evidence() {
-    for (version, expected) in [("2.3.4",json!(false)),("2.3.5",json!(true)),("dev",Value::Null)] {
+    for (version, expected) in [
+        ("2.3.4", json!(false)),
+        ("2.3.5", json!(true)),
+        ("dev", Value::Null),
+    ] {
         let (h, _tasks) = setup_with(move |path, _, _, _| {
-            if path == "/api/v1/info" { ok(json!({"serverVersion":version})) }
-            else { err(StatusCode::NOT_FOUND) }
-        }).await;
-        let body = tool_call(&h.client,&h.root,"beacon_capabilities",json!({})).await;
+            if path == "/api/v1/info" {
+                ok(json!({"serverVersion":version}))
+            } else {
+                err(StatusCode::NOT_FOUND)
+            }
+        })
+        .await;
+        let body = tool_call(&h.client, &h.root, "beacon_capabilities", json!({})).await;
         let d = structured(&body);
-        for field in ["historicalReach","areaCarriers","areaCrossings"] {
+        for field in ["historicalReach", "areaCarriers", "areaCrossings"] {
             assert_eq!(d["data"]["featureSupport"][field], expected);
         }
         assert_eq!(h.hits.load(Ordering::SeqCst), 1);
@@ -327,26 +439,54 @@ async fn capability_tri_state_and_observer_signal_evidence() {
         } else {
             err(StatusCode::NOT_FOUND)
         }
-    }).await;
-    let body = tool_call(&h.client,&h.root,"beacon_observer_status",json!({"id":NODE})).await;
-    assert_eq!(structured(&body)["data"]["signalEvidence"],
-        json!({"brokerCount":3,"reportedStripping":1,"reportedNotStripping":1,"unknown":1}));
-    assert!(body["result"]["content"][0]["text"].as_str().unwrap().contains("stripping RSSI/SNR"));
+    })
+    .await;
+    let body = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_observer_status",
+        json!({"id":NODE}),
+    )
+    .await;
+    assert_eq!(
+        structured(&body)["data"]["signalEvidence"],
+        json!({"brokerCount":3,"reportedStripping":1,"reportedNotStripping":1,"unknown":1})
+    );
+    assert!(
+        body["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("stripping RSSI/SNR")
+    );
 }
 
 #[tokio::test]
 async fn unknown_version_probes_and_bad_analysis_shape_is_not_zero() {
-    let (h, _tasks) = setup_with(|path, _, _, _| {
-        match path.as_str() {
-            "/api/v1/info" => ok(json!({"serverVersion":"dev"})),
-            "/api/v1/routes/crossings" => ok(json!({"crossingPackets":0,"hopsRead":0,"hopsMatched":0})),
-            "/api/v1/routes/carriers" => ok(json!({"unexpected":true})),
-            _ => err(StatusCode::NOT_FOUND),
-        }
-    }).await;
-    let body = tool_call(&h.client,&h.root,"beacon_routes",json!({"mode":"crossings","sideA":["JKG"],"sideB":["GOT"]})).await;
-    assert_eq!(structured(&body)["data"]["route.crossings"]["crossingPackets"], 0);
-    let body = tool_call(&h.client,&h.root,"beacon_routes",json!({"mode":"carriers","fromIata":["JKG"],"toIata":["GOT"]})).await;
+    let (h, _tasks) = setup_with(|path, _, _, _| match path.as_str() {
+        "/api/v1/info" => ok(json!({"serverVersion":"dev"})),
+        "/api/v1/routes/crossings" => ok(json!({"crossingPackets":0,"hopsRead":0,"hopsMatched":0})),
+        "/api/v1/routes/carriers" => ok(json!({"unexpected":true})),
+        _ => err(StatusCode::NOT_FOUND),
+    })
+    .await;
+    let body = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_routes",
+        json!({"mode":"crossings","sideA":["JKG"],"sideB":["GOT"]}),
+    )
+    .await;
+    assert_eq!(
+        structured(&body)["data"]["route.crossings"]["crossingPackets"],
+        0
+    );
+    let body = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_routes",
+        json!({"mode":"carriers","fromIata":["JKG"],"toIata":["GOT"]}),
+    )
+    .await;
     assert_eq!(structured(&body)["status"], "Unavailable");
     assert!(structured(&body)["data"].get("route.carriers").is_none());
     assert_eq!(h.hits.load(Ordering::SeqCst), 4);
