@@ -120,12 +120,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let serve = async {
         axum::serve(
             listener,
-            server::router_with_native_mcp(
-                shutdown.clone(),
-                client,
-                live,
-                Some(native_mcp),
-            ),
+            server::router_with_native_mcp(shutdown.clone(), client, live, Some(native_mcp)),
         )
         .with_graceful_shutdown(shutdown.clone().cancelled_owned())
         .await

@@ -294,10 +294,12 @@ async fn native_mcp_migration_target_is_advertised_only_after_verified_probe() {
         .post(&root)
         .header("Accept", "application/json, text/event-stream")
         .header("MCP-Protocol-Version", "2024-11-05")
-        .json(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-            "protocolVersion": "2024-11-05", "capabilities": {},
-            "clientInfo": {"name": "t", "version": "1"}
-        }}))
+        .json(
+            &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2024-11-05", "capabilities": {},
+                "clientInfo": {"name": "t", "version": "1"}
+            }}),
+        )
         .send()
         .await
         .unwrap()
