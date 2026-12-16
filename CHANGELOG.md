@@ -6,6 +6,10 @@ track the gateway's own MCP contract.
 
 ## [Unreleased]
 
+- Integrate v2.3.5 historical reach, directional carriers and crossings into task tools; preserve partial outcomes, version support and explicit analysis budgets. Add broker signal-stripping diagnostics and reach comparison without increasing the tool catalog.
+
+- Synchronize with Beacon Server v2.3.5; 57 allowlisted public reads, same 14 MCP tools. Expert operations node.reach, route.carriers, route.crossings; add v3 documentation while retaining immutable v1/v2. Preserve new polling and broker metadata.
+
 - Return structured JSON and text without automatic MCP `resource_link`
   attachments, avoiding separate file-materialization prompts in ChatGPT.
   Preserve canonical `data.links`, explicit resource discovery and reads,

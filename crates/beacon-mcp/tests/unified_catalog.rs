@@ -1,5 +1,5 @@
 //! PR07 unified 14-tool catalog: discovery order, removal, one-call AB6B,
-//! mapping, edge cases, text parity, no fabrication, explore still 54.
+//! mapping, edge cases, text parity, no fabrication, explore covers 57 public reads.
 
 use axum::{
     Router,

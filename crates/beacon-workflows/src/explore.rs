@@ -1,4 +1,4 @@
-//! Expert gateway: list / describe / execute over the 54-read registry.
+//! Expert gateway: list / describe / execute over the 57-read registry.
 //! Additive in PR06; legacy tools are not publicly advertised. No selectable profiles.
 
 use beacon_api::{
@@ -44,7 +44,7 @@ pub fn list(
         )));
     }
     // Collect full filtered catalog (cheap, no upstream) then bound with an
-    // opaque offset continuation so all 54 keys stay discoverable despite
+    // opaque offset continuation so all 57 keys stay discoverable despite
     // the max-50 per-call bound. Token binds op + category filter.
     let mut all = Vec::new();
     for entry in REGISTRY {
@@ -149,6 +149,9 @@ pub fn tool_for_key(key: &str) -> Option<&'static str> {
         "node.get" => "beacon_get_node",
         "node.activity" => "beacon_get_node_activity",
         "node.neighbors" => "beacon_get_node_neighbors",
+        "node.reach" => "beacon_get_node_reach",
+        "route.carriers" => "beacon_get_area_carriers",
+        "route.crossings" => "beacon_get_route_crossings",
         "node.observations" => "beacon_get_node_observations",
         "node.poller" => "beacon_get_node_poller",
         "node.polling" => "beacon_get_node_polling",
@@ -355,7 +358,7 @@ fn translate_operation_args(
     Ok(legacy)
 }
 
-/// Single canonical execution path (R03): every one of the 54 public reads
+/// Single canonical execution path (R03): every one of the 57 public reads
 /// is dispatched to the proven legacy typed handler for its tool, never to a
 /// generic raw query builder. Validation, required path params, mutual
 /// exclusions, serialization (IATA uppercase, iatas comma-join, UUID/hex/
@@ -392,9 +395,13 @@ pub async fn execute(client: &BeaconClient, key: &str, args: Value) -> Result<Va
     // inject upstream cursor fields, drop the opaque token before dispatch.
     // Wrong-op, changed-filter, tampered and oversized tokens are rejected
     // pre-network. Backfill-style ops never mint tokens (see below).
-    if key == "broker.sources" && object.contains_key("continuation") {
+    if matches!(
+        key,
+        "broker.sources" | "node.reach" | "route.carriers" | "route.crossings"
+    ) && object.contains_key("continuation")
+    {
         return Err(invalid(
-            "broker.sources is an unpaged array; continuation is unsupported",
+            "this operation is unpaged; continuation is unsupported",
         ));
     }
     let mut effective = object.clone();
@@ -570,8 +577,8 @@ mod tests {
     use beacon_api::registry::REGISTRY;
 
     #[test]
-    fn all_54_keys_have_tool_mapping() {
-        assert_eq!(REGISTRY.len(), 54);
+    fn all_57_keys_have_tool_mapping() {
+        assert_eq!(REGISTRY.len(), 57);
         for entry in REGISTRY {
             assert!(tool_for_key(entry.key).is_some(), "{}", entry.key);
             let described = describe(entry.key).unwrap();
@@ -584,7 +591,7 @@ mod tests {
     fn list_bounded_and_ws_ticket_absent() {
         let page = list(None, 20, None).unwrap();
         assert_eq!(page["count"], 20);
-        assert_eq!(page["total"], 54);
+        assert_eq!(page["total"], 57);
         assert!(list(None, 51, None).is_err());
         let text = serde_json::to_string(&page).unwrap();
         assert!(!text.contains("ws-ticket"));
@@ -605,7 +612,7 @@ mod tests {
                 break;
             }
         }
-        assert_eq!(seen, 54);
+        assert_eq!(seen, 57);
         assert!(continuation.is_none());
     }
 }

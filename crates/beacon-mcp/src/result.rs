@@ -139,6 +139,21 @@ fn polling_facts(data: &Value) -> Vec<String> {
                 } else {
                     facts.push("polling assignment reported; identity unknown".to_owned());
                 }
+                if let Some(verified) = poller.get("pollKeyVerified").and_then(Value::as_bool) {
+                    facts.push(format!(
+                        "assigned poller's public key verified: {verified} (not reading trust)"
+                    ));
+                }
+                if let Some(access @ ("guest" | "read_only" | "read_write")) =
+                    poller.get("access").and_then(Value::as_str)
+                {
+                    facts.push(format!("last answered login access: {access}"));
+                }
+                if let Some(mode @ ("own" | "password")) =
+                    poller.get("keyMode").and_then(Value::as_str)
+                {
+                    facts.push(format!("last answered login key mode: {mode}"));
+                }
             }
             // Unexpected payload shape is not proof of an assignment.
             _ => facts.push("polling assignment unknown".to_owned()),
@@ -188,6 +203,42 @@ fn polling_facts(data: &Value) -> Vec<String> {
                 }
             }
         }
+        if poller.get("signalMissing").and_then(Value::as_bool) == Some(true) {
+            facts.push("poller signal missing: reporting brokers stripped RSSI/SNR".to_owned());
+        }
+        if let Some(verified) = poller.get("pollKeyVerified").and_then(Value::as_bool) {
+            facts.push(format!(
+                "public polling key verified: {verified} (not reading trust)"
+            ));
+        }
+        if let Some(targets) = poller.get("targets").and_then(Value::as_array)
+            && targets
+                .iter()
+                .any(|target| target.get("latestReadingRequested").is_some())
+        {
+            let requested = targets
+                .iter()
+                .filter(|target| {
+                    target
+                        .get("latestReadingRequested")
+                        .and_then(Value::as_bool)
+                        == Some(true)
+                })
+                .count();
+            let own = targets
+                .iter()
+                .filter(|target| {
+                    target
+                        .get("latestReadingRequested")
+                        .and_then(Value::as_bool)
+                        == Some(false)
+                })
+                .count();
+            facts.push(format!(
+                "target latest readings: {requested} requested, {own} own, {} unknown",
+                targets.len() - requested - own
+            ));
+        }
         if let Some(count) = poller.get("foreignReadings24h").and_then(Value::as_u64) {
             facts.push(format!("foreign readings in 24h: {count}"));
         }
@@ -226,6 +277,82 @@ pub fn success(value: Value) -> CallToolResult {
             value.get("sources").unwrap_or(&Value::Null),
         ));
         facts.extend(polling_facts(data));
+        if let Some(count) = data
+            .pointer("/signalEvidence/reportedStripping")
+            .and_then(Value::as_u64)
+            && count > 0
+        {
+            facts.push(format!(
+                "{count} observer brokers report stripping RSSI/SNR; not weak signal"
+            ));
+        }
+        for label in [
+            "node.reach",
+            "reachA",
+            "reachB",
+            "route.carriers",
+            "carriersAToB",
+            "carriersBToA",
+            "route.crossings",
+        ] {
+            if let Some(analysis) = data.get(label) {
+                let count = if label == "route.crossings" {
+                    "crossingPackets"
+                } else {
+                    "packets"
+                };
+                let no_usable_hashes = matches!(label, "node.reach" | "reachA" | "reachB")
+                    && analysis
+                        .get("hashSizesUsed")
+                        .and_then(Value::as_array)
+                        .is_some_and(Vec::is_empty);
+                if no_usable_hashes {
+                    facts.push(format!("{label}: no usable hash sizes, cannot attribute packets; zero is not proof of no traffic"));
+                } else if let Some(packets) = analysis.get(count).and_then(Value::as_u64) {
+                    let population = match label {
+                        "route.carriers" | "carriersAToB" | "carriersBToA" => {
+                            "observed crossing adverts"
+                        }
+                        "route.crossings" => "sampled crossing packets",
+                        _ => "observed first-hop flood packets",
+                    };
+                    facts.push(format!("{label}: {packets} {population}"));
+                }
+                if label == "route.crossings"
+                    && analysis
+                        .get("hopsRead")
+                        .and_then(Value::as_u64)
+                        .is_some_and(|count| count > 0)
+                    && let Some(share) = analysis
+                        .get("hopsMatchedShare")
+                        .and_then(Value::as_f64)
+                        .filter(|share| (0.0..=1.0).contains(share))
+                {
+                    facts.push(format!("crossing hops matched: {:.1}%", share * 100.0));
+                }
+                if let Some(km) = analysis.get("farthestKm").and_then(Value::as_f64) {
+                    facts.push(format!(
+                        "{label}: farthest placed observer {km} km (straight-line)"
+                    ));
+                }
+            }
+        }
+        for (field, label) in [
+            ("disc", "direct discovery"),
+            ("firstHop", "first-hop wardriving"),
+        ] {
+            if let Some(range) = data.pointer(&format!("/node/meshmapper/range/{field}"))
+                && let Some(n) = range.get("n").and_then(Value::as_u64).filter(|n| *n > 0)
+                && let Some(km) = range
+                    .get("p95Km")
+                    .and_then(Value::as_f64)
+                    .filter(|km| *km >= 0.0)
+            {
+                facts.push(format!(
+                    "MeshMapper {label} sample p95 {km} km (n={n}); not predicted coverage"
+                ));
+            }
+        }
         let warnings = value
             .get("warnings")
             .and_then(Value::as_array)

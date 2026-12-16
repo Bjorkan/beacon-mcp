@@ -1,4 +1,4 @@
-//! R03 exact operation parity: 54/54 via public beacon_explore.execute.
+//! R03 exact operation parity: 57/57 via public beacon_explore.execute.
 //! Refs #123 #126; findings F04 F07. Strict mock asserts exact method/path/query.
 
 use axum::{
@@ -91,6 +91,17 @@ async fn setup() -> Harness {
                         .body(Body::from(text))
                         .unwrap()
                 };
+                if path.ends_with("/reach") || path == "/api/v1/routes/carriers"
+                    || path == "/api/v1/routes/crossings"
+                {
+                    if query.contains("hours=72") {
+                        return Response::builder()
+                            .status(StatusCode::UNPROCESSABLE_ENTITY)
+                            .body(Body::from(r#"{"error":{"code":"too_much_traffic","message":"use fewer hours"}}"#))
+                            .unwrap();
+                    }
+                    return ok(json!({"hours": 24, "coverage": "sampled", "path": path}).to_string());
+                }
                 // Realistic minimal shapes per endpoint class.
                 if path == "/api/v1/info" {
                     return ok(r#"{"serverVersion":"2.3.0"}"#.to_owned());
@@ -238,7 +249,7 @@ async fn r03_wrong_id_fields_rejected_before_network() {
 }
 
 #[tokio::test]
-async fn r03_list_discovers_all_54_via_bounded_pages() {
+async fn r03_list_discovers_all_57_via_bounded_pages() {
     let h = setup().await;
     // Page 1.
     let p1 = mcp_raw(
@@ -250,7 +261,7 @@ async fn r03_list_discovers_all_54_via_bounded_pages() {
     .await;
     let r1 = &p1["result"]["structuredContent"];
     assert_eq!(r1["count"], 20);
-    assert_eq!(r1["total"], 54);
+    assert_eq!(r1["total"], 57);
     assert_eq!(r1["hasMore"], true);
     let cursor = r1["nextCursor"].as_str().unwrap_or("").to_owned();
     assert!(!cursor.is_empty());
@@ -278,7 +289,7 @@ async fn r03_list_discovers_all_54_via_bounded_pages() {
     )
     .await;
     let r3 = &p3["result"]["structuredContent"];
-    assert_eq!(r3["count"], 14);
+    assert_eq!(r3["count"], 17);
     assert_eq!(r3["hasMore"], false);
     // Tampered / wrong-op / oversized tokens rejected.
     let bad = mcp_raw(
@@ -381,4 +392,92 @@ async fn r03_output_bound_truncates_without_fake_cursor() {
     );
     backend.abort();
     front.abort();
+}
+
+#[tokio::test]
+async fn v235_analysis_operations_use_exact_wire_contracts() {
+    let h = setup().await;
+    for (operation, args, expected_path, fields) in [
+        (
+            "node.reach",
+            json!({"id": UUID, "hours": 24, "maxHops": 7}),
+            format!("/api/v1/nodes/{UUID}/reach"),
+            vec![("hours", "24"), ("maxHops", "7")],
+        ),
+        (
+            "route.carriers",
+            json!({"fromIata": ["arn", "got"], "toIata": ["jkg"], "limit": 15}),
+            "/api/v1/routes/carriers".to_owned(),
+            vec![("fromIata", "ARN,GOT"), ("toIata", "JKG"), ("limit", "15")],
+        ),
+        (
+            "route.crossings",
+            json!({"sideA": ["arn"], "sideB": ["got"], "hours": 24}),
+            "/api/v1/routes/crossings".to_owned(),
+            vec![("sideA", "ARN"), ("sideB", "GOT"), ("hours", "24")],
+        ),
+    ] {
+        let before = h.hits.load(Ordering::SeqCst);
+        let body = mcp_explore(&h.client, &h.root, operation, args).await;
+        assert!(!is_error(&body), "{body}");
+        assert_eq!(h.hits.load(Ordering::SeqCst), before + 1);
+        let data = &body["result"]["structuredContent"]["data"];
+        assert_eq!(data["coverage"], "sampled", "{body}");
+        assert_eq!(data["path"], expected_path);
+        let queries = h.queries.lock().unwrap();
+        let wire = queries.last().unwrap().strip_prefix("GET ").unwrap();
+        let parsed = url::Url::parse(&format!("http://example.invalid{wire}")).unwrap();
+        assert_eq!(parsed.path(), expected_path);
+        let actual: std::collections::BTreeMap<_, _> = parsed.query_pairs().collect();
+        assert_eq!(actual.len(), fields.len(), "{actual:?}");
+        for (key, value) in fields {
+            assert_eq!(actual.get(key).map(|v| v.as_ref()), Some(value));
+        }
+    }
+}
+
+#[tokio::test]
+async fn v235_analysis_rejects_bad_filters_before_network_and_preserves_422() {
+    let h = setup().await;
+    for (operation, args) in [
+        ("node.reach", json!({"id": UUID, "hours": 0})),
+        ("node.reach", json!({"id": UUID, "maxHops": 64})),
+        ("node.reach", json!({"id": "../admin"})),
+        (
+            "route.carriers",
+            json!({"fromIata": ["arn"], "toIata": ["ARN"]}),
+        ),
+        (
+            "route.carriers",
+            json!({"fromIata": ["ARN"], "toIata": ["GOT"], "limit": 31}),
+        ),
+        ("route.crossings", json!({"sideA": [], "sideB": ["GOT"]})),
+        (
+            "route.crossings",
+            json!({"sideA": ["ARN"], "sideB": ["GOT"], "hours": 73}),
+        ),
+        (
+            "route.crossings",
+            json!({"sideA": ["ARN"], "sideB": ["GOT"], "continuation": "invalid"}),
+        ),
+        ("advanced.changes", json!({})),
+    ] {
+        let before = h.hits.load(Ordering::SeqCst);
+        let body = mcp_explore(&h.client, &h.root, operation, args).await;
+        assert!(is_error(&body), "{operation}: {body}");
+        assert_eq!(h.hits.load(Ordering::SeqCst), before);
+    }
+    let body = mcp_explore(
+        &h.client,
+        &h.root,
+        "node.reach",
+        json!({"id": UUID, "hours": 72}),
+    )
+    .await;
+    assert!(is_error(&body), "{body}");
+    let error = &body["result"]["structuredContent"]["error"];
+    assert_eq!(error["status"], 422);
+    assert_eq!(error["code"], "UNAVAILABLE");
+    assert_eq!(error["message"], "use fewer hours");
+    assert_eq!(h.hits.load(Ordering::SeqCst), 1);
 }

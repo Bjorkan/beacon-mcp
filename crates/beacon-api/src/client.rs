@@ -59,6 +59,9 @@ pub enum Operation {
     MessagesBackfill,
     NodeActivity,
     NodeNeighbors,
+    NodeReach,
+    AreaCarriers,
+    RouteCrossings,
     NodeObservations,
     NodePoller,
     NodePolling,
@@ -120,6 +123,9 @@ impl Operation {
             MessagesBackfill => ("messages/backfill", ""),
             NodeActivity => ("nodes", "uuid/activity"),
             NodeNeighbors => ("nodes", "uuid/neighbors"),
+            NodeReach => ("nodes", "uuid/reach"),
+            AreaCarriers => ("routes/carriers", ""),
+            RouteCrossings => ("routes/crossings", ""),
             NodeObservations => ("nodes", "uuid/observations"),
             NodePoller => ("nodes", "uuid/poller"),
             NodePolling => ("nodes", "uuid/polling"),
@@ -153,6 +159,9 @@ impl Operation {
                 | Self::Series
                 | Self::ObserverComparison
                 | Self::CrossRoutes
+                | Self::NodeReach
+                | Self::AreaCarriers
+                | Self::RouteCrossings
                 | Self::NodeActivity
                 | Self::NodeTelemetry
                 | Self::NodeLatestTelemetry
@@ -265,7 +274,8 @@ impl BeaconClient {
             })?;
             let (value, suffix) = match kind {
                 "uuid" | "uuid/activity" | "uuid/neighbors" | "uuid/observations"
-                | "uuid/adverts" | "uuid/telemetry" | "uuid/poller" | "uuid/polling" => (
+                | "uuid/adverts" | "uuid/telemetry" | "uuid/poller" | "uuid/polling"
+                | "uuid/reach" => (
                     {
                         let uuid = uuid::Uuid::parse_str(id).map_err(|_| {
                             GatewayError::new(ErrorCode::InvalidArgument, "invalid UUID")

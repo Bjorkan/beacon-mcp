@@ -385,3 +385,43 @@ async fn packet_broker_origins_and_signed_foreign_claim_are_preserved() {
         false
     );
 }
+
+// v2.3.5 fields are additive; older v2.3.4 fixtures above remain unchanged.
+#[tokio::test]
+async fn v235_polling_evidence_preserves_requested_and_key_verification() {
+    let (h, _tasks) = setup_with(|path, _, _, _| {
+        if path == "/api/v1/info" {
+            ok(json!({"serverVersion":"2.3.5","features":{"polling":true}}))
+        } else if path == format!("/api/v1/nodes/{NODE}/polling") {
+            ok(json!({"polled":true,"latestReadingAt":42,"standbys":[],
+                "poller":{"observerId":NODE,"name":"Poller","rank":1,
+                    "pollKey":"ab".repeat(32),"pollKeyVerified":true,
+                    "access":"read_only","keyMode":"own"}}))
+        } else if path == format!("/api/v1/nodes/{NODE}/poller") {
+            ok(json!({"claim":null,"readings24h":2,"foreignReadings24h":0,
+                "pollKey":"ab".repeat(32),"pollKeyVerified":true,
+                "signalMissing":true,"strippingBrokers":["broker-a"],
+                "targets":[{"nodeId":NODE,"publicKey":"aa","role":"poller","rank":1,
+                    "latestReadingRequested":false,"latestReadingSigned":true,
+                    "access":"read_only","keyMode":"own"},
+                    {"nodeId":null,"publicKey":"bb","role":"unassigned","rank":null,
+                    "latestReadingRequested":null}]}))
+        } else {
+            err(StatusCode::NOT_FOUND)
+        }
+    })
+    .await;
+    let body = tool_call(&h.client, &h.root, "beacon_polling", json!({"id":NODE})).await;
+    assert_eq!(body["result"]["isError"], false, "{body}");
+    let data = &body["result"]["structuredContent"]["data"];
+    assert_eq!(data["node.polling"]["poller"]["pollKeyVerified"], true);
+    assert_eq!(data["node.polling"]["poller"]["access"], "read_only");
+    assert_eq!(data["node.poller"]["signalMissing"], true);
+    assert_eq!(data["node.poller"]["strippingBrokers"], json!(["broker-a"]));
+    assert_eq!(
+        data["node.poller"]["targets"][0]["latestReadingRequested"],
+        false
+    );
+    assert!(data["node.poller"]["targets"][1]["latestReadingRequested"].is_null());
+    assert_eq!(h.hits.load(Ordering::SeqCst), 3);
+}

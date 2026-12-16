@@ -5,7 +5,10 @@ use beacon_api::client::{BeaconClient, ErrorCode, GatewayError, Operation};
 use rmcp::model::{JsonObject, Tool};
 use serde_json::{Value, json};
 
-const NAMES: [&str; 31] = [
+const NAMES: [&str; 34] = [
+    "beacon_get_node_reach",
+    "beacon_get_area_carriers",
+    "beacon_get_route_crossings",
     "beacon_list_brokers",
     "beacon_list_broker_sources",
     "beacon_get_channel",
@@ -59,6 +62,9 @@ fn operation(name: &str) -> Option<(Operation, Shape)> {
     use Operation::*;
     use Shape::*;
     Some(match name {
+        "beacon_get_node_reach" => (NodeReach, Object),
+        "beacon_get_area_carriers" => (AreaCarriers, Object),
+        "beacon_get_route_crossings" => (RouteCrossings, Object),
         "beacon_list_brokers" => (Brokers, Array),
         "beacon_list_broker_sources" => (BrokerSources, Array),
         "beacon_get_channel" => (ChannelDetail, Object),
@@ -119,6 +125,42 @@ fn iata(value: &str) -> Result<String, GatewayError> {
         return Err(invalid("invalid IATA code"));
     }
     Ok(value.to_ascii_uppercase())
+}
+
+pub(crate) fn analysis_areas(value: &Value, max: usize) -> Result<Vec<String>, GatewayError> {
+    let codes = value
+        .as_array()
+        .filter(|codes| !codes.is_empty() && codes.len() <= max)
+        .ok_or_else(|| invalid("invalid analysis area list"))?;
+    let mut result = Vec::new();
+    for code in codes {
+        let code = iata(code.as_str().ok_or_else(|| invalid("invalid IATA"))?)?;
+        if !result.contains(&code) {
+            result.push(code);
+        }
+    }
+    Ok(result)
+}
+
+/// Shared preflight for both the expert and composite analysis paths.
+pub(crate) fn analysis_sides(
+    first: &Value,
+    second: &Value,
+    max: usize,
+) -> Result<(Vec<String>, Vec<String>), GatewayError> {
+    let first = analysis_areas(first, max)?;
+    let second = analysis_areas(second, max)?;
+    if first.iter().any(|code| second.contains(code)) {
+        return Err(invalid("an area cannot be on both sides"));
+    }
+    Ok((first, second))
+}
+
+pub(crate) fn analysis_number(value: &Value, maximum: u64) -> Result<u64, GatewayError> {
+    value
+        .as_u64()
+        .filter(|n| (1..=maximum).contains(n))
+        .ok_or_else(|| invalid("invalid analysis range"))
 }
 
 impl ExtraTools {
@@ -185,10 +227,23 @@ impl ExtraTools {
         }
         let limit = match raw.get("limit") {
             Some(value) => value.as_u64().ok_or_else(|| invalid("invalid limit"))?,
+            None if op == Operation::AreaCarriers => 15,
             None => 20,
         };
         if !(1..=50).contains(&limit) {
             return Err(invalid("limit must be from 1 to 50"));
+        }
+
+        if op == Operation::AreaCarriers && limit > 30 {
+            return Err(invalid("carrier limit must be from 1 to 30"));
+        }
+        let sides = match op {
+            Operation::AreaCarriers => Some(("fromIata", "toIata", 10)),
+            Operation::RouteCrossings => Some(("sideA", "sideB", 20)),
+            _ => None,
+        };
+        if let Some((a, b, max)) = sides {
+            analysis_sides(&raw[a], &raw[b], max)?;
         }
 
         let identifier = match op {
@@ -198,6 +253,7 @@ impl ExtraTools {
             | Operation::IataBorder
             | Operation::NodeActivity
             | Operation::NodeNeighbors
+            | Operation::NodeReach
             | Operation::NodeObservations
             | Operation::NodePoller
             | Operation::NodePolling
@@ -236,6 +292,19 @@ impl ExtraTools {
                 continue;
             }
             let converted = match key.as_str() {
+                "fromIata" | "toIata" | "sideA" | "sideB" => {
+                    let max = if op == Operation::AreaCarriers {
+                        10
+                    } else {
+                        20
+                    };
+                    analysis_areas(value, max)?.join(",")
+                }
+                "hours" | "maxHops" => {
+                    let maximum = if key == "hours" { 72 } else { 63 };
+                    let number = analysis_number(value, maximum)?;
+                    number.to_string()
+                }
                 "iatas" => {
                     let codes = value.as_array().ok_or_else(|| invalid("invalid iatas"))?;
                     if codes.is_empty() || codes.len() > 20 {

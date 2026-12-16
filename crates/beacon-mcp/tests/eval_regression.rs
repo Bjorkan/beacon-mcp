@@ -396,13 +396,13 @@ async fn eval_corpus_passes_with_bounded_cost() {
 }
 
 #[tokio::test]
-async fn public_wire_parity_54_with_filters_and_negatives() {
-    // AC3: all 54 operations through the PUBLIC beacon_explore.execute wire
+async fn public_wire_parity_57_with_filters_and_negatives() {
+    // AC3: all 57 operations through the PUBLIC beacon_explore.execute wire
     // (never the direct client), with non-default filters, limits, path IDs
     // and windows, plus error/negative cases with zero-upstream rejection.
     // R03 owns exact path serialization; this test owns filter-carrying
     // parity on the same wire. Proven class shapes per R03's mock.
-    assert_eq!(beacon_api::registry::REGISTRY.len(), 54);
+    assert_eq!(beacon_api::registry::REGISTRY.len(), 57);
     let hits = Arc::new(AtomicUsize::new(0));
     let queries = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let router = Router::new().fallback(get({
@@ -427,6 +427,12 @@ async fn public_wire_parity_54_with_filters_and_negatives() {
                         r#"{"serverVersion":"2.3.0","minAppVersion":null,"minWebVersion":null}"#
                             .to_owned(),
                     );
+                }
+                if path == "/api/v1/routes/crossings"
+                    || path == "/api/v1/routes/carriers"
+                    || path.ends_with("/reach")
+                {
+                    return ok(json!({"hours": 6, "path": path}).to_string());
                 }
                 if path.contains("telemetry/latest") {
                     return ok(r#"{"items":[],"generatedAt":"2026-01-01T00:00:00Z"}"#.to_owned());
@@ -524,6 +530,11 @@ async fn public_wire_parity_54_with_filters_and_negatives() {
             "node.get" => json!({"id": OK}),
             "node.activity" => json!({"id": OK, "range": "72h"}),
             "node.neighbors" => json!({"id": OK, "limit": 7}),
+            "node.reach" => json!({"id": OK, "hours": 6, "maxHops": 7}),
+            "route.carriers" => {
+                json!({"fromIata": ["ARN"], "toIata": ["GOT"], "limit": 7, "hours": 6})
+            }
+            "route.crossings" => json!({"sideA": ["ARN"], "sideB": ["GOT"], "hours": 6}),
             "node.observations" => json!({"id": OK, "limit": 7}),
             "node.poller" => json!({"id": OK}),
             "node.polling" => json!({"id": OK}),
@@ -592,9 +603,9 @@ async fn public_wire_parity_54_with_filters_and_negatives() {
         );
         reached += 1;
     }
-    assert_eq!(reached, 54);
+    assert_eq!(reached, 57);
     assert!(
-        hits.load(Ordering::SeqCst) >= 54,
+        hits.load(Ordering::SeqCst) >= 57,
         "public wire must hit upstream"
     );
     // Cursor flow on public wire: bounded list pages with opaque token.

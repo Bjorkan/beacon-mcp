@@ -1,4 +1,4 @@
-//! PR 03 registry parity: 54 reads, one key each, no prohibited routes.
+//! PR 03 registry parity: 57 reads, one key each, no prohibited routes.
 //! Offline; checks registry vs client allowlist vs vendored OpenAPI vs tools.
 
 use std::collections::BTreeSet;
@@ -14,8 +14,8 @@ fn repo_root() -> PathBuf {
 }
 
 #[test]
-fn registry_has_54_keys_and_matches_allowlist() {
-    assert_eq!(beacon_api::registry::REGISTRY.len(), 54);
+fn registry_has_57_keys_and_matches_allowlist() {
+    assert_eq!(beacon_api::registry::REGISTRY.len(), 57);
     let mut keys = BTreeSet::new();
     for entry in beacon_api::registry::REGISTRY {
         assert!(keys.insert(entry.key), "duplicate key {}", entry.key);
@@ -33,7 +33,14 @@ fn registry_has_54_keys_and_matches_allowlist() {
 #[test]
 fn no_prohibited_routes_are_reachable() {
     let source = fs::read_to_string(repo_root().join("crates/beacon-api/src/client.rs")).unwrap();
-    for banned in ["/admin/", "/auth/", "/me/", "Atlas", "telemetry-requests"] {
+    for banned in [
+        "/admin/",
+        "/auth/",
+        "/me/",
+        "/advanced/",
+        "Atlas",
+        "telemetry-requests",
+    ] {
         // Only allowed mentions are in comments/docs, not endpoint strings.
         if let Some(path) = banned.strip_prefix('/') {
             assert!(
@@ -98,7 +105,7 @@ fn checked_in_definitions_match_registry_keys_and_schema_version() {
             );
         }
     }
-    // 54 REST reads have definitions; 2 composites live separately.
-    assert_eq!(names.len(), 54);
+    // 57 REST reads have definitions; 2 composites live separately.
+    assert_eq!(names.len(), 57);
     let _map: BTreeMap<&str, ()> = BTreeMap::new();
 }

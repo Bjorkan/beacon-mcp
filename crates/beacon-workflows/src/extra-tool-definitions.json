@@ -3410,8 +3410,66 @@
                   "null"
                 ],
                 "description": "Unix epoch milliseconds (UTC)"
+              },
+              "access": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "guest",
+                  "read_only",
+                  "read_write",
+                  null
+                ]
+              },
+              "keyMode": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "own",
+                  "password",
+                  null
+                ]
+              },
+              "latestReadingRequested": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "True requested, false own, null unknown; distinct from server assignment."
               }
             }
+          }
+        },
+        "pollKey": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pollKeyVerified": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "signalMissing": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "All reporting brokers stripped RSSI/SNR; missing signal is not zero."
+        },
+        "strippingBrokers": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
           }
         }
       }
@@ -3470,6 +3528,41 @@
                 },
                 "rank": {
                   "type": "integer"
+                },
+                "pollKey": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pollKeyVerified": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "access": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "guest",
+                    "read_only",
+                    "read_write",
+                    null
+                  ]
+                },
+                "keyMode": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "own",
+                    "password",
+                    null
+                  ]
                 }
               }
             },
@@ -3810,6 +3903,1181 @@
         "items",
         "pagination"
       ]
+    }
+  },
+  "beacon_get_node_reach": {
+    "name": "beacon_get_node_reach",
+    "description": "Historical flood-packet reach via a uniquely identified first-hop repeater; observer straight-line distances, not current radio reachability.",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+        },
+        "hours": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 72,
+          "default": 24
+        },
+        "maxHops": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 63
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "areas": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "iata": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "km": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "to where the area's observers are"
+              },
+              "medianHops": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "minHops": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "packets": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "directions": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "direction": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "N, NE, E, SE, S, SW, W or NW"
+              },
+              "observer": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {
+                  "iata": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "km": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "lat": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "lon": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "minHops": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "packets": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "farthestKm": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "FarthestKm is the distance to the farthest placed observer that heard one."
+        },
+        "hashSizesUsed": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "HashSizesUsed are the path hash sizes (bytes) at which no other nearby relay shares the\nnode's hash. Paths at other sizes are not counted.",
+          "items": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "hearings": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "observer reports of those packets"
+        },
+        "hopHistogram": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "hearings": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "hops": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "packets": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "maxHops": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "MaxHops echoes the limit asked for; absent when there was none."
+        },
+        "node": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "lat": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "lon": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "companion, repeater, room_server or sensor"
+            }
+          }
+        },
+        "notes": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "observers": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "Observers are the placed observers that heard one, farthest first, at most 100.",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "iata": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "km": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "lat": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "lon": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "minHops": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "packets": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "packets": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "since": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "epoch ms"
+        },
+        "until": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "epoch ms"
+        }
+      }
+    }
+  },
+  "beacon_get_area_carriers": {
+    "name": "beacon_get_area_carriers",
+    "description": "Rank relays on flood adverts from one area group heard in another; observed traffic, not failover or reachability.",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fromIata": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{3}$"
+          }
+        },
+        "toIata": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{3}$"
+          }
+        },
+        "hours": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 72,
+          "default": 24
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30,
+          "default": 15
+        }
+      },
+      "required": [
+        "fromIata",
+        "toIata"
+      ]
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "carriers": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "candidates": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "latitude": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "longitude": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              },
+              "hashes": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "description": "hex path hashes counted for it",
+                "items": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "match": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Match is exact (one relay has the hash), likely (one relay near these areas has it, or a\nlonger hash on the same paths names it) or ambiguous (see Candidates)."
+              },
+              "node": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "latitude": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "longitude": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "packets": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "crossing adverts with it on their path"
+              },
+              "pathPosition": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "PathPosition is where it usually sits on the path: 0 next to the sender, 1 next to the observer."
+              },
+              "share": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "of all crossing adverts, 0-1"
+              }
+            }
+          }
+        },
+        "fromIatas": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "hours": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "medianHops": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "MedianHops is the usual path length of those adverts when they were heard."
+        },
+        "packets": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "adverts that made the crossing"
+        },
+        "senders": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "toIatas": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "truncated": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Truncated is set when only the newest packets or paths of the window were read."
+        }
+      }
+    }
+  },
+  "beacon_get_route_crossings": {
+    "name": "beacon_get_route_crossings",
+    "description": "Analyze sampled flood packets heard on both sides; ambiguous hops remain unresolved, and straight-line map links are not radio paths.",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sideA": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{3}$"
+          }
+        },
+        "sideB": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{3}$"
+          }
+        },
+        "hours": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 72,
+          "default": 24
+        }
+      },
+      "required": [
+        "sideA",
+        "sideB"
+      ]
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "aToB": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "bToA": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "bridges": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "from": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lat": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "lon": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "companion, repeater, room_server or sensor"
+                  }
+                }
+              },
+              "km": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "packets": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "share": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "to": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lat": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "lon": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "companion, repeater, room_server or sensor"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "crossingPackets": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "crossingPoints": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "CrossingPoints are the first hops on the far side.",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lat": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "lon": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "packets": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "role": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "share": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "0-1, of the count shareOf names"
+              },
+              "side": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "A, B or unknown"
+              },
+              "type": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "companion, repeater, room_server or sensor"
+              }
+            }
+          }
+        },
+        "hopsMatched": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "hops whose hash names exactly one node"
+        },
+        "hopsMatchedShare": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "HopsMatchedShare is hopsMatched / hopsRead, 0-1."
+        },
+        "hopsRead": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "lastHopsBeforeCrossing": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lat": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "lon": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "packets": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "role": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "share": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "0-1, of the count shareOf names"
+              },
+              "side": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "A, B or unknown"
+              },
+              "type": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "companion, repeater, room_server or sensor"
+              }
+            }
+          }
+        },
+        "map": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "links": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {
+                  "crossing": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "from": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "packets": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "to": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "nodes": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {
+                  "crossings": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "packets it was the first far-side hop of"
+                  },
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "label": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "1-12, crossing points first"
+                  },
+                  "lat": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "lon": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "packets": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "side": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "notes": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "packetsWithCrossingStepSeen": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "packetsWithMatchedPaths": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pathsRead": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "paths recorded on the far side"
+        },
+        "repeaters": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lat": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "lon": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "packets": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "role": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "share": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "0-1, of the count shareOf names"
+              },
+              "side": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "A, B or unknown"
+              },
+              "type": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "companion, repeater, room_server or sensor"
+              }
+            }
+          }
+        },
+        "shareOf": {
+          "type": "object",
+          "description": "ShareOf names the count each list's share is a share of.",
+          "additionalProperties": true,
+          "properties": {}
+        },
+        "sideA": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "sideB": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "since": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "epoch ms"
+        },
+        "unclearDirection": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "both sides heard it at the same hop count"
+        },
+        "until": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "epoch ms"
+        }
+      }
     }
   }
 }

@@ -407,6 +407,14 @@
                       "type": "null"
                     }
                   ]
+                },
+                "range": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": true,
+                  "description": "MeshMapper measured repeater hearing range; not a coverage prediction."
                 }
               },
               "type": "object"
@@ -689,6 +697,12 @@
                   "name": {
                     "type": [
                       "string",
+                      "null"
+                    ]
+                  },
+                  "stripsSignal": {
+                    "type": [
+                      "boolean",
                       "null"
                     ]
                   }
