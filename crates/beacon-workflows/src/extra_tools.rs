@@ -127,7 +127,7 @@ fn iata(value: &str) -> Result<String, GatewayError> {
     Ok(value.to_ascii_uppercase())
 }
 
-fn analysis_areas(value: &Value, max: usize) -> Result<Vec<String>, GatewayError> {
+pub(crate) fn analysis_areas(value: &Value, max: usize) -> Result<Vec<String>, GatewayError> {
     let codes = value
         .as_array()
         .filter(|codes| !codes.is_empty() && codes.len() <= max)
@@ -140,6 +140,27 @@ fn analysis_areas(value: &Value, max: usize) -> Result<Vec<String>, GatewayError
         }
     }
     Ok(result)
+}
+
+/// Shared preflight for both the expert and composite analysis paths.
+pub(crate) fn analysis_sides(
+    first: &Value,
+    second: &Value,
+    max: usize,
+) -> Result<(Vec<String>, Vec<String>), GatewayError> {
+    let first = analysis_areas(first, max)?;
+    let second = analysis_areas(second, max)?;
+    if first.iter().any(|code| second.contains(code)) {
+        return Err(invalid("an area cannot be on both sides"));
+    }
+    Ok((first, second))
+}
+
+pub(crate) fn analysis_number(value: &Value, maximum: u64) -> Result<u64, GatewayError> {
+    value
+        .as_u64()
+        .filter(|n| (1..=maximum).contains(n))
+        .ok_or_else(|| invalid("invalid analysis range"))
 }
 
 impl ExtraTools {
@@ -222,11 +243,7 @@ impl ExtraTools {
             _ => None,
         };
         if let Some((a, b, max)) = sides {
-            let first = analysis_areas(&raw[a], max)?;
-            let second = analysis_areas(&raw[b], max)?;
-            if first.iter().any(|code| second.contains(code)) {
-                return Err(invalid("an area cannot be on both sides"));
-            }
+            analysis_sides(&raw[a], &raw[b], max)?;
         }
 
         let identifier = match op {
@@ -285,10 +302,7 @@ impl ExtraTools {
                 }
                 "hours" | "maxHops" => {
                     let maximum = if key == "hours" { 72 } else { 63 };
-                    let number = value
-                        .as_u64()
-                        .filter(|n| (1..=maximum).contains(n))
-                        .ok_or_else(|| invalid("invalid analysis range"))?;
+                    let number = analysis_number(value, maximum)?;
                     number.to_string()
                 }
                 "iatas" => {

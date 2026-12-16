@@ -93,6 +93,26 @@ pub fn capabilities_from_info(info: &serde_json::Value) -> Capabilities {
     }
 }
 
+/// Version-derived support, not an endpoint probe. Unknown/development versions
+/// stay unknown rather than being presented as unsupported or available.
+pub fn historical_analysis_support(info: &serde_json::Value) -> Option<bool> {
+    let version = info
+        .get("serverVersion")
+        .or_else(|| info.get("server_version"))
+        .or_else(|| info.get("version"))?
+        .as_str()?
+        .trim()
+        .trim_start_matches('v');
+    let mut parts = version.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next()?.parse::<u64>().ok()?;
+    let patch = parts.next()?.parse::<u64>().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch) >= (2, 3, 5))
+}
+
 fn parse_version(version: &str) -> (u64, u64) {
     let clean = version.trim().trim_start_matches('v');
     let mut parts = clean.split('.');

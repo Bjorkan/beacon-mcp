@@ -161,3 +161,12 @@ Always use `wss://` for public Beacon WebSocket connections.
 ## Analysis workflows
 
 Use the existing task tools for diagnostics and comparisons. The new historical reach and inter-area traffic reads are available through `beacon_explore` operations `node.reach`, `route.carriers` and `route.crossings`. See [2.3.5 sync](docs/beacon-2.3.5-sync.md). These are observed historical evidence, not proof of present reachability.
+
+### Historical reach and inter-area analysis (Beacon 2.3.5+)
+
+- `beacon_node_status`: `includeReach: true`, optional `reachHours` (1–72) and `maxHops` (1–63), for uniquely attributable first-hop flood traffic.
+- `beacon_routes`: `mode: "carriers"` with `fromIata`/`toIata`, or `mode: "crossings"` with `sideA`/`sideB`.
+- `beacon_analyze_network`: `mode: "interArea"`, disjoint `sideA`/`sideB` arrays, `hours`, optional carrier `limit` (1–30). Separate directional carriers from sampled crossings.
+- `beacon_compare`: `metric: "reach"`, `nodeA`/`nodeB` UUIDs, optional `reachHours`/`maxHops`; compare coverage, not predicted range.
+
+Historical evidence is not current reachability. Missing RSSI/SNR is not zero signal. The expert reads remain available; no new public tool names.

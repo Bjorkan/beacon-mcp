@@ -158,7 +158,7 @@ pub fn get(request: &GetPromptRequestParams) -> Result<GetPromptResponse, McpErr
                 let _ = Uuid::parse_str(text).map_err(|_| ());
             }
             format!(
-                "{}Use beacon_node_status for {}do not infer offline from absence; report managed assignment vs foreign/local polling and live claim, trusted telemetry with missing marked missing, neighbor evidence, coverage, and next actions. No writes or persistence.",
+                "{}Use beacon_node_status for {}do not infer offline from absence; report managed assignment vs foreign/local polling and live claim, trusted telemetry with missing marked missing, neighbor evidence, coverage, and next actions. When historical repeater reach is explicitly requested, set includeReach=true and report hash attribution, hop cap and observer distances, not direct RF range. No writes or persistence.",
                 open,
                 selector_text("node", id)
             )
@@ -174,7 +174,7 @@ pub fn get(request: &GetPromptRequestParams) -> Result<GetPromptResponse, McpErr
         "investigate_polling" => {
             let id = argument(request, "id")?;
             format!(
-                "{}Use beacon_polling for {}distinguish server assignment from live/foreign claims and claimless local pollers; null assignment does not exclude readings. Report signed status, interval, slots and target RSSI separately from repeater RSSI. Foreign does not mean untrusted; polled means a stored reading exists. No writes or persistence.",
+                "{}Use beacon_polling for {}distinguish server assignment from live/foreign claims and claimless local pollers; null assignment does not exclude readings. Report signed status, interval, slots and target RSSI separately from repeater RSSI. Foreign does not mean untrusted; polled means a stored reading exists. Report requested/own/unknown readings separately from assignment, key verification separately from trust, and broker signal stripping separately from reception. No writes or persistence.",
                 open,
                 selector_text("node", id)
             )
@@ -193,7 +193,7 @@ pub fn get(request: &GetPromptRequestParams) -> Result<GetPromptResponse, McpErr
                 let _ = iata(code)?;
             }
             format!(
-                "{}Use beacon_analyze_network for {}report rankings by observation counts (not packets), signal distributions with repeater-vs-observer caveats, coverage, and limitations. No fabricated link quality. No writes or persistence.",
+                "{}Use beacon_analyze_network for {}report rankings by observation counts (not packets), signal distributions with repeater-vs-observer caveats, coverage, and limitations. For cross-area questions use mode=interArea with disjoint explicit area groups; preserve crossings and directional carrier populations separately. No fabricated link quality. No writes or persistence.",
                 open,
                 selector_text("area", area)
             )

@@ -13,3 +13,11 @@ Target: [v2.3.5](https://github.com/MeshCore-Beacon/beacon-server/releases/tag/v
 Draft only. CI must pass formatting, Clippy, workspace tests and container checks. No release, deploy, or real-model claim. Versioned documentation v3 is advertised; v1 and v2 remain immutable. The gateway release number remains unchanged until a separate release decision.
 
 Expensive expert analysis has a 25-second MCP deadline, at most two upstream attempts and one concurrent attempt; the configurable upstream stats timeout still applies. Wire tests exercise exact GET paths and normalized query parameters, pre-network validation and HTTP 422 preservation.
+
+## Task-oriented integration
+
+- beacon_node_status: explicit includeReach with reachHours/maxHops, alongside ordinary diagnostics. Older server yields visible unsupported section; no default fan-out change.
+- beacon_routes: carriers (fromIata/toIata) and crossings (sideA/sideB), each separately bounded. beacon_analyze_network interArea uses disjoint sideA/sideB (1–10 each), the crossings read plus A→B and B→A carrier reads, preserves separate populations and partial failures. No implicit summing, failover or RF range inference.
+- beacon_compare metric=reach: two UUIDs, identical trailing hours/hop cap, independent actual windows, no forced telemetry or ranking. Existing compare modes unchanged. beacon_analyze_link remains a hop-pair query, not overloaded with first-hop geographic reach.
+- beacon_capabilities reports tri-state analysis support derived from serverVersion; unknown version allows actual reads. Older releases skip unsupported task analyses. beacon_observer_status reports broker stripping/non-stripping/unknown counts, and polling text distinguishes key verification, requested vs own vs unknown and missing RSSI/SNR. MeshMapper range stays separate from Beacon reach.
+- Explicit task analyses: 30s/8 attempts/3 concurrent; includeReach companion: 30s/8,14,20 attempts by detail, 4 concurrent. Existing global caps, per-request physical attempt evidence, cancellation, stats timeout and direct expert path remain in force.

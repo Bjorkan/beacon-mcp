@@ -188,6 +188,19 @@ fn polling_facts(data: &Value) -> Vec<String> {
                 }
             }
         }
+        if poller.get("signalMissing").and_then(Value::as_bool) == Some(true) {
+            facts.push("poller signal missing: reporting brokers stripped RSSI/SNR".to_owned());
+        }
+        if let Some(verified) = poller.get("pollKeyVerified").and_then(Value::as_bool) {
+            facts.push(format!("public polling key verified: {verified} (not reading trust)"));
+        }
+        if let Some(targets) = poller.get("targets").and_then(Value::as_array) {
+            if targets.iter().any(|target| target.get("latestReadingRequested").is_some()) {
+                let requested = targets.iter().filter(|target| target.get("latestReadingRequested").and_then(Value::as_bool) == Some(true)).count();
+                let own = targets.iter().filter(|target| target.get("latestReadingRequested").and_then(Value::as_bool) == Some(false)).count();
+                facts.push(format!("target latest readings: {requested} requested, {own} own, {} unknown", targets.len() - requested - own));
+            }
+        }
         if let Some(count) = poller.get("foreignReadings24h").and_then(Value::as_u64) {
             facts.push(format!("foreign readings in 24h: {count}"));
         }
@@ -226,6 +239,25 @@ pub fn success(value: Value) -> CallToolResult {
             value.get("sources").unwrap_or(&Value::Null),
         ));
         facts.extend(polling_facts(data));
+        if let Some(count) = data.pointer("/signalEvidence/reportedStripping").and_then(Value::as_u64)
+            && count > 0
+        {
+            facts.push(format!("{count} observer brokers report stripping RSSI/SNR; not weak signal"));
+        }
+        for label in ["node.reach", "reachA", "reachB", "route.carriers", "carriersAToB", "carriersBToA", "route.crossings"] {
+            if let Some(analysis) = data.get(label) {
+                let count = if label == "route.crossings" { "crossingPackets" } else { "packets" };
+                if let Some(packets) = analysis.get(count).and_then(Value::as_u64) {
+                    facts.push(format!("{label}: {packets} observed packets"));
+                }
+                if label == "route.crossings" && let Some(share) = analysis.get("hopsMatchedShare").and_then(Value::as_f64) {
+                    facts.push(format!("crossing hops matched: {:.1}%", share * 100.0));
+                }
+                if let Some(km) = analysis.get("farthestKm").and_then(Value::as_f64) {
+                    facts.push(format!("{label}: farthest placed observer {km} km (straight-line)"));
+                }
+            }
+        }
         let warnings = value
             .get("warnings")
             .and_then(Value::as_array)
