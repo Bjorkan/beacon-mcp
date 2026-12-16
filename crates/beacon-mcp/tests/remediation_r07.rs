@@ -334,13 +334,13 @@ async fn static_resources_are_discovered_on_capabilities_not_repeated_per_task()
     let caps = tool_call(&client, &root, "beacon_capabilities", json!({})).await;
     let links = structured_links_without_attachments(&caps);
     assert!(links.contains(&json!("beacon://server/capabilities")));
-    assert!(links.contains(&json!("beacon://docs/v2/overview")));
+    assert!(links.contains(&json!("beacon://docs/v3/overview")));
     for _ in 0..2 {
         let task = tool_call(&client, &root, "beacon_node_status", json!({"id": NODE_OK})).await;
         let links = structured_links_without_attachments(&task);
         assert!(links.iter().all(|link| !matches!(
             link.as_str(),
-            Some("beacon://server/capabilities" | "beacon://docs/v2/overview")
+            Some("beacon://server/capabilities" | "beacon://docs/v3/overview")
         )));
     }
 }
