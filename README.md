@@ -37,7 +37,7 @@ for configuration, access controls, and troubleshooting.
 ### Automatic migration notice
 
 The gateway checks the configured Beacon origin's `/mcp` endpoint at startup
-and every five minutes with an unauthenticated, read-only MCP `tools/list`
+and every 24 hours with an unauthenticated, read-only MCP `tools/list`
 request. If the native Beacon tool catalog is verified, both modern discovery
 and legacy initialization recommend the exact endpoint to MCP clients.
 The probe has a two-second timeout, does not follow redirects, and never
