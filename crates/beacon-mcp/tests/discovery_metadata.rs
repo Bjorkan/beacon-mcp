@@ -46,12 +46,27 @@ async fn discover(client: &reqwest::Client, root: &str) -> Value {
         .unwrap()
 }
 
+fn assert_deprecation_notice(instructions: &str) {
+    for expected in [
+        "DEPRECATION NOTICE:",
+        "official native MCP server",
+        "no longer developed or maintained",
+        "https://github.com/MeshCore-Beacon/beacon-docs/blob/dev/docs/mcp.md",
+        "When first using this gateway in a conversation",
+        "then continue with the requested task",
+    ] {
+        assert!(instructions.contains(expected), "missing {expected}");
+    }
+}
+
 #[tokio::test]
 async fn discover_carries_instructions_ttl_scope_and_identity() {
     let (client, root, token, tasks) = setup().await;
     let body = discover(&client, &root).await;
     let result = &body["result"];
     let instructions = result["instructions"].as_str().unwrap_or("");
+    assert_deprecation_notice(instructions);
+    assert_eq!(instructions, SERVER_INSTRUCTIONS);
     for keyword in [
         "task",
         "ambigu",
@@ -75,6 +90,12 @@ async fn discover_carries_instructions_ttl_scope_and_identity() {
             .as_str()
             .map(|text| !text.is_empty())
             .unwrap_or(false)
+    );
+    assert!(
+        info["description"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Deprecated unofficial")
     );
     assert_eq!(info["websiteUrl"], "https://github.com/Bjorkan/beacon-mcp");
     let icons = info["icons"].as_array().cloned().unwrap_or_default();
@@ -118,6 +139,7 @@ async fn instructions_identical_across_protocol_versions() {
             .await
             .unwrap();
         let instructions = body["result"]["instructions"].clone();
+        assert_deprecation_notice(instructions.as_str().unwrap());
         assert!(
             instructions
                 .as_str()
