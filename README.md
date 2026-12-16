@@ -71,12 +71,12 @@ The gateway currently exposes **14 read-only MCP tools** (`beacon_capabilities`,
 `beacon_network_status`, `beacon_polling`, `beacon_history`,
 `beacon_analyze_network`, `beacon_analyze_link`, `beacon_routes`,
 `beacon_compare`, `beacon_packets`, `beacon_messages`, `beacon_explore`)
-covering the Beacon Server **2.3.4** tagged public REST GET API (54 public
+covering the Beacon Server **2.3.5** tagged public REST GET API (57 public
 operations, all still reachable), including node activity, polling
 assignments, poller claims, and node telemetry,
 node-originated observations, neighbors, observer telemetry and adverts,
 broker status, regional metadata, route evidence and additional statistics.
-This is gateway release **3.1.0**, pinned to Beacon Server **2.3.4**. Sensor telemetry supports channel-specific selection via `beacon_history` (e.g. `metric: "sensor.humidityPct"`, `sensorChannel: 2`). Polling distinguishes assigned, foreign and claimless local observers; MQTT source names are available via `beacon_explore` operation `broker.sources`. See [2.3.4 sync](docs/beacon-2.3.4-sync.md).
+This is gateway release **3.1.0**, pinned to Beacon Server **2.3.5**. Sensor telemetry supports channel-specific selection via `beacon_history` (e.g. `metric: "sensor.humidityPct"`, `sensorChannel: 2`). Polling distinguishes assigned, foreign and claimless local observers; MQTT source names are available via `beacon_explore` operation `broker.sources`. See [2.3.4 sync](docs/beacon-2.3.4-sync.md).
 The previous 55 tool names were removed in this major version — see
 [migration notes](docs/ai-first/15-release-migration.md) for the old→new
 mapping and client refresh steps.
@@ -158,11 +158,6 @@ should not carry the extra WebSocket. Reverse proxies must
 and must allow idle connections beyond the SDK's keepalive interval (15 s).
 Always use `wss://` for public Beacon WebSocket connections.
 
-## Stateless analysis workflows
+## Analysis workflows
 
-Two optional composite MCP tools use only bounded public Beacon GET requests:
-`beacon_diagnose_node` gathers node details, originated activity and up to 20
-neighbors; `beacon_compare_regions` compares independently sampled IATA network
-overviews. Native MCP Prompts guide node diagnostics, IATA comparison and saved
-route review. These are read-only functions with no authentication, persistent
-storage, accounts, webhooks or MCP Events. Only in-flight data is held in RAM.
+Use the existing task tools for diagnostics and comparisons. The new historical reach and inter-area traffic reads are available through `beacon_explore` operations `node.reach`, `route.carriers` and `route.crossings`. See [2.3.5 sync](docs/beacon-2.3.5-sync.md). These are observed historical evidence, not proof of present reachability.

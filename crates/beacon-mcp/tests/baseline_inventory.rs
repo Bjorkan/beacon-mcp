@@ -154,7 +154,7 @@ fn resource_and_prompt_baseline_counts() {
 }
 
 #[test]
-fn operation_enum_covers_54_public_reads_plus_internal_ticket() {
+fn operation_enum_covers_57_public_reads_plus_internal_ticket() {
     let source = read_repo("crates/beacon-api/src/client.rs");
     // Count `Variant,` lines inside the Operation enum block.
     let enum_block = source
@@ -175,7 +175,7 @@ fn operation_enum_covers_54_public_reads_plus_internal_ticket() {
         })
         .map(|line| line.trim_end_matches(',').to_owned())
         .collect();
-    assert_eq!(variants.len(), 55, "55 Operation variants: {variants:?}");
+    assert_eq!(variants.len(), 58, "58 Operation variants: {variants:?}");
     assert!(variants.contains(&"WsTicket".to_owned()));
     assert!(variants.contains(&"NodePolling".to_owned()));
     assert!(variants.contains(&"NodePoller".to_owned()));

@@ -108,6 +108,9 @@ fn args_for(key: &str) -> Value {
         "node.get" => json!({"id": UUID}),
         "node.activity" => json!({"id": UUID, "range": "24h"}),
         "node.neighbors" => json!({"id": UUID}),
+        "node.reach" => json!({"id": UUID, "hours": 24}),
+        "route.carriers" => json!({"fromIata": ["ARN"], "toIata": ["GOT"]}),
+        "route.crossings" => json!({"sideA": ["ARN"], "sideB": ["GOT"]}),
         "node.observations" => json!({"id": UUID}),
         "node.poller" => json!({"id": UUID}),
         "node.polling" => json!({"id": UUID}),
@@ -144,7 +147,7 @@ fn args_for(key: &str) -> Value {
 }
 
 #[tokio::test]
-async fn all_54_reads_reachable_through_execute() {
+async fn all_57_reads_reachable_through_execute() {
     let (client, calls, task) = mock_backend().await;
     let mut reached = 0;
     for entry in beacon_api::registry::REGISTRY {
@@ -155,8 +158,8 @@ async fn all_54_reads_reachable_through_execute() {
         assert!(value.get("data").is_some(), "{} missing data", entry.key);
         reached += 1;
     }
-    assert_eq!(reached, 54);
-    assert!(calls.load(Ordering::SeqCst) >= 54);
+    assert_eq!(reached, 57);
+    assert!(calls.load(Ordering::SeqCst) >= 57);
     task.abort();
 }
 
@@ -169,7 +172,7 @@ async fn published_expert_examples_execute_through_typed_handlers() {
         let result = explore::execute(&client, entry.key, args).await;
         assert!(result.is_ok(), "{}: {:?}", entry.key, result.err());
     }
-    assert!(calls.load(Ordering::SeqCst) >= 54);
+    assert!(calls.load(Ordering::SeqCst) >= 57);
     task.abort();
 }
 

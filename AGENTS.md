@@ -21,10 +21,10 @@ persistent disk, database or external event storage; Events webhooks and
 replay/outbox are therefore out of scope. See the
 [non-implementation policy](docs/mcp-events-migration.md).
 
-Pinned upstream API/release: `v2.3.4` at
-`d67ab0c7a9d9b8e7c41375a41cc0a4fd0cbc23af` (annotated tag; GitHub Release
-published 2026-11-30). Gateway release: `3.1.0` (AI-first unified catalog;
-Beacon 2.3.4 synchronization). Vendored contract: `vendor/beacon-openapi.yaml`;
+Pinned upstream API/release: `v2.3.5` at
+`d4d5d3b327f399ef2fc76b318d249c697ea8168f` (annotated tag; GitHub Release
+published 2026-12-16). Gateway release: `3.1.0` (AI-first unified catalog;
+Beacon 2.3.5 synchronization in development). Vendored contract: `vendor/beacon-openapi.yaml`;
 docs commit `6660c56b2dbae965836556dbbf0f6c9fb1b06640`.
 
 **Before reviewing or changing API integration**, identify the latest
@@ -93,7 +93,7 @@ The gateway exposes exactly 14 MCP tools in fixed order
 `beacon_explore`), freezing discovery in
 `crates/beacon-workflows/src/unified-tool-definitions.json` (13) plus
 `explore-tool-definitions.json` (1); update them only with a reviewed
-contract change, not with a build-time download. All 54 public REST GET
+contract change, not with a build-time download. All 57 public REST GET
 operations remain reachable through the unified tools plus the validated
 `beacon_explore` operation keys; the old 55 tool names return clean
 `INVALID_ARGUMENT` with no alias. Lists default to 20 and reject limits
@@ -192,7 +192,7 @@ gateway does not trust `X-Forwarded-*`. Do not buffer subscription SSE streams.
 ## Release
 
 Gateway `3.1.0` extends the AI-first major: exactly one server type, endpoint,
-binary and image; 14 tools in fixed order; all 54 public reads preserved;
+binary and image; 14 tools in fixed order; all 57 public reads preserved;
 10 skills with tool-only fallback; no MCP Apps; no Tasks, Events,
 Sampling, Roots, webhooks, replay, auth, persistence or permanent legacy
 mode. Keep `Cargo.toml`, the Dockerfile OCI label, the upstream User-Agent

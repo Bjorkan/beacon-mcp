@@ -232,7 +232,7 @@ async fn r08_skill_bodies_name_only_known_tools() {
 async fn r08_docs_match_frozen_catalog() {
     // Generated docs drift check: frozen catalog is the source of truth.
     let registry = beacon_api::registry::REGISTRY.len();
-    assert_eq!(registry, 54);
+    assert_eq!(registry, 57);
     let unified: Value = serde_json::from_str(include_str!(
         "../../beacon-workflows/src/unified-tool-definitions.json"
     ))

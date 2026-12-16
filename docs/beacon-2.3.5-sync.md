@@ -1,0 +1,13 @@
+# Beacon Server v2.3.5 synchronization
+
+Target: [v2.3.5](https://github.com/MeshCore-Beacon/beacon-server/releases/tag/v2.3.5), published 2026-12-16T00:15:45Z. Annotated tag 36f6374e3a6667cb5ef53490d24abb2831f53948 resolves to d4d5d3b327f399ef2fc76b318d249c697ea8168f. Previous pin d67ab0c7a9d9b8e7c41375a41cc0a4fd0cbc23af. Vendored Swagger copied from the immutable commit (blob e4b4c44fd4a2272de44875a529c247f0d3f4858c).
+
+- 57 public read operations, unchanged 14 public MCP tools. Three new reads are exposed through beacon_explore list/describe/execute. Existing GET query schemas unchanged. Advanced statistics authorization routes are excluded, as are all accounts, admin and writes.
+- node.reach: UUID id, hours 1–72, optional maxHops 1–63. Only uniquely attributable first-hop flood packets; straight-line observer distances, not present reachability.
+- route.carriers: fromIata/toIata arrays of 1–10 IATA codes per side, hours 1–72, limit 1–30 (default 15); ranks relays on observed flood adverts. No failover inference.
+- route.crossings: sideA/sideB arrays of 1–20 IATA codes, hours 1–72; sampled traffic and partially resolved paths, not all radio paths. Both area operations require disjoint sides, normalize uppercase and serialize comma-separated codes. No continuation for these unpaged objects.
+- Upstream polling additions: pollKey, pollKeyVerified, signalMissing, strippingBrokers, access, keyMode, latestReadingRequested; observer brokers add stripsSignal, MeshMapper repeater adds range. Preserve sparse fields, distinguish verified key from trust and requested readings from assignment. Follow-up review of typed workflow projections and fixtures is required before release.
+
+## Verification
+
+Draft only. CI must pass formatting, Clippy, workspace tests and container checks. No release, deploy, or real-model claim. Existing versioned documentation resources remain immutable; a new revision should be added before release.
