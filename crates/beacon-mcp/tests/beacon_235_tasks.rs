@@ -491,3 +491,26 @@ async fn unknown_version_probes_and_bad_analysis_shape_is_not_zero() {
     assert!(structured(&body)["data"].get("route.carriers").is_none());
     assert_eq!(h.hits.load(Ordering::SeqCst), 4);
 }
+
+#[tokio::test]
+async fn shared_hashes_are_not_no_traffic_and_wrong_identity_is_unavailable() {
+    let (h, _tasks) = setup_with(|path, _, _, _| {
+        if path == "/api/v1/info" {
+            ok(json!({"serverVersion":"2.3.5"}))
+        } else if path == format!("/api/v1/nodes/{NODE}/reach") {
+            ok(json!({"node":{"id":NODE},"packets":0,"hearings":0,"hashSizesUsed":[],"notes":["Shared hashes; nothing was counted."]}))
+        } else if path == format!("/api/v1/nodes/{OTHER}/reach") {
+            ok(reach_data(NODE))
+        } else {
+            err(StatusCode::NOT_FOUND)
+        }
+    }).await;
+    let body = tool_call(&h.client, &h.root, "beacon_compare",
+        json!({"metric":"reach","nodeA":NODE,"nodeB":OTHER})).await;
+    let d = structured(&body);
+    assert_eq!(d["status"], "Partial", "{body}");
+    assert_eq!(d["data"]["reachA"]["hashSizesUsed"], json!([]));
+    assert!(d["data"].get("reachB").is_none());
+    assert!(body["result"]["content"][0]["text"].as_str().unwrap().contains("cannot attribute packets"));
+    assert_eq!(h.hits.load(Ordering::SeqCst), 3);
+}

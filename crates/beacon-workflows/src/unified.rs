@@ -109,9 +109,9 @@ fn envelope_json(
     })
 }
 
-const REACH_LIMITATION: &str = "Only uniquely attributable first-hop flood packets; straight-line observer distances and historical hearing are not direct RF range or present reachability.";
-const CARRIER_LIMITATION: &str = "Directional flood adverts only; exact, likely and ambiguous relay matches differ; truncated windows and path-position shares do not establish failover.";
-const CROSSING_LIMITATION: &str = "Sampled packets heard on both sides (up to 2000); direction may be unclear, hops only partially resolved, list denominators differ; map lines are not radio paths.";
+const REACH_LIMITATION: &str = "Only uniquely attributable first-hop flood packets, seeded through nearby areas (300 km), at most 5000 newest packets before hop filtering; see upstream notes. Since is hour-rounded; no usable hashes or missing observer coverage can mean no attributable evidence. Straight-line observer distances are not direct RF range or present reachability.";
+const CARRIER_LIMITATION: &str = "Directional located-sender flood adverts only (nearest recorded area determines sender side); up to 5000 newest adverts and 60000 paths. Even truncated=false is not proof of completeness. Exact, likely and ambiguous relay matches differ; no failover inference.";
+const CROSSING_LIMITATION: &str = "Sampled packets heard on both sides (up to 2000 newest; upstream may read fewer; see notes). Direction may be unclear, hops only partially resolved, shareOf defines separate denominators; map lines are not radio paths.";
 
 struct AnalysisRead {
     label: &'static str,
@@ -384,7 +384,14 @@ impl UnifiedTools {
                 "missing analysis adapter".to_owned(),
             )
         })?;
+        let expected_id = read.args.get("id").and_then(Value::as_str).and_then(NodeId::parse);
         let data = Self::call_mapped(context, self.extra.execute(tool, Some(read.args))).await?;
+        if let Some(expected) = expected_id
+            && data.pointer("/node/id").and_then(Value::as_str).and_then(NodeId::parse)
+                .is_none_or(|actual| actual.as_uuid() != expected.as_uuid())
+        {
+            return Err((SectionStatus::Unavailable, "upstream reach identity missing or mismatched".to_owned()));
+        }
         let count = match read.operation {
             "node.reach" | "route.carriers" => "packets",
             _ => "crossingPackets",
@@ -492,7 +499,11 @@ impl UnifiedTools {
         }
         let mut env = envelope_json(
             status,
-            json!({}),
+            if args.get("metric").and_then(Value::as_str) == Some("reach") {
+                json!({"kind":"reachComparison","nodeA":args["nodeA"],"nodeB":args["nodeB"]})
+            } else {
+                json!({"kind":"areaAnalysis","mode":args["mode"]})
+            },
             json!(args),
             Value::Object(data),
             coverage,

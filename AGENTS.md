@@ -218,3 +218,7 @@ packet contents or commit production smoke scripts. Keep stacked PRs buildable
 and Draft until the complete test, container and CI gates pass; do not merge
 automatically. An upstream outage produces a tool error, not an unhealthy
 gateway or a runaway retry loop.
+
+## Beacon 2.3.5 historical analysis
+
+Task entry points reuse canonical adapters: beacon_node_status includeReach, beacon_routes carriers/crossings, beacon_analyze_network interArea, beacon_compare metric=reach. Keep traffic populations and directions separate; no inferred current RF reach, failure alternatives or delivery rates. Ordinary tools do not add analysis requests. Older known upstream versions skip new reads. Analysis uses the 30s bounded task budget (8 attempts/3 concurrent; explicit node reach companion 8/14/20 attempts by detail, 4 concurrent). Expert reads retain their separate 25s/2-attempt bound. All use the existing global semaphore and HTTP evidence. Preserve immutable v1/v2 docs; advertise v3. No new public tools or skills.

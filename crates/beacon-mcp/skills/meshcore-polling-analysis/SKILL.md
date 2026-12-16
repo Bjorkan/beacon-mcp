@@ -8,3 +8,5 @@ Use beacon_polling with a node UUID for assignment, live claim, slots, and targe
 
 ## Beacon 2.3.4
 Use UUID or exact name. Separate managed assignment, foreign claims, and claimless local polling. `poller:null` does not mean no readings; foreign observers may be listed when foreign_claims checking is enabled. Foreign is source classification, not distrust. Report target latestReadingRssi separately from repeater lastRssiDb; claim signed, pollHost, pollIntervalMinutes and slots.free are as reported. Local pollers can have targets even when claim is null. Do not claim a live request or link from these fields.
+
+For Beacon 2.3.5, inspect public poll-key verification, access/keyMode and latestReadingRequested (true requested, false own, null/absent unknown). These are not assignment or trust. signalMissing/strippingBrokers explain absent RSSI/SNR without implying weak reception.
