@@ -193,7 +193,7 @@ mod tests {
             "beacon://nodes/123e4567-e89b-42d3-a456-426614174000/admin",
             "beacon://server/capabilities/extra",
             "beacon://docs/v1/unknown",
-            "beacon://docs/v3/overview",
+            "beacon://docs/v4/overview",
             "beacon://iatas/ARN/extra",
         ] {
             assert!(parse_uri(uri).is_none(), "{uri}");
