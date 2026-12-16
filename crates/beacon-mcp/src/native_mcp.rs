@@ -8,7 +8,7 @@ use std::{
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-const PROBE_INTERVAL: Duration = Duration::from_secs(300);
+const PROBE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_RESPONSE_BYTES: usize = 128 * 1024;
 
