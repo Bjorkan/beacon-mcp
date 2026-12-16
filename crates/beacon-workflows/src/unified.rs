@@ -384,13 +384,23 @@ impl UnifiedTools {
                 "missing analysis adapter".to_owned(),
             )
         })?;
-        let expected_id = read.args.get("id").and_then(Value::as_str).and_then(NodeId::parse);
+        let expected_id = read
+            .args
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(NodeId::parse);
         let data = Self::call_mapped(context, self.extra.execute(tool, Some(read.args))).await?;
         if let Some(expected) = expected_id
-            && data.pointer("/node/id").and_then(Value::as_str).and_then(NodeId::parse)
+            && data
+                .pointer("/node/id")
+                .and_then(Value::as_str)
+                .and_then(NodeId::parse)
                 .is_none_or(|actual| actual.as_uuid() != expected.as_uuid())
         {
-            return Err((SectionStatus::Unavailable, "upstream reach identity missing or mismatched".to_owned()));
+            return Err((
+                SectionStatus::Unavailable,
+                "upstream reach identity missing or mismatched".to_owned(),
+            ));
         }
         let count = match read.operation {
             "node.reach" | "route.carriers" => "packets",

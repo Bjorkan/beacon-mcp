@@ -505,12 +505,22 @@ async fn shared_hashes_are_not_no_traffic_and_wrong_identity_is_unavailable() {
             err(StatusCode::NOT_FOUND)
         }
     }).await;
-    let body = tool_call(&h.client, &h.root, "beacon_compare",
-        json!({"metric":"reach","nodeA":NODE,"nodeB":OTHER})).await;
+    let body = tool_call(
+        &h.client,
+        &h.root,
+        "beacon_compare",
+        json!({"metric":"reach","nodeA":NODE,"nodeB":OTHER}),
+    )
+    .await;
     let d = structured(&body);
     assert_eq!(d["status"], "Partial", "{body}");
     assert_eq!(d["data"]["reachA"]["hashSizesUsed"], json!([]));
     assert!(d["data"].get("reachB").is_none());
-    assert!(body["result"]["content"][0]["text"].as_str().unwrap().contains("cannot attribute packets"));
+    assert!(
+        body["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("cannot attribute packets")
+    );
     assert_eq!(h.hits.load(Ordering::SeqCst), 3);
 }
