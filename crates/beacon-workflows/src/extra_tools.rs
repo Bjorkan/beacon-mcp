@@ -276,7 +276,11 @@ impl ExtraTools {
             }
             let converted = match key.as_str() {
                 "fromIata" | "toIata" | "sideA" | "sideB" => {
-                    let max = if op == Operation::AreaCarriers { 10 } else { 20 };
+                    let max = if op == Operation::AreaCarriers {
+                        10
+                    } else {
+                        20
+                    };
                     analysis_areas(value, max)?.join(",")
                 }
                 "hours" | "maxHops" => {

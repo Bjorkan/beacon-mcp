@@ -395,8 +395,10 @@ pub async fn execute(client: &BeaconClient, key: &str, args: Value) -> Result<Va
     // inject upstream cursor fields, drop the opaque token before dispatch.
     // Wrong-op, changed-filter, tampered and oversized tokens are rejected
     // pre-network. Backfill-style ops never mint tokens (see below).
-    if matches!(key, "broker.sources" | "node.reach" | "route.carriers" | "route.crossings")
-        && object.contains_key("continuation")
+    if matches!(
+        key,
+        "broker.sources" | "node.reach" | "route.carriers" | "route.crossings"
+    ) && object.contains_key("continuation")
     {
         return Err(invalid(
             "this operation is unpaged; continuation is unsupported",
