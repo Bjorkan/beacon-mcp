@@ -1,5 +1,41 @@
 # Beacon MCP Server
 
+> [!WARNING]
+> **Deprecated — migrate to the official Beacon MCP server.**
+>
+> Beacon now includes its own official, native MCP server. This independent
+> community gateway has been superseded and is no longer developed or
+> maintained. No further releases, bug fixes, or security patches are planned.
+>
+> All new and existing users should use the official implementation instead.
+> See the [official Beacon MCP documentation](https://github.com/MeshCore-Beacon/beacon-docs/blob/dev/docs/mcp.md).
+>
+> This repository and its existing releases are retained for historical
+> reference. Thank you to everyone who has used and supported this project.
+
+## Migrating to official Beacon MCP
+
+The native MCP server runs directly within Beacon. A separate community
+gateway is no longer needed.
+
+1. Ask your Beacon administrator for the official MCP endpoint. If you operate
+   Beacon yourself, use a Beacon Server version that includes native MCP,
+   set `mcp.enabled: true` in `config.yaml`, restart Beacon Server, and ensure
+   your reverse proxy forwards `/mcp` to it.
+2. Connect your MCP client using Streamable HTTP at
+   `https://beacon.example.org/mcp` (replace the hostname with your Beacon
+   instance). If the endpoint is in private mode, use a client that supports
+   bearer-token authentication and obtain a key from the administrator.
+3. Refresh the available tools and check any saved prompts or automations:
+   tool names and arguments may differ from this gateway.
+4. After verifying the new connection, remove the old MCP connection and
+   retire the separate gateway deployment if you operate it.
+
+See the [official documentation](https://github.com/MeshCore-Beacon/beacon-docs/blob/dev/docs/mcp.md)
+for configuration, access controls, and troubleshooting.
+
+## Legacy gateway (historical documentation)
+
 Explore the public MeshCore network from your AI assistant.
 
 **Beacon MCP Server** is an unofficial, community-built MCP server that connects
@@ -62,7 +98,7 @@ Streamable HTTP. Access rules, if any, are set by the service operator.
 - **No history stored here:** the gateway has no database, cache, accounts, or
   sessions, and it does not log message or packet bodies.
 
-Want to run the service, contribute, or understand the implementation? See
+For historical setup details or to understand the implementation, see
 [AGENTS.md](AGENTS.md) for setup, deployment, architecture, security, and test
 details.
 
