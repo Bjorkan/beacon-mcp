@@ -7,12 +7,14 @@
 use beacon_api::client::BeaconClient;
 use beacon_mcp::{
     config::Config,
+    native_mcp::NativeMcp,
     server,
     subscriptions::{Live, bridge},
 };
 use std::{
     io::{Read, Write},
     net::{TcpStream, ToSocketAddrs},
+    sync::Arc,
     time::Duration,
 };
 use tokio_util::sync::CancellationToken;
@@ -94,6 +96,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         config.beacon_timeout,
         config.stats_timeout,
     )?;
+    let native_mcp = Arc::new(NativeMcp::new(&config.beacon_base_url));
+    let native_mcp_task = {
+        let native_mcp = native_mcp.clone();
+        let shutdown = shutdown.clone();
+        tokio::spawn(async move { native_mcp.run(shutdown).await })
+    };
     let live = config.subscriptions.enabled.then(|| {
         Live::configured(
             config.subscriptions.max_streams,
@@ -112,7 +120,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let serve = async {
         axum::serve(
             listener,
-            server::router_with_live(shutdown.clone(), client, live),
+            server::router_with_native_mcp(shutdown.clone(), client, live, Some(native_mcp)),
         )
         .with_graceful_shutdown(shutdown.clone().cancelled_owned())
         .await
@@ -141,6 +149,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     shutdown.cancel();
+    let _ = native_mcp_task.await;
     if let Some(mut task) = bridge_task {
         match tokio::time::timeout(Duration::from_secs(2), &mut task).await {
             Ok(Ok(())) => {}

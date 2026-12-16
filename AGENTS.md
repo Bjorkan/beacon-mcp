@@ -78,8 +78,14 @@ and `/readyz`; they do not probe the upstream server. The binary supports
 `--healthcheck` for the Docker and Compose health checks.
 
 Only the fixed public GET `Operation` enum in `crates/beacon-api/src/client.rs` may contact
-upstream; never accept a caller-controlled host, path, credentials, headers or
-admin route. URL and body lengths are bounded. One jittered retry is allowed
+upstream for tool data; never accept a caller-controlled host, path, credentials,
+headers or admin route. The sole migration-discovery exception is the fixed,
+unauthenticated read-only `tools/list` POST to the configured Beacon origin's
+`/mcp` in `crates/beacon-mcp/src/native_mcp.rs`. It runs independently at
+startup and every 24 hours (two-second timeout, no redirects, 128 KiB
+response cap). Only the process-local availability bit is retained; no tool
+catalog or user data is cached. Failure clears the direct recommendation and
+never affects health or tool requests. URL and body lengths are bounded. One jittered retry is allowed
 only for transient network failures or HTTP 502/503/504 **without**
 `Retry-After`; rate limits must not be retried immediately. Error messages
 from upstream 5xx must be redacted. Never log packet/message bodies, auth
